@@ -1,0 +1,37 @@
+# PWS package configuration for Home Assistant.
+package_name: pws
+entities:
+  sensor:
+    # Timestamp
+    pws_timestamp: {icon: mdi:calendar-clock, device_class: timestamp}
+    pws_refresh: {icon: mdi:timer-refresh-outline, device_class: duration, state_class: measurement, unit_of_measurement: s}
+    # Indoor
+    pws_in_temp: {icon: fapro:temperature-inside, device_class: temperature, state_class: measurement, unit_of_measurement: °C}
+    pws_in_humidity: {icon: fapro:hygrometer-inside, device_class: humidity, state_class: measurement, unit_of_measurement: '%'}
+    pws_in_dewpoint: {icon: mdi:thermometer-water, device_class: temperature, state_class: measurement, unit_of_measurement: °C}
+    # Outdoor
+    pws_out_temp: {icon: fapro:temperature-outside, device_class: temperature, state_class: measurement, unit_of_measurement: °C}
+    pws_out_humidity: {icon: fapro:hygrometer, device_class: humidity, state_class: measurement, unit_of_measurement: '%'}
+    pws_out_dewpoint: {icon: mdi:thermometer-alert, device_class: temperature, state_class: measurement, unit_of_measurement: °C}
+    pws_out_pressure: {icon: fapro:atmospheric-pressure, device_class: atmospheric_pressure, state_class: measurement, unit_of_measurement: mbar}
+    pws_out_pressure_a: {icon: fapro:atmospheric-pressure, device_class: atmospheric_pressure, state_class: measurement, unit_of_measurement: mbar}
+    pws_out_winddirection: {icon: fapro:windrose, state_class: measurement, unit_of_measurement: °}
+    pws_out_windcardinal: {icon: fapro:windrose}
+    pws_out_windspeed: {icon: fapro:windgauge, device_class: wind_speed, state_class: measurement, unit_of_measurement: km/h}
+    pws_out_windspeed_mean: {icon: fapro:windgauge, device_class: wind_speed, state_class: measurement, unit_of_measurement: km/h}
+    pws_out_windgust: {icon: fapro:windsock, device_class: wind_speed, state_class: measurement, unit_of_measurement: km/h}
+    pws_out_windgust_mean: {icon: fapro:windsock, device_class: wind_speed, state_class: measurement, unit_of_measurement: km/h}
+    pws_out_windgust_d: {icon: fapro:windsock, device_class: wind_speed, state_class: measurement, unit_of_measurement: km/h}
+    pws_out_windchill: {icon: mdi:thermometer-alert, device_class: temperature, state_class: measurement, unit_of_measurement: °C}
+    pws_out_rain: {icon: fapro:rain_n, device_class: precipitation, state_class: measurement, unit_of_measurement: mm/m²/h}
+    pws_out_rain_evt: {icon: mdi:weather-pouring, device_class: precipitation, state_class: measurement, unit_of_measurement: mm/m²}
+    pws_out_rain_h: {icon: fapro:rain_h, device_class: precipitation, state_class: measurement, unit_of_measurement: mm/m²}
+    pws_out_rain_d: {icon: fapro:rain_d, device_class: precipitation, state_class: measurement, unit_of_measurement: mm/m²}
+    pws_out_rain_w: {icon: fapro:rain_w, device_class: precipitation, state_class: measurement, unit_of_measurement: mm/m²}
+    pws_out_rain_m: {icon: fapro:rain_m, device_class: precipitation, state_class: measurement, unit_of_measurement: mm/m²}
+    pws_out_rain_y: {icon: mdi:weather_rainy, device_class: precipitation, state_class: measurement, unit_of_measurement: mm/m²}
+    pws_out_rain_t: {icon: mdi:weather_rainy, device_class: precipitation, state_class: measurement, unit_of_measurement: mm/m²}
+    pws_out_solrad: {icon: mdi:solar-power, device_class: energy, state_class: measurement, unit_of_measurement: W/m²}
+    pws_out_uvi: {icon: mdi:solar-power, state_class: measurement}
+    pws_out_vpd: {icon: fapro:hygrometer, state_class: measurement, unit_of_measurement: mbar}
+    pws_out_batt: {icon: '{{ "mdi:battery" if this.state | float(0) > 0 else "mdi:battery-off-outline" }}', device_class: battery, state_class: measurement}

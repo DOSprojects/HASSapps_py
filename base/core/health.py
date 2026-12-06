@@ -1,0 +1,302 @@
+"""Track application callback health and external integration links.
+
+The runtime records callback outcomes, timing, restarts, and link connectivity for monitoring.
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
+# STANDARD LIBRARY
+import threading
+from dataclasses import dataclass, field
+from enum import StrEnum
+from time import monotonic
+from typing import Any
+
+# OWN MODULES
+
+
+# =============================================================================
+# EXCEPTIONS AND ENUMS
+# =============================================================================
+class StopType(StrEnum):
+  """Classify the outcome of an application callback."""
+
+  OK = "ok"
+  ERROR = "error"
+  SOFT = "soft"
+  SILENT = "silent"
+  SPAWN = "spawn"
+
+
+class AppLockTimeout(TimeoutError):
+  """Raised when an application callback keeps its lock too long."""
+
+  def __init__(self, app: str, seconds: float) -> None:
+    """Create an error describing an application lock timeout.
+
+    Args:
+      app (str): Name of the application whose callback lock remained held.
+      seconds (float): Maximum lock duration that was exceeded, in seconds.
+    """
+    super().__init__(f"App '{app}' did not release its lock within {seconds}s")
+    self.app = app
+    self.seconds = seconds
+
+
+# =============================================================================
+# APPLICATION HEALTH
+# =============================================================================
+@dataclass
+class AppStats:
+  """Maintain callback counts, status, and timing for one application.
+
+  Attributes:
+    status (str): Current lifecycle or health status of the application.
+    stopinfo (str): Diagnostic information about the most recent stop.
+    ts_heartbeat (float): Monotonic timestamp of the most recent heartbeat.
+    ts_run (float): Monotonic timestamp of the most recent callback completion.
+    ts_restart (float): Monotonic timestamp associated with the most recent restart.
+    delay (float): Current restart delay, in seconds.
+    restarts (int): Number of supervised restarts.
+    counters (dict[StopType, int]): Aggregate callback outcome counts.
+    daily_base (dict[StopType, int]): Counts captured at the start of the current daily period.
+    callbacks (dict[str, dict[StopType, int]]): Outcome counts grouped by callback name.
+  """
+
+  status: str = "stopped"
+  stopinfo: str = ""
+  ts_heartbeat: float = 0.0
+  ts_run: float = 0.0
+  ts_restart: float = 0.0
+  delay: float = 0.0
+  restarts: int = 0
+  counters: dict[StopType, int] = field(default_factory=dict)
+  daily_base: dict[StopType, int] = field(default_factory=dict)
+  callbacks: dict[str, dict[StopType, int]] = field(default_factory=dict)
+
+  def mark_started(self) -> None:
+    """Mark the application as running and initialize its heartbeat and run timestamps."""
+    now = monotonic()
+    self.status = "running"
+    self.ts_heartbeat = now
+    self.ts_run = now
+
+  def record_callback_result(self, callback: str, stop_type: StopType) -> None:
+    """Record one callback outcome in aggregate and per-callback counters.
+
+    Args:
+      callback (str): Callback name used to group the outcome.
+      stop_type (StopType): Outcome category to increment.
+    """
+    self.counters[stop_type] = self.counters.get(stop_type, 0) + 1
+    per_callback = self.callbacks.setdefault(callback, {})
+    per_callback[stop_type] = per_callback.get(stop_type, 0) + 1
+    self.ts_run = monotonic()
+
+  def get_callback_counts(self, counters: dict[StopType, int]) -> dict[str, int]:
+    """Convert typed callback counters to the named fields used in health reports.
+
+    Args:
+      counters (dict[StopType, int]): Outcome counts to summarize.
+
+    Returns:
+      dict[str, int]: Counts for all outcomes plus their total under ``run``.
+    """
+    return {
+      "run": sum(counters.values()),
+      "ok": counters.get(StopType.OK, 0),
+      "fail": counters.get(StopType.ERROR, 0),
+      "soft": counters.get(StopType.SOFT, 0),
+      "silent": counters.get(StopType.SILENT, 0),
+      "spawn": counters.get(StopType.SPAWN, 0),
+    }
+
+  def get_app_health_snapshot(self, name: str) -> dict[str, Any]:
+    """Build a health-report row with status, ages and counts.
+
+    Args:
+      name (str): Application name to include in the report.
+
+    Returns:
+      dict[str, Any]: Serializable health data for this application.
+    """
+
+    def age(timestamp: float) -> int:
+      return -1 if timestamp == 0 else round(now - timestamp)
+
+    now = monotonic()
+    row: dict[str, Any] = dict(self.get_callback_counts(self.counters))
+    row.update(
+      {
+        "name": name,
+        "status": self.status,
+        "stopinfo": self.stopinfo,
+        "today": sum(self.counters.values()) - sum(self.daily_base.values()),
+        "restarts": self.restarts,
+        "last_run": age(self.ts_run),
+        "heartbeat": age(self.ts_heartbeat),
+      }
+    )
+    return row
+
+
+# =============================================================================
+# EXTERNAL LINK HEALTH
+# =============================================================================
+@dataclass
+class LinkState:
+  """Store the current health and activity counters for one external link.
+
+  Attributes:
+    name (str): Stable link name used in health reports.
+    expected (bool): Whether the link is expected to be available.
+    status (str): Current status such as ``unknown``, ``ok``, or ``fail``.
+    message (str): Most recent status detail.
+    since (float): Monotonic timestamp when the current status began.
+    reconnects (int): Number of reconnects recorded for the link.
+    retries (int): Number of retries recorded for the link.
+    n_ok (int): Number of successes recorded for the link.
+    n_fail (int): Number of failures recorded for the link.
+    last_ok (float): Monotonic timestamp of the last success; 0 means never.
+    expect_every (float): Largest seconds without a success before an ``ok`` link reports ``stale``; 0 disables the check.
+  """
+
+  name: str
+  expected: bool = True
+  status: str = "unknown"
+  message: str = ""
+  since: float = 0.0
+  reconnects: int = 0
+  retries: int = 0
+  n_ok: int = 0
+  n_fail: int = 0
+  last_ok: float = 0.0
+  expect_every: float = 0.0
+
+  def get_link_health_snapshot(self) -> dict[str, Any]:
+    """Return the link state in the shape used by health reports.
+
+    An ``ok`` link without a success for longer than ``expect_every`` seconds reports ``stale``; the time since ``since`` counts when it never succeeded.
+
+    Returns:
+      dict[str, Any]: Link name, expected state, status, message, age, last success age, and counters.
+    """
+    now = monotonic()
+    status = self.status
+    if status == "ok" and self.expect_every > 0 and now - (self.last_ok or self.since) > self.expect_every:
+      status = "stale"
+    return {
+      "name": self.name,
+      "expected": self.expected,
+      "status": status,
+      "message": self.message,
+      "age": -1 if self.since == 0 else round(now - self.since),
+      "last_ok": -1 if self.last_ok == 0 else round(now - self.last_ok),
+      "reconnect": self.reconnects,
+      "retry": self.retries,
+      "n_ok": self.n_ok,
+      "n_fail": self.n_fail,
+    }
+
+
+class LinkRegistry:
+  """Health state for external links used by apps and integrations.
+
+  Attributes:
+    links (dict[str, LinkState]): Registered external link states by name.
+  """
+
+  def __init__(self) -> None:
+    """Initialize the instance."""
+    self.links: dict[str, LinkState] = {}
+    self._lock = threading.RLock()
+
+  def expect_link(self, name: str, expect_every: float | None = None) -> LinkState:
+    """Get or create a link and mark it as expected to be available.
+
+    Args:
+      name (str): Stable name of the external link.
+      expect_every (float | None): Seconds without a success before an ``ok`` link reports ``stale``; ``None`` keeps the current value.
+
+    Returns:
+      LinkState: Mutable state record for the named link.
+    """
+    with self._lock:
+      link = self.links.setdefault(name, LinkState(name))
+      link.expected = True
+      if expect_every is not None:
+        link.expect_every = expect_every
+      return link
+
+  def remove_link(self, name: str) -> None:
+    """Remove an external link from the registry if it exists.
+
+    Args:
+      name (str): Stable name of the link to remove.
+    """
+    with self._lock:
+      self.links.pop(name, None)
+
+  def mark_healthy(self, name: str, message: str = "") -> None:
+    """Mark an external link as healthy and update its status message and timestamp.
+
+    Args:
+      name (str): Stable name of the external link.
+      message (str): Optional diagnostic detail to expose in health reports.
+    """
+    with self._lock:
+      link = self.expect_link(name)
+      link.status, link.message, link.since = "ok", message, monotonic()
+      link.last_ok = link.since
+      link.n_ok += 1
+
+  def mark_failed(self, name: str, message: str = "") -> None:
+    """Mark an external link as failed and update its status message and timestamp.
+
+    Args:
+      name (str): Stable name of the external link.
+      message (str): Optional failure detail to expose in health reports.
+    """
+    with self._lock:
+      link = self.expect_link(name)
+      link.status, link.message, link.since = "fail", message, monotonic()
+      link.n_fail += 1
+
+  def mark_unavailable(self, name: str, message: str = "") -> None:
+    """Mark an external link as unavailable and update its status message and timestamp.
+
+    Args:
+      name (str): Stable name of the external link.
+      message (str): Optional availability detail to expose in health reports.
+    """
+    with self._lock:
+      link = self.expect_link(name)
+      link.status, link.message, link.since = "unavailable", message, monotonic()
+
+  def increment_reconnects(self, name: str) -> None:
+    """Increment the reconnect counter for an external link.
+
+    Args:
+      name (str): Stable name of the external link.
+    """
+    with self._lock:
+      self.expect_link(name).reconnects += 1
+
+  def increment_retries(self, name: str) -> None:
+    """Increment the retry counter for an external link.
+
+    Args:
+      name (str): Stable name of the external link.
+    """
+    with self._lock:
+      self.expect_link(name).retries += 1
+
+  def get_all_link_health_snapshots(self) -> list[dict[str, Any]]:
+    """Return all registered link states sorted by link name.
+
+    Returns:
+      list[dict[str, Any]]: Serializable health rows for the registered links.
+    """
+    with self._lock:
+      return [link.get_link_health_snapshot() for _, link in sorted(self.links.items())]

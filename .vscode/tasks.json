@@ -1,0 +1,110 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "HASSapps_PY: run local",
+      "type": "shell",
+      "command": "start \"HASSapps_PY\" cmd /k .venv\\Scripts\\python.exe base\\hassapp.py",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "HASSapps_PY Container: build docker image",
+      "type": "shell",
+      "command": ".venv\\Scripts\\python.exe",
+      "args": ["scripts\\build_container.py", "hassapps_py"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "HASSapps_PY Container: Restart",
+      "type": "shell",
+      "command": ".venv\\Scripts\\python.exe",
+      "args": ["scripts\\restart_container.py", "420_hassapps_py"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "HASSapps_PY Container: Delete base, project and logs",
+      "type": "shell",
+      "command": ".venv\\Scripts\\python.exe",
+      "args": ["scripts\\clear_apps.py", "--yes"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "HASSapps_PY Container: Fix ownership",
+      "type": "shell",
+      "command": ".venv\\Scripts\\python.exe",
+      "args": ["scripts\\fix_ownership.py", "."],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "HASSapps_PY Container: Copy to Docker host",
+      "type": "shell",
+      "command": ".venv\\Scripts\\python.exe",
+      "args": ["scripts\\copy2host.py"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Local: Rebuild docs",
+      "type": "shell",
+      "command": "Remove-Item -Recurse -Force -ErrorAction SilentlyContinue doc/build/html, doc/source/5_api_reference/generated, doc/source/6_project/generated; .venv\\Scripts\\python.exe -m sphinx -E -b html doc/source doc/build/html",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "shell": { "executable": "powershell.exe", "args": ["-NoProfile", "-Command"] }
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Local: Scrape Home Assistant",
+      "type": "shell",
+      "command": ".venv\\Scripts\\python.exe",
+      "args": ["scripts\\scrape_hass.py"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Local: remove __pycache__",
+      "type": "shell",
+      "command": "Get-ChildItem -Path base, project, tests, scripts -Recurse -Directory -Force | Where-Object { $_.Name -eq '__pycache__' -or $_.Name -like '*.egg-info' } | Remove-Item -Recurse -Force",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Local: pytest",
+      "type": "shell",
+      "command": ".venv\\Scripts\\python.exe",
+      "args": ["-m", "pytest"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Local: ruff check",
+      "type": "shell",
+      "command": ".venv\\Scripts\\python.exe",
+      "args": ["-m", "ruff", "check", "."],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Local: ruff format check",
+      "type": "shell",
+      "command": ".venv\\Scripts\\python.exe",
+      "args": ["-m", "ruff", "format", "--check", "."],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Local: pyright",
+      "type": "shell",
+      "command": ".venv\\Scripts\\python.exe",
+      "args": ["-m", "pyright"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+  ]
+}

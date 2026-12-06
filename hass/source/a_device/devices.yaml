@@ -1,0 +1,26 @@
+# Device package configuration for Home Assistant.
+package_name: devices
+entities:
+  input_number:
+    dev_vijver_pomp_cmd: {min: 0, max: 256, step: 1, initial: 0, mode: box}
+    dev_vijver_uvlamp_cmd: {min: 0, max: 256, step: 1, initial: 0, mode: box}
+    dev_vijver_lucht_cmd: {min: 0, max: 256, step: 1, initial: 0, mode: box}
+  input_text:
+    dev_controller_cmd: {max: 32, initial: ''}
+  # TODO: Confirm mode, iauto, and cmd are intended custom HA attributes.
+  binary_sensor:
+    dev_vijver_pomp: {icon: '{{ "mdi:pump" if this.state == "on" else "mdi:pump-off" }}', mode: false, iauto: false, cmd: 0}
+    dev_vijver_uvlamp: {icon: '{{ "mdi:lightbulb-on" if this.state == "on" else "mdi:lightbulb-off" }}', mode: false, iauto: false, cmd: 0}
+    dev_vijver_lucht: {icon: '{{ "mdi:hvac" if this.state == "on" else "mdi:hvac-off" }}', mode: false, iauto: false, cmd: 0}
+  # TODO: Confirm these controller values are intended custom HA attributes.
+  sensor:
+    dev_controller:
+      icon: fas:microchip
+      day_regime: 0
+      wind_ok: 0
+      pws_windspeed: 0
+      pws_windgust: 0
+      meteo_windspeed: 0
+      meteo_windgust: 0
+      pump_uv_auto: 0
+      air_auto: 0

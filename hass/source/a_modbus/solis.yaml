@@ -1,0 +1,93 @@
+# Solis Hybrid package configuration for Home Assistant.
+package_name: solis
+entities:
+  input_text:
+    solis_cmd: {max: 32, initial: ''}
+  sensor:
+    # Timestamp
+    solis_timestamp: {icon: mdi:calendar-clock, device_class: timestamp}
+    solis_refresh: {icon: mdi:timer-refresh-outline, device_class: duration, state_class: measurement, unit_of_measurement: s}
+    # PV energy
+    solis_pv_energy_t: {icon: mdi:solar-power, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
+    solis_pv_energy_m: {icon: mdi:solar-power, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
+    solis_pv_energy_m_1: {icon: mdi:solar-power, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
+    solis_pv_energy_d: {icon: mdi:solar-power, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
+    solis_pv_energy_d_1: {icon: mdi:solar-power, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
+    solis_pv_energy_y: {icon: mdi:solar-power, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
+    solis_pv_energy_y_1: {icon: mdi:solar-power, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
+    # Inverter
+    solis_inverter_dcbus_voltage: {icon: mdi:current-dc, unit_of_measurement: V, device_class: voltage, state_class: measurement}
+    solis_inverter_temp: {icon: mdi:car-brake-temperature, unit_of_measurement: °C, device_class: temperature, state_class: measurement}
+    solis_grid_freq: {icon: mdi:sine-wave, unit_of_measurement: Hz, device_class: frequency, state_class: measurement}
+    solis_inverter_fault1: {icon: mdi:alert, state_class: measurement}
+    solis_inverter_fault2: {icon: mdi:alert, state_class: measurement}
+    solis_inverter_fault3: {icon: mdi:alert, state_class: measurement}
+    solis_inverter_fault4: {icon: mdi:alert, state_class: measurement}
+    solis_inverter_fault5: {icon: mdi:alert, state_class: measurement}
+    solis_inverter_status: {icon: fas:circle-check, state_class: measurement}
+    # PV DC channels
+    solis_pv_dc1_voltage: {unit_of_measurement: V, icon: mdi:current-dc, device_class: voltage, state_class: measurement}
+    solis_pv_dc1_current: {unit_of_measurement: A, icon: mdi:current-dc, device_class: current, state_class: measurement}
+    solis_pv_dc2_voltage: {unit_of_measurement: V, icon: mdi:current-dc, device_class: voltage, state_class: measurement}
+    solis_pv_dc2_current: {unit_of_measurement: A, icon: mdi:current-dc, device_class: current, state_class: measurement}
+    solis_pv_dc_power: {unit_of_measurement: kW, icon: mdi:solar-power, device_class: power, state_class: measurement}
+    # Inverter AC
+    solis_inverter_voltage: {unit_of_measurement: V, icon: mdi:sine-wave, device_class: voltage, state_class: measurement}
+    solis_inverter_current: {unit_of_measurement: A, icon: mdi:current-ac, device_class: current, state_class: measurement}
+    solis_inverter_power_act: {unit_of_measurement: kW, icon: mdi:view-sequential-outline, device_class: power, state_class: measurement}
+    solis_inverter_power_react: {unit_of_measurement: kVAR, icon: mdi:view-sequential-outline, device_class: power, state_class: measurement}
+    solis_inverter_power_appar: {unit_of_measurement: kW, icon: mdi:view-sequential-outline, device_class: power, state_class: measurement}
+    # Battery
+    solis_battery_voltage: {unit_of_measurement: V, icon: mdi:sine-wave, device_class: voltage, state_class: measurement}
+    solis_battery_current: {unit_of_measurement: A, icon: mdi:current-ac, device_class: current, state_class: measurement}
+    solis_battery_direction: {state_class: measurement}
+    solis_backup_voltage: {unit_of_measurement: V, icon: mdi:sine-wave, device_class: voltage, state_class: measurement}
+    solis_backup_current: {unit_of_measurement: A, icon: mdi:current-ac, device_class: current, state_class: measurement}
+    solis_inverter_llcbus_voltage: {unit_of_measurement: V, icon: mdi:sine-wave, device_class: voltage, state_class: measurement}
+    solis_battery_cap: {unit_of_measurement: '%', state_class: measurement}
+    solis_battery_health: {unit_of_measurement: '%', state_class: measurement}
+    solis_battery_fault1: {icon: mdi:alert, state_class: measurement}
+    solis_battery_fault2: {icon: mdi:alert, state_class: measurement}
+    # Home / grid
+    solis_home_power: {unit_of_measurement: kW, icon: mdi:home-lightning-bolt-outline, device_class: power, state_class: measurement}
+    solis_backup_power: {unit_of_measurement: kW, device_class: power, state_class: measurement}
+    solis_battery_power: {unit_of_measurement: kW, device_class: power, state_class: measurement}
+    solis_inverter_grid_power: {unit_of_measurement: kW, device_class: power, state_class: measurement}
+    solis_battery_energy_charge_t: {unit_of_measurement: kWh, device_class: energy, state_class: measurement}
+    solis_battery_energy_charge_d: {unit_of_measurement: kWh, device_class: energy, state_class: measurement}
+    solis_battery_energy_charge_d_1: {unit_of_measurement: kWh, device_class: energy, state_class: measurement}
+    solis_battery_energy_discharge_t: {unit_of_measurement: kWh, device_class: energy, state_class: measurement}
+    solis_battery_energy_discharge_d: {unit_of_measurement: kWh, device_class: energy, state_class: measurement}
+    solis_battery_energy_discharge_d_1: {unit_of_measurement: kWh, device_class: energy, state_class: measurement}
+    solis_grid_energy_cons_t: {unit_of_measurement: kWh, device_class: energy, state_class: measurement}
+    solis_grid_energy_cons_d: {unit_of_measurement: kWh, device_class: energy, state_class: measurement}
+    solis_grid_energy_cons_d_1: {unit_of_measurement: kWh, device_class: energy, state_class: measurement}
+    solis_grid_energy_prod_t: {unit_of_measurement: kWh, device_class: energy, state_class: measurement}
+    solis_grid_energy_prod_d: {unit_of_measurement: kWh, device_class: energy, state_class: measurement}
+    solis_grid_energy_prod_d_1: {unit_of_measurement: kWh, device_class: energy, state_class: measurement}
+    solis_home_energy_t: {unit_of_measurement: kWh, device_class: energy, state_class: measurement}
+    solis_home_energy_d: {unit_of_measurement: kWh, device_class: energy, state_class: measurement}
+    solis_home_cons_d_1: {unit_of_measurement: kWh, device_class: energy, state_class: measurement}
+    # Grid voltage / current / power
+    solis_grid_voltage: {unit_of_measurement: V, device_class: voltage, state_class: measurement}
+    solis_grid_current: {unit_of_measurement: A, device_class: current, state_class: measurement}
+    solis_grid_power_act: {unit_of_measurement: kW, device_class: power, state_class: measurement}
+    solis_grid_power_react: {unit_of_measurement: kVAR, device_class: power, state_class: measurement}
+    solis_grid_power_appar: {unit_of_measurement: kW, device_class: power, state_class: measurement}
+    # Time to charge / discharge
+    solis_tcharge_current: {icon: mdi:current-ac, unit_of_measurement: A, device_class: current, state_class: measurement}
+    solis_tdischarge_current: {icon: mdi:current-ac, unit_of_measurement: A, device_class: current, state_class: measurement}
+    solis_tcharge_hstart: {icon: fas:clock}
+    solis_tcharge_mstart: {icon: fas:clock}
+    solis_tcharge_hend: {icon: fas:clock}
+    solis_tcharge_mend: {icon: fas:clock}
+    solis_tdischarge_hstart: {icon: fas:clock}
+    solis_tdischarge_mstart: {icon: fas:clock}
+    solis_tdischarge_hend: {icon: fas:clock}
+    solis_tdischarge_mend: {icon: fas:clock}
+  binary_sensor:
+    solis_s_gridcharge: {icon: '{{ "mdi:square-rounded" if this.state == "on" else "mdi:square-rounded-outline" }}'}
+    solis_s_battwakeup: {icon: '{{ "mdi:square-rounded" if this.state == "on" else "mdi:square-rounded-outline" }}'}
+    solis_s_offgrid: {icon: '{{ "mdi:square-rounded" if this.state == "on" else "mdi:square-rounded-outline" }}'}
+    solis_s_tcharge: {icon: '{{ "mdi:square-rounded" if this.state == "on" else "mdi:square-rounded-outline" }}'}
+    solis_s_spontaneous: {icon: '{{ "mdi:square-rounded" if this.state == "on" else "mdi:square-rounded-outline" }}'}

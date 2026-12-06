@@ -1,0 +1,74 @@
+# Runtime paths, relative to the project root.
+engine:
+  app_dir: project/apps
+  integration_dir: project/integrations
+  module_dir: project/modules
+  max_queued_per_app: 50
+  # Seconds between checks of the app files for hot reload (default 10.0).
+  file_watch_interval: 60.0
+
+# Location; values come from secrets.yaml.
+location:
+  latitude: {secret: athome_latitude}
+  longitude: {secret: athome_longitude}
+  elevation: {secret: athome_elevation}
+  time_zone: {secret: athome_time_zone}
+
+# Integrations connect to systems and start with the engine, before the apps. Core integrations load from base/integrations,
+# project integrations from project/integrations, in the listed order. An integration with a start_from_config function is
+# started with its integrations.<name> section; one without (http_call, modbus, device) is a library that apps import.
+integrations:
+  core:
+    - http_listen
+    - hass
+    - mqtt
+    - http_call
+    - modbus
+    - device
+  project: []
+
+  # HTTP listener port. A busy port or a stopped server is retried: first wait, largest wait, and the seconds the server must
+  # run before the wait starts again at the first value (all in seconds; the wait doubles per failure).
+  http_listen:
+    port: {secret: app_port}
+    retry: 5.0
+    retry_max: 60.0
+    retry_stable: 30.0
+
+  # Home Assistant connection settings; reconnect waits as for http_listen.
+  hass:
+    url: {secret: ha_url}
+    port: {secret: ha_port}
+    token: {secret: ha_token}
+    retry: 5.0
+    retry_max: 60.0
+    retry_stable: 30.0
+    # Entity that shows the app, link and failed-app health after every health cycle, and the input_text helper that runs
+    # "<app>:restart" or "<app>:snapshot" when written.
+    monitor: {sensor: binary_sensor.hassapps_py_status, command: input_text.hassapps_py_cmd}
+
+  # MQTT broker connection settings; reconnect waits as for http_listen.
+  mqtt:
+    client_host: {secret: mqtt_host}
+    client_port: {secret: mqtt_port}
+    client_user: {secret: mqtt_user}
+    client_password: {secret: mqtt_password}
+    retry: 5.0
+    retry_max: 60.0
+    retry_stable: 30.0
+
+# Shared logging defaults; app-specific AppConfig values may override these.
+logs:
+  log_dir: log
+  log_main: main.log
+  log_health: health.log
+  # Each integration writes its own file, <log_dir>/integrations/<name>.log.
+  # Log levels are in runtime.yaml and change without a restart.
+  log_size: 1048576
+  log_generations: 2
+  # Third-party loggers and the integration log that receives their records instead of the main log.
+  libraries:
+    httpx: {integration: http_call}
+    httpcore: {integration: http_call}
+    pymodbus: {integration: modbus}
+    hassapps.modbus: {integration: modbus}

@@ -1,0 +1,12 @@
+.venv/
+log/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.pyright/
+secrets.yaml
+project/_config/secrets.yaml
+ha_scrape/
+z_*/

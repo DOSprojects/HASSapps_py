@@ -1,0 +1,11 @@
+input_text:
+  hassapps_py_cmd:
+    max: 64
+    initial: ''
+template:
+- binary_sensor:
+  - name: hassapps_py_status
+    unique_id: hassapps_py_status
+    state: '{{ states("binary_sensor.hassapps_py_status") if has_value("binary_sensor.hassapps_py_status")
+      else none }}'
+    icon: mdi:state-machine

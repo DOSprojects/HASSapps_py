@@ -1,0 +1,360 @@
+template:
+- sensor:
+  - name: ometeo_timestamp
+    unique_id: ometeo_timestamp
+    state: '{{ states("sensor.ometeo_timestamp") if has_value("sensor.ometeo_timestamp")
+      else none }}'
+    icon: mdi:calendar-clock
+    device_class: timestamp
+  - name: ometeo_refresh
+    unique_id: ometeo_refresh
+    state: '{{ states("sensor.ometeo_refresh") if has_value("sensor.ometeo_refresh")
+      else none }}'
+    icon: mdi:timer-refresh-outline
+    device_class: duration
+    state_class: measurement
+    unit_of_measurement: s
+  - name: ometeo_temp
+    unique_id: ometeo_temp
+    state: '{{ states("sensor.ometeo_temp") if has_value("sensor.ometeo_temp") else
+      none }}'
+    icon: mdi:thermometer
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: °C
+  - name: ometeo_humidity
+    unique_id: ometeo_humidity
+    state: '{{ states("sensor.ometeo_humidity") if has_value("sensor.ometeo_humidity")
+      else none }}'
+    icon: fapro:hygrometer
+    device_class: humidity
+    state_class: measurement
+    unit_of_measurement: '%'
+  - name: ometeo_dewpoint
+    unique_id: ometeo_dewpoint
+    state: '{{ states("sensor.ometeo_dewpoint") if has_value("sensor.ometeo_dewpoint")
+      else none }}'
+    icon: mdi:thermometer-water
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: °C
+  - name: ometeo_tempf
+    unique_id: ometeo_tempf
+    state: '{{ states("sensor.ometeo_tempf") if has_value("sensor.ometeo_tempf") else
+      none }}'
+    icon: mdi:thermometer-alert
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: °C
+  - name: ometeo_precipitation_prob
+    unique_id: ometeo_precipitation_prob
+    state: '{{ states("sensor.ometeo_precipitation_prob") if has_value("sensor.ometeo_precipitation_prob")
+      else none }}'
+    icon: fas:cloud-rain
+    state_class: measurement
+    unit_of_measurement: '%'
+  - name: ometeo_precipitation
+    unique_id: ometeo_precipitation
+    state: '{{ states("sensor.ometeo_precipitation") if has_value("sensor.ometeo_precipitation")
+      else none }}'
+    icon: mdi:weather-rainy
+    state_class: measurement
+    unit_of_measurement: mm
+  - name: ometeo_wid
+    unique_id: ometeo_wid
+    state: '{{ states("sensor.ometeo_wid") if has_value("sensor.ometeo_wid") else
+      none }}'
+    icon: mdi:cloud-search-outline
+    state_class: measurement
+  - name: ometeo_pressure
+    unique_id: ometeo_pressure
+    state: '{{ states("sensor.ometeo_pressure") if has_value("sensor.ometeo_pressure")
+      else none }}'
+    icon: fapro:atmospheric-pressure
+    device_class: pressure
+    state_class: measurement
+    unit_of_measurement: hPa
+  - name: ometeo_clouds
+    unique_id: ometeo_clouds
+    state: '{{ states("sensor.ometeo_clouds") if has_value("sensor.ometeo_clouds")
+      else none }}'
+    icon: mdi:cloud-percent-outline
+    state_class: measurement
+    unit_of_measurement: '%'
+  - name: ometeo_visibility
+    unique_id: ometeo_visibility
+    state: '{{ states("sensor.ometeo_visibility") if has_value("sensor.ometeo_visibility")
+      else none }}'
+    icon: mdi:panorama-outline
+    state_class: measurement
+    unit_of_measurement: m
+  - name: ometeo_evapotransp
+    unique_id: ometeo_evapotransp
+    state: '{{ states("sensor.ometeo_evapotransp") if has_value("sensor.ometeo_evapotransp")
+      else none }}'
+    icon: mdi:heat-wave
+    state_class: measurement
+    unit_of_measurement: mm
+  - name: ometeo_evapotransp_et0
+    unique_id: ometeo_evapotransp_et0
+    state: '{{ states("sensor.ometeo_evapotransp_et0") if has_value("sensor.ometeo_evapotransp_et0")
+      else none }}'
+    icon: mdi:heat-wave
+    state_class: measurement
+    unit_of_measurement: mm
+  - name: ometeo_windspeed
+    unique_id: ometeo_windspeed
+    state: '{{ states("sensor.ometeo_windspeed") if has_value("sensor.ometeo_windspeed")
+      else none }}'
+    icon: fapro:windgauge
+    device_class: speed
+    state_class: measurement
+    unit_of_measurement: km/h
+  - name: ometeo_winddirection
+    unique_id: ometeo_winddirection
+    state: '{{ states("sensor.ometeo_winddirection") if has_value("sensor.ometeo_winddirection")
+      else none }}'
+    icon: fapro:windrose
+    state_class: measurement
+    unit_of_measurement: °
+  - name: ometeo_windcardinal
+    unique_id: ometeo_windcardinal
+    state: '{{ states("sensor.ometeo_windcardinal") if has_value("sensor.ometeo_windcardinal")
+      else none }}'
+    icon: fapro:windrose
+  - name: ometeo_windgust
+    unique_id: ometeo_windgust
+    state: '{{ states("sensor.ometeo_windgust") if has_value("sensor.ometeo_windgust")
+      else none }}'
+    icon: fapro:windsock
+    state_class: measurement
+    unit_of_measurement: km/h
+  - name: ometeo_temperature_soil0
+    unique_id: ometeo_temperature_soil0
+    state: '{{ states("sensor.ometeo_temperature_soil0") if has_value("sensor.ometeo_temperature_soil0")
+      else none }}'
+    icon: mdi:coolant-temperature
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: °C
+  - name: ometeo_moisture_soil01
+    unique_id: ometeo_moisture_soil01
+    state: '{{ states("sensor.ometeo_moisture_soil01") if has_value("sensor.ometeo_moisture_soil01")
+      else none }}'
+    icon: mdi:coolant-temperature
+    state_class: measurement
+    unit_of_measurement: m³/m³
+  - name: ometeo_uvi
+    unique_id: ometeo_uvi
+    state: '{{ states("sensor.ometeo_uvi") if has_value("sensor.ometeo_uvi") else
+      none }}'
+    icon: mdi:emoticon-cool
+    state_class: measurement
+  - name: ometeo_cape
+    unique_id: ometeo_cape
+    state: '{{ states("sensor.ometeo_cape") if has_value("sensor.ometeo_cape") else
+      none }}'
+    icon: mdi:heat-pump-outline
+    state_class: measurement
+    unit_of_measurement: J/kg
+  - name: ometeo_height_freeze
+    unique_id: ometeo_height_freeze
+    state: '{{ states("sensor.ometeo_height_freeze") if has_value("sensor.ometeo_height_freeze")
+      else none }}'
+    icon: mdi:snowflake-alert
+    state_class: measurement
+    unit_of_measurement: m
+  - name: ometeo_shortwave_radiation
+    unique_id: ometeo_shortwave_radiation
+    state: '{{ states("sensor.ometeo_shortwave_radiation") if has_value("sensor.ometeo_shortwave_radiation")
+      else none }}'
+    icon: mdi:weather-sunny
+    device_class: irradiance
+    state_class: measurement
+    unit_of_measurement: W/m²
+  - name: ometeo_direct_radiation
+    unique_id: ometeo_direct_radiation
+    state: '{{ states("sensor.ometeo_direct_radiation") if has_value("sensor.ometeo_direct_radiation")
+      else none }}'
+    icon: mdi:weather-sunny
+    device_class: irradiance
+    state_class: measurement
+    unit_of_measurement: W/m²
+  - name: ometeo_diffuse_radiation
+    unique_id: ometeo_diffuse_radiation
+    state: '{{ states("sensor.ometeo_diffuse_radiation") if has_value("sensor.ometeo_diffuse_radiation")
+      else none }}'
+    icon: mdi:weather-sunny
+    device_class: irradiance
+    state_class: measurement
+    unit_of_measurement: W/m²
+  - name: ometeo_direct_normal_irradiance
+    unique_id: ometeo_direct_normal_irradiance
+    state: '{{ states("sensor.ometeo_direct_normal_irradiance") if has_value("sensor.ometeo_direct_normal_irradiance")
+      else none }}'
+    icon: mdi:weather-sunny
+    device_class: irradiance
+    state_class: measurement
+    unit_of_measurement: W/m²
+  - name: ometeo_global_tilted_irradiance
+    unique_id: ometeo_global_tilted_irradiance
+    state: '{{ states("sensor.ometeo_global_tilted_irradiance") if has_value("sensor.ometeo_global_tilted_irradiance")
+      else none }}'
+    icon: mdi:weather-sunny
+    device_class: irradiance
+    state_class: measurement
+    unit_of_measurement: W/m²
+  - name: ometeo_terrestrial_radiation
+    unique_id: ometeo_terrestrial_radiation
+    state: '{{ states("sensor.ometeo_terrestrial_radiation") if has_value("sensor.ometeo_terrestrial_radiation")
+      else none }}'
+    icon: mdi:weather-sunny
+    device_class: irradiance
+    state_class: measurement
+    unit_of_measurement: W/m²
+  - name: oairq_quality
+    unique_id: oairq_quality
+    state: '{{ states("sensor.oairq_quality") if has_value("sensor.oairq_quality")
+      else none }}'
+    icon: fapro:airq_q
+    device_class: aqi
+  - name: oairq_quality_pm10
+    unique_id: oairq_quality_pm10
+    state: '{{ states("sensor.oairq_quality_pm10") if has_value("sensor.oairq_quality_pm10")
+      else none }}'
+    icon: fapro:airq_pm10
+    device_class: pm10
+  - name: oairq_quality_pm2_5
+    unique_id: oairq_quality_pm2_5
+    state: '{{ states("sensor.oairq_quality_pm2_5") if has_value("sensor.oairq_quality_pm2_5")
+      else none }}'
+    icon: fapro:airq_pm25
+    device_class: pm25
+  - name: oairq_quality_no2
+    unique_id: oairq_quality_no2
+    state: '{{ states("sensor.oairq_quality_no2") if has_value("sensor.oairq_quality_no2")
+      else none }}'
+    icon: fapro:airq_no2
+    device_class: nitrogen_dioxide
+  - name: oairq_quality_so2
+    unique_id: oairq_quality_so2
+    state: '{{ states("sensor.oairq_quality_so2") if has_value("sensor.oairq_quality_so2")
+      else none }}'
+    icon: fapro:airq_so2
+    device_class: sulphur_dioxide
+  - name: oairq_quality_o3
+    unique_id: oairq_quality_o3
+    state: '{{ states("sensor.oairq_quality_o3") if has_value("sensor.oairq_quality_o3")
+      else none }}'
+    icon: fapro:airq_o3
+    device_class: ozone
+  - name: oairq_pm10
+    unique_id: oairq_pm10
+    state: '{{ states("sensor.oairq_pm10") if has_value("sensor.oairq_pm10") else
+      none }}'
+    icon: fapro:airq_pm10
+    device_class: pm10
+    state_class: measurement
+    unit_of_measurement: µg/m³
+  - name: oairq_pm2_5
+    unique_id: oairq_pm2_5
+    state: '{{ states("sensor.oairq_pm2_5") if has_value("sensor.oairq_pm2_5") else
+      none }}'
+    icon: fapro:airq_pm25
+    device_class: pm25
+    state_class: measurement
+    unit_of_measurement: µg/m³
+  - name: oairq_co
+    unique_id: oairq_co
+    state: '{{ states("sensor.oairq_co") if has_value("sensor.oairq_co") else none
+      }}'
+    icon: fapro:airq_co
+    device_class: carbon_monoxide
+    state_class: measurement
+    unit_of_measurement: µg/m³
+  - name: oairq_co2
+    unique_id: oairq_co2
+    state: '{{ states("sensor.oairq_co2") if has_value("sensor.oairq_co2") else none
+      }}'
+    icon: fapro:airq_co2
+    device_class: carbon_dioxide
+    state_class: measurement
+    unit_of_measurement: ppm
+  - name: oairq_no2
+    unique_id: oairq_no2
+    state: '{{ states("sensor.oairq_no2") if has_value("sensor.oairq_no2") else none
+      }}'
+    icon: fapro:airq_no2
+    device_class: nitrogen_dioxide
+    state_class: measurement
+    unit_of_measurement: µg/m³
+  - name: oairq_so2
+    unique_id: oairq_so2
+    state: '{{ states("sensor.oairq_so2") if has_value("sensor.oairq_so2") else none
+      }}'
+    icon: fapro:airq_so2
+    device_class: sulphur_dioxide
+    state_class: measurement
+    unit_of_measurement: µg/m³
+  - name: oairq_nh3
+    unique_id: oairq_nh3
+    state: '{{ states("sensor.oairq_nh3") if has_value("sensor.oairq_nh3") else none
+      }}'
+    icon: fapro:airq_nh3
+    device_class: volatile_organic_compounds
+    state_class: measurement
+    unit_of_measurement: µg/m³
+  - name: oairq_o3
+    unique_id: oairq_o3
+    state: '{{ states("sensor.oairq_o3") if has_value("sensor.oairq_o3") else none
+      }}'
+    icon: fapro:airq_o3
+    device_class: ozone
+    state_class: measurement
+    unit_of_measurement: µg/m³
+  - name: oairq_od_aerosol
+    unique_id: oairq_od_aerosol
+    state: '{{ states("sensor.oairq_od_aerosol") if has_value("sensor.oairq_od_aerosol")
+      else none }}'
+    icon: fapro:airq_fog
+    state_class: measurement
+  - name: oairq_dust
+    unique_id: oairq_dust
+    state: '{{ states("sensor.oairq_dust") if has_value("sensor.oairq_dust") else
+      none }}'
+    icon: fapro:airq_pm25
+    device_class: volatile_organic_compounds
+    state_class: measurement
+    unit_of_measurement: µg/m³
+  - name: oairq_p_els
+    unique_id: oairq_p_els
+    state: '{{ states("sensor.oairq_p_els") if has_value("sensor.oairq_p_els") else
+      none }}'
+    icon: fapro:airq_birch
+    device_class: volatile_organic_compounds
+    state_class: measurement
+    unit_of_measurement: grains/m³
+  - name: oairq_p_berk
+    unique_id: oairq_p_berk
+    state: '{{ states("sensor.oairq_p_berk") if has_value("sensor.oairq_p_berk") else
+      none }}'
+    icon: fapro:airq_birch
+    device_class: volatile_organic_compounds
+    state_class: measurement
+    unit_of_measurement: grains/m³
+  - name: oairq_p_gras
+    unique_id: oairq_p_gras
+    state: '{{ states("sensor.oairq_p_gras") if has_value("sensor.oairq_p_gras") else
+      none }}'
+    icon: fapro:airq_grass
+    device_class: volatile_organic_compounds
+    state_class: measurement
+    unit_of_measurement: grains/m³
+  - name: oairq_p_bijvoet
+    unique_id: oairq_p_bijvoet
+    state: '{{ states("sensor.oairq_p_bijvoet") if has_value("sensor.oairq_p_bijvoet")
+      else none }}'
+    icon: fapro:airq_pollen
+    device_class: volatile_organic_compounds
+    state_class: measurement
+    unit_of_measurement: grains/m³

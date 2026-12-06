@@ -1,0 +1,13 @@
+input_datetime:
+  astro_almanak_cmd:
+    has_date: true
+    has_time: true
+    initial: '2000-01-01 00:00:00'
+template:
+- sensor:
+  - name: astro_almanak
+    unique_id: astro_almanak
+    state: '{{ states("sensor.astro_almanak") if has_value("sensor.astro_almanak")
+      else none }}'
+    icon: mdi:timeline-clock
+    device_class: timestamp

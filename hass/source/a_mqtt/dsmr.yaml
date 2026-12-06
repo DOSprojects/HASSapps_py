@@ -1,0 +1,29 @@
+# DSMR package configuration for Home Assistant.
+package_name: dsmr
+entities:
+  sensor:
+    # Timestamp
+    dsmr_timestamp: {icon: mdi:calendar-clock, device_class: timestamp}
+    dsmr_refresh: {icon: mdi:timer-refresh-outline, device_class: duration, state_class: measurement, unit_of_measurement: s}
+    # electricity
+    dsmr_uptime: {icon: mdi:timeline-clock, device_class: duration, unit_of_measurement: s}
+    dsmr_elek_cons: {icon: fapro:elec_cons, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
+    dsmr_elek_cons_t1: {icon: fapro:elec_cons, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
+    dsmr_elek_cons_t2: {icon: fapro:elec_cons, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
+    dsmr_elek_prod: {icon: mdi:electron-framework, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
+    dsmr_elek_prod_t1: {icon: mdi:electron-framework, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
+    dsmr_elek_prod_t2: {icon: mdi:electron-framework, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
+    dsmr_elek_sw_tariff: {icon: mdi:sun-clock, state_class: measurement}
+    dsmr_elek_quart_run: {icon: mdi:clock-start, device_class: power, state_class: measurement, unit_of_measurement: kW}
+    dsmr_elek_quart_mean: {icon: mdi:clock-start, device_class: power, state_class: measurement, unit_of_measurement: kW}
+    dsmr_elek_quart_rmean: {icon: mdi:clock-start, device_class: power, state_class: measurement, unit_of_measurement: kW}
+    dsmr_elek_quart_month: {icon: mdi:clock-start, device_class: power, state_class: measurement, unit_of_measurement: kW}
+    dsmr_power_cons: {icon: fapro:elec_cons, device_class: power, state_class: measurement, unit_of_measurement: kW}
+    dsmr_power_prod: {icon: mdi:electron-framework, device_class: power, state_class: measurement, unit_of_measurement: kW}
+    dsmr_elek_current: {icon: mdi:current-ac, device_class: current, state_class: measurement, unit_of_measurement: A}
+    dsmr_elek_voltage: {icon: mdi:sine-wave, device_class: voltage, state_class: measurement, unit_of_measurement: V}
+    dsmr_elek_sw_pos: {icon: mdi:sun-clock, device_class: energy, state_class: measurement}
+    # gas
+    dsmr_gas_cons: {icon: fapro:gas_cons, device_class: gas, state_class: total_increasing, unit_of_measurement: m³}
+    # water
+    dsmr_water_cons: {icon: mdi:water-pump, device_class: water, state_class: total_increasing, unit_of_measurement: L}

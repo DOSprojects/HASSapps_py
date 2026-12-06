@@ -1,0 +1,31 @@
+# Settings that apply while the engine runs: save the file and the change applies within file_watch_interval seconds.
+
+# Apps to start. An entry is a path below project/apps, or a mapping with the path and a log level for that app
+# (DEBUG, INFO, WARNING, ERROR, CRITICAL; the app's own level applies without it). A new app starts, a removed app stops.
+apps:
+  #- a_demo/example1.py
+  #- a_demo/example2.py
+  #- a_demo/example_hass.py
+  - a_http/pws.py
+  - a_http/openmeteo.py
+  - a_controller/energy_controller.py
+  - a_mqtt/dsmr.py
+  - a_modbus/solis.py
+  - a_modbus/enovates.py
+  - a_device/devices.py
+  - a_nosort/astro_almanak.py
+  - a_nosort/server_stats.py
+  #- {file: a_modbus/solis.py, log_level: DEBUG}
+
+# Log levels. File names, sizes and routing stay in project.yaml (restart needed).
+log_levels:
+  # Engine and health logs.
+  engine: INFO
+  # All integration logs (integrations/<name>.log).
+  integrations: INFO
+  # Third-party libraries; set DEBUG to see their detail, for example the Modbus frames of pymodbus.
+  libraries:
+    httpx: WARNING
+    httpcore: WARNING
+    pymodbus: WARNING
+    hassapps.modbus: INFO

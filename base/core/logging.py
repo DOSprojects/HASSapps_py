@@ -1,0 +1,329 @@
+"""Configure application and engine logging.
+
+Loggers write timestamped, source-labeled records to rotating UTF-8 files under the project log directory.
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
+# STANDARD LIBRARY
+from __future__ import annotations
+
+import logging as std_logging
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+from typing import Any
+
+# OWN MODULES
+from .app import AppConfig
+from .config_file import load_yaml
+from .project_store import ProjectStore
+
+# =============================================================================
+# GLOBALS
+# =============================================================================
+_LEVELS = {
+  "DEBUG": std_logging.DEBUG,
+  "INFO": std_logging.INFO,
+  "WARN": std_logging.WARNING,
+  "WARNING": std_logging.WARNING,
+  "ERROR": std_logging.ERROR,
+  "CRITICAL": std_logging.CRITICAL,
+}
+_integration_loggers: dict[str, tuple[str, std_logging.Logger]] = {}
+_library_forward_handlers: dict[str, std_logging.Handler] = {}
+_levels: dict[str, Any] = {}
+
+
+# =============================================================================
+# LOGGER CONFIGURATION
+# =============================================================================
+def build_app_logger(store: ProjectStore, config: AppConfig, name: str, *, console: bool = False) -> std_logging.Logger:
+  """Create or replace an application logger with a rotating file handler.
+
+  Args:
+    store (ProjectStore): Project paths and logging defaults.
+    config (AppConfig): Per-application file, level, rotation size, and generation settings.
+    name (str): Application name used in the logger name and default filename.
+    console (bool): Also write every record to the console.
+
+  Returns:
+    std_logging.Logger: Configured logger with one rotating UTF-8 file handler and optionally a console handler.
+  """
+  logs = store.config.get("logs", {})
+  default_size = _parse_size(logs.get("log_size", 1_048_576))
+  default_generations = int(logs.get("log_generations", 1))
+  filename = config.log_file or f"{name.lower()}.log"
+  path = _log_path(store, filename)
+  path.parent.mkdir(parents=True, exist_ok=True)
+  logger = std_logging.getLogger(f"hassapps.{name}")
+  close_logger(logger)
+  logger.setLevel(parse_level(_configured_level(name, config.log_level)))
+  logger.propagate = False
+  handler = RotatingFileHandler(
+    path,
+    maxBytes=config.log_size if config.log_size is not None else default_size,
+    backupCount=config.log_generations if config.log_generations is not None else default_generations,
+    encoding="utf-8",
+  )
+  handler.addFilter(_SourceFilter(name))
+  formatter = std_logging.Formatter("%(asctime)s %(levelname)-5s %(source)s: %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
+  handler.setFormatter(formatter)
+  logger.addHandler(handler)
+  if console:
+    console_handler = std_logging.StreamHandler()
+    console_handler.addFilter(_SourceFilter(name))
+    console_handler.setFormatter(formatter)
+    logger.addHandler(console_handler)
+  return logger
+
+
+def setup_main_logger(store: ProjectStore) -> std_logging.Logger:
+  """Configure the rotating engine logger from project-wide logging settings.
+
+  Args:
+    store (ProjectStore): Project paths and global logging settings.
+
+  Returns:
+    std_logging.Logger: Configured engine logger.
+  """
+  logs = store.config.get("logs", {})
+  config = AppConfig(
+    log_file=str(logs.get("log_main", logs.get("log_file", "main.log"))),
+    log_level=str(logs.get("log_level", "INFO")),
+    log_size=_parse_size(logs.get("log_size", 1_048_576)),
+    log_generations=int(logs.get("log_generations", 1)),
+  )
+  apply_log_levels(read_log_levels(store))
+  _configure_library_loggers(logs, store)
+  return build_app_logger(store, config, "engine", console=True)
+
+
+def integration_logger(store: ProjectStore, name: str) -> std_logging.Logger:
+  """Return the logger of one integration, writing ``integrations/<name>.log`` under the project log directory.
+
+  Args:
+    store (ProjectStore): Project paths and logging defaults.
+    name (str): Integration name, for example ``mqtt``.
+
+  Returns:
+    std_logging.Logger: Logger with its own rotating file handler, created on first use.
+  """
+  log_dir = str(store.log_dir)
+  entry = _integration_loggers.get(name)
+  if entry is not None and entry[0] == log_dir and entry[1].handlers:
+    return entry[1]
+  logs = store.config.get("logs", {})
+  level = str(logs.get("log_integration_level", logs.get("log_level", "INFO")))
+  logger = build_app_logger(store, AppConfig(log_file=f"integrations/{name}.log", log_level=level), f"integration.{name}")
+  _integration_loggers[name] = (log_dir, logger)
+  return logger
+
+
+def read_log_levels(store: ProjectStore, section: Any = None) -> dict[str, Any]:
+  """Read the effective log levels: the ``logs`` settings of project.yaml, overridden by the ``log_levels`` section of runtime.yaml.
+
+  Args:
+    store (ProjectStore): Project configuration and paths.
+    section (Any): The ``log_levels`` section when the caller has read runtime.yaml already; ``None`` reads the file.
+
+  Returns:
+    dict[str, Any]: ``engine`` (engine and health logs), ``integrations`` and ``libraries`` (name to level).
+
+  Raises:
+    ValueError: A level is unknown or a section is not a mapping.
+  """
+  logs = store.config.get("logs", {})
+  base = str(logs.get("log_level", "INFO"))
+  libraries = logs.get("libraries") or {}
+  levels: dict[str, Any] = {
+    "engine": base,
+    "integrations": str(logs.get("log_integration_level", base)),
+    "libraries": {name: str(item.get("level", "WARNING")) for name, item in libraries.items() if isinstance(item, dict)},
+  }
+  if section is None and store.runtime_path.is_file():
+    section = load_yaml(store.runtime_path).get("log_levels")
+  if section:
+    if not isinstance(section, dict):
+      raise ValueError("log_levels must be a mapping with engine, integrations and libraries")
+    for key in ("engine", "integrations"):
+      if key in section:
+        levels[key] = str(section[key])
+    overrides = section.get("libraries") or {}
+    if not isinstance(overrides, dict):
+      raise ValueError("log_levels.libraries must map library names to levels")
+    levels["libraries"].update({str(name): str(level) for name, level in overrides.items()})
+  for level in (levels["engine"], levels["integrations"], *levels["libraries"].values()):
+    parse_level(level)
+  return levels
+
+
+def apply_log_levels(levels: dict[str, Any]) -> None:
+  """Apply log levels to the loggers that exist now; loggers built later pick them up too.
+
+  Args:
+    levels (dict[str, Any]): Levels returned by ``read_log_levels``.
+  """
+  removed = set(_levels.get("libraries", {})) - set(levels["libraries"])
+  _levels.clear()
+  _levels.update(levels)
+  for name in removed:
+    std_logging.getLogger(name).setLevel(std_logging.WARNING)
+  for name in ("engine", "health"):
+    std_logging.getLogger(f"hassapps.{name}").setLevel(parse_level(levels["engine"]))
+  for _, logger in _integration_loggers.values():
+    logger.setLevel(parse_level(levels["integrations"]))
+  for name, level in levels["libraries"].items():
+    std_logging.getLogger(name).setLevel(parse_level(level))
+
+
+def close_integration_loggers() -> None:
+  """Close every integration logger and detach the third-party library forwarders."""
+  for name, forward_handler in tuple(_library_forward_handlers.items()):
+    std_logging.getLogger(name).removeHandler(forward_handler)
+    forward_handler.close()
+  _library_forward_handlers.clear()
+  for _, logger in _integration_loggers.values():
+    close_logger(logger)
+  _integration_loggers.clear()
+
+
+# =============================================================================
+# LOGGING HELPERS
+# =============================================================================
+def close_logger(logger: std_logging.Logger | None) -> None:
+  """Close and detach every handler currently attached to a logger.
+
+  Args:
+    logger (std_logging.Logger | None): Logger whose handlers should be closed; ``None`` is ignored.
+
+  Returns:
+    None: All existing handlers are removed and closed.
+  """
+  if logger is None:
+    return
+  for handler in tuple(logger.handlers):
+    logger.removeHandler(handler)
+    handler.close()
+
+
+class _SourceFilter(std_logging.Filter):
+  """Add the application source name to every log record passing through a handler."""
+
+  def __init__(self, source: str) -> None:
+    """Initialize the instance.
+
+    Args:
+      source (str): Source label written into each record.
+    """
+    super().__init__()
+    self.source = source
+
+  def filter(self, record: std_logging.LogRecord) -> bool:
+    """Attach the configured source label to a log record.
+
+    Args:
+      record (std_logging.LogRecord): Record being prepared for formatting.
+
+    Returns:
+      bool: Always ``True`` so the record is retained.
+    """
+    record.source = self.source
+    return True
+
+
+def _configured_level(name: str, configured: str | int) -> str | int:
+  """Return the level of a logger, preferring the live levels of runtime.yaml over the configured one."""
+  if not _levels:
+    return configured
+  if name in ("engine", "health"):
+    return _levels["engine"]
+  if name.startswith("integration."):
+    return _levels["integrations"]
+  return configured
+
+
+def _log_path(store: ProjectStore, filename: str) -> Path:
+  """Resolve a configured log filename below the project log directory.
+
+  Args:
+    store (ProjectStore): Store providing the absolute log directory.
+    filename (str): Log filename; leading path separators are removed.
+
+  Returns:
+    Path: Absolute path for the log file.
+  """
+  return store.log_dir / filename.lstrip("/\\")
+
+
+def parse_level(level: str | int) -> int:
+  """Convert a numeric or named logging level to its integer value.
+
+  Args:
+    level (str | int): Numeric level or case-insensitive supported level name.
+
+  Returns:
+    int: Numeric level accepted by the logging package.
+
+  Raises:
+    ValueError: The level name is not supported.
+  """
+  if isinstance(level, int):
+    return level
+  try:
+    return _LEVELS[str(level).upper()]
+  except KeyError as error:
+    raise ValueError(f"Unknown log level '{level}'") from error
+
+
+def _configure_library_loggers(logs: dict[str, Any], store: ProjectStore) -> None:
+  """Apply ``logs.libraries``: per third-party logger a ``level`` (default WARNING) and an optional ``integration`` log to route to."""
+  libraries = logs.get("libraries") or {}
+  if not isinstance(libraries, dict) or not all(isinstance(item, dict) for item in libraries.values()):
+    raise ValueError("logs.libraries must map each library name to a mapping with 'level' and 'integration'")
+  for name, setting in libraries.items():
+    logger = std_logging.getLogger(name)
+    logger.setLevel(parse_level(_levels.get("libraries", {}).get(name, setting.get("level", "WARNING"))))
+    old_handler = _library_forward_handlers.pop(name, None)
+    if old_handler is not None:
+      logger.removeHandler(old_handler)
+      old_handler.close()
+    if setting.get("integration"):
+      logger.propagate = False
+      forward_handler = _ForwardHandler(store, str(setting["integration"]))
+      logger.addHandler(forward_handler)
+      _library_forward_handlers[name] = forward_handler
+
+
+class _ForwardHandler(std_logging.Handler):
+  """Forward third-party records to the log of one integration."""
+
+  def __init__(self, store: ProjectStore, integration: str) -> None:
+    super().__init__()
+    self.store = store
+    self.integration = integration
+
+  def emit(self, record: std_logging.LogRecord) -> None:
+    integration_logger(self.store, self.integration).handle(record)
+
+
+def _parse_size(size: Any) -> int:
+  """Convert a log-size setting to bytes.
+
+  Args:
+    size (Any): Non-negative byte count or a size string ending in ``MB``.
+
+  Returns:
+    int: Maximum log file size in bytes.
+
+  Raises:
+    ValueError: The size is negative or has an unsupported format.
+  """
+  if isinstance(size, int):
+    if size < 0:
+      raise ValueError("Log size must not be negative")
+    return size
+  text = str(size)
+  if text.endswith("MB"):
+    return round(float(text[:-2]) * 1_048_576)
+  raise ValueError(f"Invalid log size '{size}'")

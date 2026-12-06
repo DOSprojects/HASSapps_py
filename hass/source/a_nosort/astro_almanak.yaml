@@ -1,0 +1,7 @@
+# Astro Almanak package configuration for Home Assistant.
+package_name: astro_almanak
+entities:
+  input_datetime:
+    astro_almanak_cmd: {has_date: true, has_time: true, initial: '2000-01-01 00:00:00'}
+  sensor:
+    astro_almanak: {icon: mdi:timeline-clock, device_class: timestamp}

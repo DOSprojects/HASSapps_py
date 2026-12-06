@@ -1,0 +1,67 @@
+input_number:
+  dev_vijver_pomp_cmd:
+    min: 0
+    max: 256
+    step: 1
+    initial: 0
+    mode: box
+  dev_vijver_uvlamp_cmd:
+    min: 0
+    max: 256
+    step: 1
+    initial: 0
+    mode: box
+  dev_vijver_lucht_cmd:
+    min: 0
+    max: 256
+    step: 1
+    initial: 0
+    mode: box
+input_text:
+  dev_controller_cmd:
+    max: 32
+    initial: ''
+template:
+- binary_sensor:
+  - name: dev_vijver_pomp
+    unique_id: dev_vijver_pomp
+    state: '{{ states("binary_sensor.dev_vijver_pomp") if has_value("binary_sensor.dev_vijver_pomp")
+      else none }}'
+    icon: '{{ "mdi:pump" if this.state == "on" else "mdi:pump-off" }}'
+    attributes:
+      mode: false
+      iauto: false
+      cmd: 0
+  - name: dev_vijver_uvlamp
+    unique_id: dev_vijver_uvlamp
+    state: '{{ states("binary_sensor.dev_vijver_uvlamp") if has_value("binary_sensor.dev_vijver_uvlamp")
+      else none }}'
+    icon: '{{ "mdi:lightbulb-on" if this.state == "on" else "mdi:lightbulb-off" }}'
+    attributes:
+      mode: false
+      iauto: false
+      cmd: 0
+  - name: dev_vijver_lucht
+    unique_id: dev_vijver_lucht
+    state: '{{ states("binary_sensor.dev_vijver_lucht") if has_value("binary_sensor.dev_vijver_lucht")
+      else none }}'
+    icon: '{{ "mdi:hvac" if this.state == "on" else "mdi:hvac-off" }}'
+    attributes:
+      mode: false
+      iauto: false
+      cmd: 0
+- sensor:
+  - name: dev_controller
+    unique_id: dev_controller
+    state: '{{ states("sensor.dev_controller") if has_value("sensor.dev_controller")
+      else none }}'
+    icon: fas:microchip
+    attributes:
+      day_regime: 0
+      wind_ok: 0
+      pws_windspeed: 0
+      pws_windgust: 0
+      meteo_windspeed: 0
+      meteo_windgust: 0
+      pump_uv_auto: 0
+      air_auto: 0

@@ -1,0 +1,86 @@
+"""OAuth2 demo app against the public Duende IdentityServer demo.
+
+Gets a token with the `client_credentials` grant through the `oauth2` integration and calls the protected `/api/test` endpoint on a timer.
+A `401` invalidates the token so the next call refreshes it. The demo client (`m2m` / `secret`, scope `api`) is public, so nothing secret
+is stored; the tokens are kept in `project/_config/tokens/duende_demo.json`.
+
+Needs `oauth2` in the integrations of `project.yaml`. The oauth2 integration is imported when the app initializes, so importing this module
+does not need its cryptography dependencies.
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+from core import App, AppConfig, TrigEvery
+from integrations.http_call import request
+
+# =============================================================================
+# APP CLASS
+# =============================================================================
+
+
+class AppExampleOAuth2(App):
+  """Poll a protected API with a Bearer token."""
+
+  @classmethod
+  def app_config(cls) -> AppConfig:
+    """Return static logging and application settings.
+
+    Returns:
+      AppConfig: Configuration with the OAuth provider, the API URL, the poll timer in seconds and the request timeout.
+    """
+    return AppConfig(
+      log_file="/applog/oauth2_demo.log",
+      log_level="INFO",
+      settings={
+        "provider": {"token_url": "https://demo.duendesoftware.com/connect/token", "client_id": "m2m", "client_secret": "secret", "scopes": ["api"]},
+        "api": "https://demo.duendesoftware.com/api/test",
+        "timeout": 8,
+        "poll": {"offset": 2, "interval": 300},
+      },
+    )
+
+  def initialize(self) -> None:
+    """Create the OAuth session, keep it in `ctx.state["oauth"]` and register the poll timer."""
+    from integrations.oauth2 import Provider, Session
+
+    settings = self.ctx.config.settings
+    provider = Provider(**{**settings["provider"], "scopes": tuple(settings["provider"]["scopes"])})
+    path = self.ctx.engine.store.project_root / "project" / "_config" / "tokens" / "duende_demo.json"
+    self.ctx.state["oauth"] = Session(provider, path)
+    self.add_handle("poll", TrigEvery(settings["poll"]["offset"], settings["poll"]["interval"]), on_poll)
+
+
+# =============================================================================
+# CALLBACKS
+# =============================================================================
+async def on_poll(app: AppExampleOAuth2, _: dict[str, Any]) -> None:
+  """Call the API with a Bearer token and log the number of claims.
+
+  A `401` invalidates the token; any failure is logged and the next timer run tries again.
+
+  Args:
+    app (AppExampleOAuth2): Application receiving the timer callback.
+    _ (dict[str, Any]): Timer payload, unused.
+  """
+  from integrations.oauth2 import OAuthError
+
+  session = app.ctx.state["oauth"]
+  settings = app.ctx.config.settings
+  try:
+    if not session.access:
+      await session.client_credentials()
+    authorization = await session.authorization()
+    result = await request("GET", settings["api"], headers={"Authorization": authorization}, timeout=settings["timeout"])
+    app.logger.info("OAuth2 demo call ok; claims=%d", len(result.data))
+  except httpx.HTTPStatusError as error:
+    if error.response.status_code == 401:
+      await session.invalidate()
+    app.logger.warning("OAuth2 demo call failed; reason=%s", str(error)[:300])
+  except (OAuthError, httpx.HTTPError, OSError, ValueError, TypeError) as error:
+    app.logger.warning("OAuth2 demo call failed; reason=%s", str(error)[:300])

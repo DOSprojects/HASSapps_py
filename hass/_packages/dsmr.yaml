@@ -1,0 +1,164 @@
+template:
+- sensor:
+  - name: dsmr_timestamp
+    unique_id: dsmr_timestamp
+    state: '{{ states("sensor.dsmr_timestamp") if has_value("sensor.dsmr_timestamp")
+      else none }}'
+    icon: mdi:calendar-clock
+    device_class: timestamp
+  - name: dsmr_refresh
+    unique_id: dsmr_refresh
+    state: '{{ states("sensor.dsmr_refresh") if has_value("sensor.dsmr_refresh") else
+      none }}'
+    icon: mdi:timer-refresh-outline
+    device_class: duration
+    state_class: measurement
+    unit_of_measurement: s
+  - name: dsmr_uptime
+    unique_id: dsmr_uptime
+    state: '{{ states("sensor.dsmr_uptime") if has_value("sensor.dsmr_uptime") else
+      none }}'
+    icon: mdi:timeline-clock
+    device_class: duration
+    unit_of_measurement: s
+  - name: dsmr_elek_cons
+    unique_id: dsmr_elek_cons
+    state: '{{ states("sensor.dsmr_elek_cons") if has_value("sensor.dsmr_elek_cons")
+      else none }}'
+    icon: fapro:elec_cons
+    device_class: energy
+    state_class: total_increasing
+    unit_of_measurement: kWh
+  - name: dsmr_elek_cons_t1
+    unique_id: dsmr_elek_cons_t1
+    state: '{{ states("sensor.dsmr_elek_cons_t1") if has_value("sensor.dsmr_elek_cons_t1")
+      else none }}'
+    icon: fapro:elec_cons
+    device_class: energy
+    state_class: total_increasing
+    unit_of_measurement: kWh
+  - name: dsmr_elek_cons_t2
+    unique_id: dsmr_elek_cons_t2
+    state: '{{ states("sensor.dsmr_elek_cons_t2") if has_value("sensor.dsmr_elek_cons_t2")
+      else none }}'
+    icon: fapro:elec_cons
+    device_class: energy
+    state_class: total_increasing
+    unit_of_measurement: kWh
+  - name: dsmr_elek_prod
+    unique_id: dsmr_elek_prod
+    state: '{{ states("sensor.dsmr_elek_prod") if has_value("sensor.dsmr_elek_prod")
+      else none }}'
+    icon: mdi:electron-framework
+    device_class: energy
+    state_class: total_increasing
+    unit_of_measurement: kWh
+  - name: dsmr_elek_prod_t1
+    unique_id: dsmr_elek_prod_t1
+    state: '{{ states("sensor.dsmr_elek_prod_t1") if has_value("sensor.dsmr_elek_prod_t1")
+      else none }}'
+    icon: mdi:electron-framework
+    device_class: energy
+    state_class: total_increasing
+    unit_of_measurement: kWh
+  - name: dsmr_elek_prod_t2
+    unique_id: dsmr_elek_prod_t2
+    state: '{{ states("sensor.dsmr_elek_prod_t2") if has_value("sensor.dsmr_elek_prod_t2")
+      else none }}'
+    icon: mdi:electron-framework
+    device_class: energy
+    state_class: total_increasing
+    unit_of_measurement: kWh
+  - name: dsmr_elek_sw_tariff
+    unique_id: dsmr_elek_sw_tariff
+    state: '{{ states("sensor.dsmr_elek_sw_tariff") if has_value("sensor.dsmr_elek_sw_tariff")
+      else none }}'
+    icon: mdi:sun-clock
+    state_class: measurement
+  - name: dsmr_elek_quart_run
+    unique_id: dsmr_elek_quart_run
+    state: '{{ states("sensor.dsmr_elek_quart_run") if has_value("sensor.dsmr_elek_quart_run")
+      else none }}'
+    icon: mdi:clock-start
+    device_class: power
+    state_class: measurement
+    unit_of_measurement: kW
+  - name: dsmr_elek_quart_mean
+    unique_id: dsmr_elek_quart_mean
+    state: '{{ states("sensor.dsmr_elek_quart_mean") if has_value("sensor.dsmr_elek_quart_mean")
+      else none }}'
+    icon: mdi:clock-start
+    device_class: power
+    state_class: measurement
+    unit_of_measurement: kW
+  - name: dsmr_elek_quart_rmean
+    unique_id: dsmr_elek_quart_rmean
+    state: '{{ states("sensor.dsmr_elek_quart_rmean") if has_value("sensor.dsmr_elek_quart_rmean")
+      else none }}'
+    icon: mdi:clock-start
+    device_class: power
+    state_class: measurement
+    unit_of_measurement: kW
+  - name: dsmr_elek_quart_month
+    unique_id: dsmr_elek_quart_month
+    state: '{{ states("sensor.dsmr_elek_quart_month") if has_value("sensor.dsmr_elek_quart_month")
+      else none }}'
+    icon: mdi:clock-start
+    device_class: power
+    state_class: measurement
+    unit_of_measurement: kW
+  - name: dsmr_power_cons
+    unique_id: dsmr_power_cons
+    state: '{{ states("sensor.dsmr_power_cons") if has_value("sensor.dsmr_power_cons")
+      else none }}'
+    icon: fapro:elec_cons
+    device_class: power
+    state_class: measurement
+    unit_of_measurement: kW
+  - name: dsmr_power_prod
+    unique_id: dsmr_power_prod
+    state: '{{ states("sensor.dsmr_power_prod") if has_value("sensor.dsmr_power_prod")
+      else none }}'
+    icon: mdi:electron-framework
+    device_class: power
+    state_class: measurement
+    unit_of_measurement: kW
+  - name: dsmr_elek_current
+    unique_id: dsmr_elek_current
+    state: '{{ states("sensor.dsmr_elek_current") if has_value("sensor.dsmr_elek_current")
+      else none }}'
+    icon: mdi:current-ac
+    device_class: current
+    state_class: measurement
+    unit_of_measurement: A
+  - name: dsmr_elek_voltage
+    unique_id: dsmr_elek_voltage
+    state: '{{ states("sensor.dsmr_elek_voltage") if has_value("sensor.dsmr_elek_voltage")
+      else none }}'
+    icon: mdi:sine-wave
+    device_class: voltage
+    state_class: measurement
+    unit_of_measurement: V
+  - name: dsmr_elek_sw_pos
+    unique_id: dsmr_elek_sw_pos
+    state: '{{ states("sensor.dsmr_elek_sw_pos") if has_value("sensor.dsmr_elek_sw_pos")
+      else none }}'
+    icon: mdi:sun-clock
+    device_class: energy
+    state_class: measurement
+  - name: dsmr_gas_cons
+    unique_id: dsmr_gas_cons
+    state: '{{ states("sensor.dsmr_gas_cons") if has_value("sensor.dsmr_gas_cons")
+      else none }}'
+    icon: fapro:gas_cons
+    device_class: gas
+    state_class: total_increasing
+    unit_of_measurement: m³
+  - name: dsmr_water_cons
+    unique_id: dsmr_water_cons
+    state: '{{ states("sensor.dsmr_water_cons") if has_value("sensor.dsmr_water_cons")
+      else none }}'
+    icon: mdi:water-pump
+    device_class: water
+    state_class: total_increasing
+    unit_of_measurement: L
