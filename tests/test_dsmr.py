@@ -6,6 +6,7 @@ Verify the CRC, telegram acceptance, timestamp parsing and sensor publishing of 
 import logging
 import unittest
 from datetime import datetime
+from functools import partial
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,8 @@ from zoneinfo import ZoneInfo
 from core.time_util import LocalTime
 
 ZONE = ZoneInfo("Europe/Brussels")
+SETTINGS = type("Config", (), {"settings": {"check_crc": False, "calc_crc": False}})()
+CLOCK_NOW = datetime(2025, 10, 15, 12, tzinfo=ZONE)
 PEAKS = (
   "(241001000000S)(240921191500S)(04.874*kW)(241101000000W)(241030183000W)(05.042*kW)(241201000000W)(241124211500W)(07.090*kW)"
   "(250101000000W)(241225193000W)(06.964*kW)(250201000000W)(250123064500W)(05.336*kW)(250301000000W)(250207174500W)(06.967*kW)"
@@ -113,48 +116,42 @@ def _app() -> tuple[Any, FakeHass]:
   """
   hass = FakeHass()
   gates = {key: dsmr.steps_tolerance.in_tolerance(tolerance) for key, tolerance in dsmr.AppDsmr.app_config().settings["tolerance"].items()}
-  ctx = type(
-    "Ctx",
-    (),
-    {"state": {"gates": gates, "hass": hass}, "logger": logging.getLogger("test_dsmr"), "store": type("Store", (), {"local_time": LocalTime(ZONE)})()},
-  )()
-  return type("App", (), {"ctx": ctx})(), hass
-
+  store = type("Store", (), {"local_time": LocalTime(ZONE, clock=lambda: CLOCK_NOW)})()
+  ctx = type("Ctx", (), {"state": {"gates": gates, "hass": hass}, "logger": logging.getLogger("test_dsmr"), "config": SETTINGS, "store": store})()
+  app = dsmr.AppDsmr.__new__(dsmr.AppDsmr)
+  app.ctx = ctx
+  return app, hass
 
 class DsmrTests(unittest.TestCase):
   """Verify DSMR parsing and publishing."""
 
   def setUp(self) -> None:
-    self._clock = dsmr.CLOCK
-    dsmr.CLOCK = lambda zone: datetime(2025, 10, 15, 12, tzinfo=zone)
     logging.disable(logging.CRITICAL)
 
   def tearDown(self) -> None:
-    dsmr.CLOCK = self._clock
     logging.disable(logging.NOTSET)
 
   def test_crc_and_accept(self) -> None:
-    """Verify the CRC16 check values and the acceptance rules for telegrams."""
-    self.assertEqual(dsmr.dsmr_crc16("123456789"), "BB3D")
-    self.assertEqual(dsmr.dsmr_crc16(""), "0")
-    self.assertTrue(dsmr.dsmr_accept_p1("t", TELEGRAM))
-    self.assertTrue(dsmr.dsmr_accept_p1("t", TELEGRAM.encode("utf-8")))
-    self.assertFalse(dsmr.dsmr_accept_p1("t", "short"))
-    self.assertFalse(dsmr.dsmr_accept_p1("t", TELEGRAM + "!extra"))
-    self.assertFalse(dsmr.dsmr_accept_p1("t", TELEGRAM.replace("!C2E7\n!C2E7\n!2", "C2E7")))
+    """Verify the CRC16 check values, the length check and the acceptance rules for telegrams."""
+    self.assertEqual(dsmr.AppDsmr._crc16("123456789"), "BB3D")
+    self.assertEqual(dsmr.AppDsmr._crc16(""), "0")
+    self.assertTrue(dsmr.AppDsmr._telegram_length("t", TELEGRAM.encode("utf-8"), min_length=1101))
+    self.assertFalse(dsmr.AppDsmr._telegram_length("t", b"short", min_length=1101))
+    self.assertTrue(dsmr.AppDsmr._accept_p1("t", TELEGRAM))
+    self.assertFalse(dsmr.AppDsmr._accept_p1("t", TELEGRAM + "!extra"))
+    self.assertFalse(dsmr.AppDsmr._accept_p1("t", TELEGRAM.replace("!C2E7\n!C2E7\n!2", "C2E7")))
 
   def test_timestamps(self) -> None:
     """Verify summer, winter and the repeated hour of the clock change."""
-    parse = dsmr.dsmr_tstamp_parser(ZONE)
+    parse = partial(LocalTime(ZONE).timestr_marked_to_tstamp, pattern="%y%m%d%H%M%S", marks=("S", "W"))
     self.assertEqual(parse("251002214330S"), 1759434210.0)
     self.assertEqual(parse("251231120000W"), 1767178800.0)
     self.assertEqual(parse("251026023000S"), parse("251026023000W") - 3600)
-
   def test_telegram_gates_then_publishes(self) -> None:
     """Verify the first telegram only seeds the gates and the second publishes the confirmed readings."""
     app, hass = _app()
     data = {"topic": "emon01/dev/p1_raw", "payload": TELEGRAM}
-    dsmr.on_p1(app, data)
+    dsmr.AppDsmr.on_p1(app, data)
     s = hass.states
     self.assertEqual(s["sensor.dsmr_timestamp"], "2025-10-02T21:43:30+02:00")
     for name in ("elek_cons_t1", "elek_cons", "power_cons", "elek_voltage"):
@@ -168,7 +165,7 @@ class DsmrTests(unittest.TestCase):
     self.assertEqual(attrs["time"], 1759334400)
     self.assertAlmostEqual(s["sensor.dsmr_elek_quart_mean"], sum(PEAK_VALUES) / 13)
     self.assertAlmostEqual(s["sensor.dsmr_elek_quart_rmean"], (sum(PEAK_VALUES) - 4.874 + 0.806) / 13)
-    dsmr.on_p1(app, data)
+    dsmr.AppDsmr.on_p1(app, data)
     self.assertEqual(s["sensor.dsmr_elek_cons"], 7332.948)
     self.assertEqual(s["sensor.dsmr_elek_prod"], 3781.047)
     self.assertEqual(s["sensor.dsmr_elek_sw_tariff"], 1)
@@ -180,28 +177,28 @@ class DsmrTests(unittest.TestCase):
   def test_spike_and_bad_sections_are_skipped(self) -> None:
     """Verify a voltage spike, a missing reading and a short peak list only skip their own sensors."""
     app, hass = _app()
-    dsmr.on_p1(app, {"payload": TELEGRAM})
-    dsmr.on_p1(app, {"payload": TELEGRAM})
+    dsmr.AppDsmr.on_p1(app, {"topic": "t", "payload": TELEGRAM})
+    dsmr.AppDsmr.on_p1(app, {"topic": "t", "payload": TELEGRAM})
     hass.states.clear()
-    dsmr.on_p1(app, {"payload": TELEGRAM.replace("1-0:32.7.0(224.3*V)", "1-0:32.7.0(999.9*V)")})
+    dsmr.AppDsmr.on_p1(app, {"topic": "t", "payload": TELEGRAM.replace("1-0:32.7.0(224.3*V)", "1-0:32.7.0(999.9*V)")})
     self.assertNotIn("sensor.dsmr_elek_voltage", hass.states)
     self.assertEqual(hass.states["sensor.dsmr_elek_current"], 1.97)
     hass.states.clear()
-    dsmr.on_p1(app, {"payload": TELEGRAM.replace("1-0:1.8.1(002304.161*kWh)\n", "")})
+    dsmr.AppDsmr.on_p1(app, {"topic": "t", "payload": TELEGRAM.replace("1-0:1.8.1(002304.161*kWh)\n", "")})
     self.assertNotIn("sensor.dsmr_elek_cons", hass.states)
     self.assertEqual(hass.states["sensor.dsmr_elek_prod"], 3781.047)
     hass.states.clear()
-    dsmr.on_p1(app, {"payload": TELEGRAM.replace("(251001000000S)(250927163000S)(03.639*kW)", "")})
+    dsmr.AppDsmr.on_p1(app, {"topic": "t", "payload": TELEGRAM.replace("(251001000000S)(250927163000S)(03.639*kW)", "")})
     self.assertNotIn("sensor.dsmr_elek_quart_mean", hass.states)
     self.assertEqual(hass.states["sensor.dsmr_gas_cons"], 5347.848)
 
   def test_water_and_uptime(self) -> None:
     """Verify integer payloads are published and bad payloads are rejected."""
     app, hass = _app()
-    dsmr.on_water(app, {"payload": "1234"})
-    dsmr.on_uptime(app, {"payload": "86400"})
+    dsmr.AppDsmr.on_water(app, {"payload": "1234"})
+    dsmr.AppDsmr.on_uptime(app, {"payload": "86400"})
     self.assertEqual((hass.states["sensor.dsmr_water_cons"], hass.states["sensor.dsmr_uptime"]), (1234, 86400))
-    dsmr.on_water(app, {"payload": "abc"})
+    dsmr.AppDsmr.on_water(app, {"payload": "abc"})
     self.assertEqual(hass.states["sensor.dsmr_water_cons"], 1234)
 
 

@@ -27,6 +27,9 @@ from integrations.http_call import request
 class AppExampleOAuth2(App):
   """Poll a protected API with a Bearer token."""
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   @classmethod
   def app_config(cls) -> AppConfig:
     """Return static logging and application settings.
@@ -53,34 +56,32 @@ class AppExampleOAuth2(App):
     provider = Provider(**{**settings["provider"], "scopes": tuple(settings["provider"]["scopes"])})
     path = self.ctx.engine.store.project_root / "project" / "_config" / "tokens" / "duende_demo.json"
     self.ctx.state["oauth"] = Session(provider, path)
-    self.add_handle("poll", TrigEvery(settings["poll"]["offset"], settings["poll"]["interval"]), on_poll)
+    self.add_handle("poll", TrigEvery(settings["poll"]["offset"], settings["poll"]["interval"]), AppExampleOAuth2.on_poll)
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Trigger handlers
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  async def on_poll(self, _: dict[str, Any]) -> None:
+    """Call the API with a Bearer token and log the number of claims.
 
-# =============================================================================
-# CALLBACKS
-# =============================================================================
-async def on_poll(app: AppExampleOAuth2, _: dict[str, Any]) -> None:
-  """Call the API with a Bearer token and log the number of claims.
+    A `401` invalidates the token; any failure is logged and the next timer run tries again.
 
-  A `401` invalidates the token; any failure is logged and the next timer run tries again.
+    Args:
+      _ (dict[str, Any]): Timer payload, unused.
+    """
+    from integrations.oauth2 import OAuthError
 
-  Args:
-    app (AppExampleOAuth2): Application receiving the timer callback.
-    _ (dict[str, Any]): Timer payload, unused.
-  """
-  from integrations.oauth2 import OAuthError
-
-  session = app.ctx.state["oauth"]
-  settings = app.ctx.config.settings
-  try:
-    if not session.access:
-      await session.client_credentials()
-    authorization = await session.authorization()
-    result = await request("GET", settings["api"], headers={"Authorization": authorization}, timeout=settings["timeout"])
-    app.logger.info("OAuth2 demo call ok; claims=%d", len(result.data))
-  except httpx.HTTPStatusError as error:
-    if error.response.status_code == 401:
-      await session.invalidate()
-    app.logger.warning("OAuth2 demo call failed; reason=%s", str(error)[:300])
-  except (OAuthError, httpx.HTTPError, OSError, ValueError, TypeError) as error:
-    app.logger.warning("OAuth2 demo call failed; reason=%s", str(error)[:300])
+    session = self.ctx.state["oauth"]
+    settings = self.ctx.config.settings
+    try:
+      if not session.access:
+        await session.client_credentials()
+      authorization = await session.authorization()
+      result = await request("GET", settings["api"], headers={"Authorization": authorization}, timeout=settings["timeout"])
+      self.logger.info("OAuth2 demo call ok; claims=%d", len(result.data))
+    except httpx.HTTPStatusError as error:
+      if error.response.status_code == 401:
+        await session.invalidate()
+      self.logger.warning("OAuth2 demo call failed; reason=%s", str(error)[:300])
+    except (OAuthError, httpx.HTTPError, OSError, ValueError, TypeError) as error:
+      self.logger.warning("OAuth2 demo call failed; reason=%s", str(error)[:300])

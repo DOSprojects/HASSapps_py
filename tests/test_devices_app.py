@@ -10,7 +10,7 @@ from typing import Any, cast
 import yaml
 from core import Engine, ProjectStore
 
-from project.apps.a_device.devices import AppDevices, on_controller_command, on_device_command, on_hass_retry, on_hass_started
+from project.apps.a_device.devices import AppDevices
 
 PACKAGE = Path(__file__).parents[1] / "hass" / "_packages" / "devices.yaml"
 
@@ -84,7 +84,7 @@ class DevicesAppTests(unittest.IsolatedAsyncioTestCase):
     hass = FakeHass()
     engine, app = await self._app(hass)
     try:
-      await on_controller_command(app, {"new": "state:manual"})
+      await AppDevices.on_controller_command(app, {"new": "state:manual"})
       self.assertEqual({payload["device_id"] for payload in hass.sent}, {"tristate_02a2aa_1", "tristate_02a8aa_1", "tristate_0a2a2a_1"})
       self.assertEqual(hass.states["binary_sensor.dev_vijver_pomp"][0], "on")
       state, attrs = hass.states["sensor.dev_controller"]
@@ -93,7 +93,7 @@ class DevicesAppTests(unittest.IsolatedAsyncioTestCase):
       self.assertLessEqual(set(package["template"][1]["sensor"][0]["attributes"]), set(attrs))
       self.assertEqual((attrs["pump_uv_auto"], attrs["air_auto"], attrs["wind_ok"]), (1, 1, 0))
       hass.sent.clear()
-      await on_controller_command(app, {"new": "state:off"})
+      await AppDevices.on_controller_command(app, {"new": "state:off"})
       self.assertEqual({payload["device_id"] for payload in hass.sent}, {"tristate_02a2aa_2", "tristate_02a8aa_2", "tristate_0a2a2a_2"})
     finally:
       await engine.stop_engine()
@@ -104,11 +104,11 @@ class DevicesAppTests(unittest.IsolatedAsyncioTestCase):
     engine, app = await self._app(hass)
     try:
       for text in ("state:bogus", "pump_start:2561", "pump_start:abc", "nocolon", 5):
-        await on_controller_command(app, {"new": text})
+        await AppDevices.on_controller_command(app, {"new": text})
       self.assertEqual(app.ctx.state["controller"]["state"], "auto")
       self.assertEqual(app.ctx.state["controller"]["pump_start"], 730)
       self.assertEqual(hass.sent, [])
-      await on_controller_command(app, {"new": "pump_start:600"})
+      await AppDevices.on_controller_command(app, {"new": "pump_start:600"})
       self.assertEqual(app.ctx.state["controller"]["pump_start"], 600)
     finally:
       await engine.stop_engine()
@@ -118,14 +118,14 @@ class DevicesAppTests(unittest.IsolatedAsyncioTestCase):
     hass = FakeHass()
     engine, app = await self._app(hass)
     try:
-      await on_device_command(app, {"entity": "input_number.dev_vijver_pomp_cmd", "new": "2"}, name="dev_vijverpomp")
+      await AppDevices.on_device_command(app, {"entity": "input_number.dev_vijver_pomp_cmd", "new": "2"}, name="dev_vijverpomp")
       self.assertEqual(hass.sent, [{"device_id": "tristate_02a2aa_1", "command": "ON"}])
       self.assertEqual(hass.states["binary_sensor.dev_vijver_pomp"][0], "on")
       hass.fail = True
-      await on_hass_started(app, {})
+      await AppDevices.on_hass_started(app, {})
       self.assertFalse(app.ctx.state["hass_published"])
       hass.fail = False
-      await on_hass_retry(app, {})
+      await AppDevices.on_hass_retry(app, {})
       self.assertTrue(app.ctx.state["hass_published"])
       self.assertIn("sensor.dev_controller", hass.states)
     finally:

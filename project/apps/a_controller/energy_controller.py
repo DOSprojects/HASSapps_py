@@ -8,7 +8,6 @@ Publishes energy telemetry and quarter-hour peak predictions from Home Assistant
 # =============================================================================
 from __future__ import annotations
 
-import time
 from typing import Any
 
 from core import App, AppConfig, TrigEvery, TrigState
@@ -90,106 +89,82 @@ class AppEnergyController(App):
     self.ctx.state["model"] = EnergyModel(self.ctx.config.settings["topology"])
     self.ctx.state["telemetry"] = {}
     for command in COMMANDS:
-      self.add_handle(f"setting_{command.key}", TrigState(command.entity_id), on_energy_setting)
+      self.add_handle(f"setting_{command.key}", TrigState(command.entity_id), AppEnergyController.on_energy_setting)
     settings = self.ctx.config.settings
-    self.add_handle("quarter_peak", TrigEvery(settings["offset"], settings["interval"]), on_energy_quarter_peak)
-    hass = _hass(self)
+    self.add_handle("quarter_peak", TrigEvery(settings["offset"], settings["interval"]), AppEnergyController.on_energy_quarter_peak)
+    hass = self.hass
     for command in COMMANDS:
       state = hass.get_state(command.entity_id)
       if state is not None:
-        _apply_setting(self, command.key, state.get("state"))
+        self._apply_setting(command.key, state.get("state"))
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Trigger handlers
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  def on_energy_setting(self, data: dict[str, Any]) -> None:
+    """Handle the energy setting trigger and update application state or Home Assistant entities.
 
-# =============================================================================
-# CALLBACKS
-# =============================================================================
-def on_energy_setting(app: AppEnergyController, data: dict[str, Any]) -> None:
-  """Handle the energy setting trigger and update application state or Home Assistant entities.
+    Args:
+      data (dict[str, Any]): Trigger payload; fields depend on the event source.
+    """
+    command = command_for_entity(data.get("entity", ""))
+    if command is not None:
+      self._apply_setting(command.key, data.get("new"))
 
-  Args:
-  app (App): Application receiving the callback.
-  data (dict[str, Any]): Trigger payload; fields depend on the event source.
-  """
-  command = command_for_entity(data.get("entity", ""))
-  if command is not None:
-    _apply_setting(app, command.key, data.get("new"))
+  def on_energy_quarter_peak(self, _: dict[str, Any]) -> None:  # pylint: disable=unused-argument
+    """Handle the energy quarter peak trigger and update application state or Home Assistant entities.
 
+    Args:
+      _ (dict[str, Any]): Trigger payload, not used.
+    """
+    model: EnergyModel = self.ctx.state["model"]
+    hass = self.hass
+    values = snapshot(model.sensors, model.formulas, lambda entity: read_number(hass, entity))
+    resolved = {key: values.get(key) for key in [*model.sensors, *model.formulas] if key in values}
+    self.ctx.state["telemetry"] = model.telemetry(resolved)
+    now = self.ctx.store.local_time.timestamp_int()
+    for device_id, peak in model.peaks.items():
+      if peak.update(now, resolved):
+        AppEnergyController._publish_quarter_peak(hass, device_id, peak)
 
-def on_energy_quarter_peak(app: AppEnergyController, _: dict[str, Any]) -> None:
-  """Handle the energy quarter peak trigger and update application state or Home Assistant entities.
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Local helper methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  def _apply_setting(self, key: str, raw: Any) -> None:
+    """Validate and apply one energy setting value.
 
-  Args:
-  app (App): Application receiving the callback.
-  data (dict[str, Any]): Trigger payload; fields depend on the event source.
-  """
-  model: EnergyModel = app.ctx.state["model"]
-  hass = _hass(app)
-  values = snapshot(model.sensors, model.formulas, lambda entity: read_number(hass, entity))
-  resolved = {key: values.get(key) for key in [*model.sensors, *model.formulas] if key in values}
-  app.ctx.state["telemetry"] = model.telemetry(resolved)
-  now = int(time.time())
-  for device_id, peak in model.peaks.items():
-    if peak.update(now, resolved):
-      _publish_quarter_peak(hass, device_id, peak)
+    Args:
+      key (str): Settings attribute to update.
+      raw (Any): Raw Home Assistant state value.
+    """
+    try:
+      apply(self.ctx.state["settings"], key, raw)
+      self.logger.info("Energy setting updated; key=%s value=%s", key, getattr(self.ctx.state["settings"], key))
+    except (TypeError, ValueError) as error:
+      self.logger.warning("Invalid energy setting ignored; key=%s raw=%s reason=%s", key, raw, error)
 
+  @staticmethod
+  def _publish_quarter_peak(hass: Any, device_id: str, peak: Any) -> None:
+    """Publish calculated quarter-hour peak sensors for one device.
 
-# =============================================================================
-# HELPERS
-# =============================================================================
-def _apply_setting(app: AppEnergyController, key: str, raw: Any) -> None:
-  """Validate and apply one energy setting value.
-
-  Args:
-    app (AppEnergyController): Application whose settings are updated.
-    key (str): Settings attribute to update.
-    raw (Any): Raw Home Assistant state value.
-  """
-  try:
-    apply(app.ctx.state["settings"], key, raw)
-    app.logger.info("Energy setting updated; key=%s value=%s", key, getattr(app.ctx.state["settings"], key))
-  except (TypeError, ValueError) as error:
-    app.logger.warning("Invalid energy setting ignored; key=%s raw=%s reason=%s", key, raw, error)
-
-
-def _publish_quarter_peak(hass: Any, device_id: str, peak: Any) -> None:
-  """Publish calculated quarter-hour peak sensors for one device.
-
-  Args:
-    hass (Any): Home Assistant client used to write states.
-    device_id (str): Device identifier used in entity names.
-    peak (Any): Peak model containing calculated values.
-  """
-  hass.set_state(f"sensor.ems_quart_{device_id}_pwr_mean", round(peak.power_mean, 2))
-  hass.set_state(
-    peak.out_run,
-    round(peak.energy_run, 2),
-    attributes={"idx": peak.idx, "ac": [round(value, 2) for value in peak.power_history_mean], "ap": [round(value, 2) for value in peak.power_history_pred]},
-  )
-  hass.set_state(
-    peak.out_predict,
-    round(peak.power_pred_pwr, 2),
-    attributes={"l": round(peak.power_pred_lin, 2), "a": round(peak.power_pred_alt, 2)},
-  )
-  hass.set_state(
-    peak.out_predict_prev,
-    round(peak.power_prev_pred_pwr, 2),
-    attributes={"l": round(peak.power_prev_pred_lin, 2), "a": round(peak.power_prev_pred_alt, 2)},
-  )
-
-
-def _hass(app: AppEnergyController) -> Any:
-  """Return the configured Home Assistant client.
-
-  Args:
-  app (App): Application whose state contains the client.
-
-  Returns:
-  Any: Configured Home Assistant client.
-
-  Raises:
-  RuntimeError: If Home Assistant is not configured.
-  """
-  hass = app.ctx.state.get("hass")
-  if hass is None:
-    raise RuntimeError("Home Assistant integration is not configured")
-  return hass
+    Args:
+      hass (Any): Home Assistant client used to write states.
+      device_id (str): Device identifier used in entity names.
+      peak (Any): Peak model containing calculated values.
+    """
+    hass.set_state(f"sensor.ems_quart_{device_id}_pwr_mean", round(peak.power_mean, 2))
+    hass.set_state(
+      peak.out_run,
+      round(peak.energy_run, 2),
+      attributes={"idx": peak.idx, "ac": [round(value, 2) for value in peak.power_history_mean], "ap": [round(value, 2) for value in peak.power_history_pred]},
+    )
+    hass.set_state(
+      peak.out_predict,
+      round(peak.power_pred_pwr, 2),
+      attributes={"l": round(peak.power_pred_lin, 2), "a": round(peak.power_pred_alt, 2)},
+    )
+    hass.set_state(
+      peak.out_predict_prev,
+      round(peak.power_prev_pred_pwr, 2),
+      attributes={"l": round(peak.power_prev_pred_lin, 2), "a": round(peak.power_prev_pred_alt, 2)},
+    )

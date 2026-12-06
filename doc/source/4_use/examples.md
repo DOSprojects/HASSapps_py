@@ -13,13 +13,12 @@ class AppExample2(App):
       {"sensor.temp": "sensor"},
       on_change=lambda entity, old, new, attrs: self.ctx.engine.fire_event("state_changed", {"entity": entity, "old": old, "new": new, "attrs": attrs}),
     )
-    self.add_handle("sensor", TrigEvery(3, 3), on_sensor)
+    self.add_handle("sensor", TrigEvery(3, 3), AppExample2.on_sensor)
 
-
-def on_sensor(app: AppExample2, data: dict[str, object]) -> None:
-  hass: LibHassSim = app.ctx.state["hass"]
-  hass.randomize()
-  app.ctx.engine.fire_event("ping", {"state": hass.get_state("sensor.temp")})
+  def on_sensor(self, data: dict[str, object]) -> None:
+    hass: LibHassSim = self.ctx.state["hass"]
+    hass.randomize()
+    self.ctx.engine.fire_event("ping", {"state": hass.get_state("sensor.temp")})
 ```
 
 ## example1: triggers and Home Assistant

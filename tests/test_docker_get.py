@@ -50,17 +50,17 @@ class DockerGetTests(unittest.TestCase):
 
   def test_decodes_json(self) -> None:
     """Verify a 200 JSON answer is decoded."""
-    self.assertEqual(server_stats.docker_get(self.url, "/containers/json?all=1"), [{"Id": "abc"}])
+    self.assertEqual(server_stats.AppServerStats.docker_get(self.url, "/containers/json?all=1"), [{"Id": "abc"}])
 
   def test_error_status_and_size_cap_raise_value_error(self) -> None:
     """Verify a non-200 status and an oversized answer raise ValueError."""
     with self.assertRaises(ValueError):
-      server_stats.docker_get(self.url, "/missing")
+      server_stats.AppServerStats.docker_get(self.url, "/missing")
     original = server_stats.MAX_RESPONSE
     server_stats.MAX_RESPONSE = 100
     try:
       with self.assertRaises(ValueError):
-        server_stats.docker_get(self.url, "/big")
+        server_stats.AppServerStats.docker_get(self.url, "/big")
     finally:
       server_stats.MAX_RESPONSE = original
 
@@ -68,9 +68,9 @@ class DockerGetTests(unittest.TestCase):
     """Verify a refused connection raises OSError and an unknown scheme raises ValueError."""
     self.server.shutdown()
     with self.assertRaises(OSError):
-      server_stats.docker_get(self.url, "/containers/json")
+      server_stats.AppServerStats.docker_get(self.url, "/containers/json")
     with self.assertRaises(ValueError):
-      server_stats.docker_get("ftp://x", "/")
+      server_stats.AppServerStats.docker_get("ftp://x", "/")
 
 
 if __name__ == "__main__":

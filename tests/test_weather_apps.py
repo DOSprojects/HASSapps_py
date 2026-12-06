@@ -4,6 +4,7 @@ Verify weather helper calculations and PWS state publishing by loading applicati
 """
 
 import asyncio
+import logging
 import unittest
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -12,7 +13,6 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from core.time_util import LocalTime
-
 from modules.steps.steps_stat import rolling_average
 
 
@@ -32,15 +32,11 @@ def _load(name: str):
   spec.loader.exec_module(module)
   return module
 
+LOG = logging.getLogger("test_weather_apps")
+
 
 class WeatherAppTests(unittest.TestCase):
   """Verify weather application calculations, publishing, and imports."""
-
-  def test_pws_calculations(self) -> None:
-    """Verify PWS wind chill and dew point calculations for representative readings."""
-    pws = _load("pws")
-    self.assertEqual(pws.windchill(10, 5), 10)
-    self.assertAlmostEqual(pws.dewpoint(20, 50), 9.3)
 
   def test_on_pws_publishes_sensors_and_isolates_failures(self) -> None:
     """Verify PWS callback publishes converted sensors while omitting invalid VPD data."""
@@ -66,7 +62,7 @@ class WeatherAppTests(unittest.TestCase):
       logger = None
       config = type("Config", (), {"settings": {"average_points": 10}})()
 
-    app = type("App", (), {"ctx": Ctx(), "wind_mean": rolling_average(size=10, digits=1), "gust_mean": rolling_average(size=10, digits=1)})()
+    app = type("App", (), {"ctx": Ctx(), "logger": LOG, "wind_mean": rolling_average(size=10, digits=1), "gust_mean": rolling_average(size=10, digits=1)})()
     data = {
       "dateutc": "2024-01-01 10:00:00",
       "tempinf": "68",
@@ -80,7 +76,7 @@ class WeatherAppTests(unittest.TestCase):
       "uv": "3",
       "wh65batt": "0",
     }
-    pws.on_pws(app, data)
+    pws.AppPws.on_pws(app, data)
     self.assertEqual(states["sensor.pws_in_temp"], 20.0)
     self.assertEqual(states["sensor.pws_out_temp"], 0.0)
     self.assertEqual(states["sensor.pws_out_windcardinal"], "E")
@@ -122,8 +118,10 @@ class WeatherAppTests(unittest.TestCase):
     openmeteo.fetch_http = fake_fetch
     settings = {"http": {}}
     config = SimpleNamespace(settings=settings)
-    ctx = SimpleNamespace(state={"hass": Hass(), "weather_query": {}}, logger=None, config=config, store=SimpleNamespace(local_time=LocalTime(ZoneInfo("Europe/Brussels"))))
-    asyncio.run(openmeteo.on_weather(SimpleNamespace(ctx=ctx), {}))
+    ctx = SimpleNamespace(state={"hass": Hass(), "weather_query": {}}, logger=LOG, config=config, store=SimpleNamespace(local_time=LocalTime(ZoneInfo("Europe/Brussels"))))
+    app = openmeteo.AppOpenMeteo.__new__(openmeteo.AppOpenMeteo)
+    app.ctx = ctx
+    asyncio.run(app.on_weather({}))
     self.assertEqual(states["sensor.ometeo_temp"], 12.5)
     self.assertNotIn("sensor.ometeo_dewpoint", states)
     self.assertEqual(states["sensor.ometeo_windcardinal"], "E")

@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "base"))
 sys.path.insert(0, str(ROOT / "project" / "modules"))
 
 import almanak  # noqa: E402
+from core.time_util import LocalTime  # noqa: E402
 
 _spec = spec_from_file_location("astro_almanak_app", ROOT / "project" / "apps" / "a_nosort" / "astro_almanak.py")
 assert _spec and _spec.loader
@@ -24,6 +25,8 @@ astro = module_from_spec(_spec)
 _spec.loader.exec_module(astro)
 
 BRUSSELS = ZoneInfo("Europe/Brussels")
+LOCAL = LocalTime(BRUSSELS)
+NO_DATE = LOCAL.timestr_to_dt("2000-01-01 00:00:00", astro.COMMAND_FORMAT)
 
 
 class FakeHass:
@@ -64,10 +67,12 @@ def _app() -> tuple[Any, FakeHass]:
     tuple[Any, FakeHass]: The application and its Home Assistant client.
   """
   hass = FakeHass()
-  state = {"hass": hass, "observer": almanak.AstroObserver.create(51.0, 4.0, 10.0), "zone": BRUSSELS, "input_time": astro.NO_DATE}
+  state = {"hass": hass, "observer": almanak.AstroObserver.create(51.0, 4.0, 10.0), "local_time": LOCAL, "input_time": NO_DATE}
   config = type("Config", (), {"settings": astro.AppAstroAlmanak.app_config().settings})()
-  ctx = type("Ctx", (), {"state": state, "config": config, "logger": logging.getLogger("test_astro_almanak")})()
-  return type("App", (), {"ctx": ctx, "logger": logging.getLogger("test_app")})(), hass
+  ctx = type("Ctx", (), {"state": state, "config": config, "logger": logging.getLogger("test_astro_almanak"), "store": type("Store", (), {"local_time": LOCAL})()})()
+  app = astro.AppAstroAlmanak.__new__(astro.AppAstroAlmanak)
+  app.ctx = ctx
+  return app, hass
 
 
 class AstroAlmanakTests(unittest.TestCase):
@@ -82,7 +87,7 @@ class AstroAlmanakTests(unittest.TestCase):
   def test_command_publishes_payload_for_the_date(self) -> None:
     """Verify the command date selects the calculation time and the sensor gets all attribute groups."""
     app, hass = _app()
-    astro.on_astro_command(app, {"new": "2025-06-21 12:00:00"})
+    astro.AppAstroAlmanak.on_astro_command(app, {"new": "2025-06-21 12:00:00"})
     self.assertTrue(hass.states["sensor.astro_almanak"].startswith("2025-06-21T12:00:00"))
     attrs = hass.attrs["sensor.astro_almanak"]
     self.assertEqual(len(attrs["pos"]), 10)
@@ -97,18 +102,18 @@ class AstroAlmanakTests(unittest.TestCase):
   def test_command_ignores_invalid_values(self) -> None:
     """Verify a non-date command and a missing value publish nothing."""
     app, hass = _app()
-    astro.on_astro_command(app, {"new": "unknown"})
-    astro.on_astro_command(app, {"new": None})
+    astro.AppAstroAlmanak.on_astro_command(app, {"new": "unknown"})
+    astro.AppAstroAlmanak.on_astro_command(app, {"new": None})
     self.assertEqual(hass.states, {})
-    self.assertEqual(app.ctx.state["input_time"], astro.NO_DATE)
+    self.assertEqual(app.ctx.state["input_time"], NO_DATE)
 
   def test_timer_uses_now_until_a_date_is_given(self) -> None:
     """Verify the timer calculates for now and then keeps the date from the command."""
     app, hass = _app()
-    astro.on_astro_timer(app, {})
+    astro.AppAstroAlmanak.on_astro_timer(app, {})
     self.assertEqual(hass.states["sensor.astro_almanak"][:4], str(datetime.now(BRUSSELS).year))
-    astro.on_astro_command(app, {"new": "2024-01-15 08:00:00"})
-    astro.on_astro_timer(app, {})
+    astro.AppAstroAlmanak.on_astro_command(app, {"new": "2024-01-15 08:00:00"})
+    astro.AppAstroAlmanak.on_astro_timer(app, {})
     self.assertTrue(hass.states["sensor.astro_almanak"].startswith("2024-01-15T08:00:00"))
 
 

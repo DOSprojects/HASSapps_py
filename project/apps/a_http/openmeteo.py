@@ -7,15 +7,16 @@ Polls the Open-Meteo weather and air-quality services for the project location a
 # =============================================================================
 # IMPORTS
 # =============================================================================
+# STANDARD LIBRARY
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 
+# OWN MODULES
 from core import App, AppConfig, TrigEvery
 from integrations.hass.steps import set_sensor, set_sensor_attr, set_timestamp
 from integrations.http_call.steps import fetch_http
-from modules.steps import steps_base, steps_buffer, steps_conversion, steps_meteo
+from modules.steps import steps_base, steps_buffer, steps_meteo
 from modules.steps.steps_base import PipelineState, StopType
 
 # =============================================================================
@@ -23,19 +24,60 @@ from modules.steps.steps_base import PipelineState, StopType
 # =============================================================================
 WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
 AIR_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
-WEATHER_INTERVAL = 661
-AIR_INTERVAL = 662
-WEATHER_FIELDS = (
-  "temperature_2m,relative_humidity_2m,dew_point_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,pressure_msl,"
-  "surface_pressure,cloud_cover,visibility,evapotranspiration,et0_fao_evapotranspiration,wind_speed_10m,wind_direction_10m,wind_gusts_10m,"
-  "soil_temperature_0cm,soil_moisture_0_to_1cm,uv_index,uv_index_clear_sky,cape,freezing_level_height,shortwave_radiation,direct_radiation,"
-  "diffuse_radiation,direct_normal_irradiance,global_tilted_irradiance,terrestrial_radiation"
+Sensor = tuple[str, str]
+"""Published reading: key in the answer and entity ID."""
+
+WEATHER_SENSORS: tuple[Sensor, ...] = (
+  ("temperature_2m", "sensor.ometeo_temp"),
+  ("relative_humidity_2m", "sensor.ometeo_humidity"),
+  ("dew_point_2m", "sensor.ometeo_dewpoint"),
+  ("apparent_temperature", "sensor.ometeo_tempf"),
+  ("precipitation_probability", "sensor.ometeo_precipitation_prob"),
+  ("precipitation", "sensor.ometeo_precipitation"),
+  ("weather_code", "sensor.ometeo_wid"),
+  ("pressure_msl", "sensor.ometeo_pressure"),
+  ("visibility", "sensor.ometeo_visibility"),
+  ("evapotranspiration", "sensor.ometeo_evapotransp"),
+  ("et0_fao_evapotranspiration", "sensor.ometeo_evapotransp_et0"),
+  ("wind_speed_10m", "sensor.ometeo_windspeed"),
+  ("wind_gusts_10m", "sensor.ometeo_windgust"),
+  ("soil_temperature_0cm", "sensor.ometeo_temperature_soil0"),
+  ("soil_moisture_0_to_1cm", "sensor.ometeo_moisture_soil01"),
+  ("uv_index", "sensor.ometeo_uvi"),
+  ("cape", "sensor.ometeo_cape"),
+  ("freezing_level_height", "sensor.ometeo_height_freeze"),
+  ("shortwave_radiation", "sensor.ometeo_shortwave_radiation"),
+  ("direct_radiation", "sensor.ometeo_direct_radiation"),
+  ("diffuse_radiation", "sensor.ometeo_diffuse_radiation"),
+  ("direct_normal_irradiance", "sensor.ometeo_direct_normal_irradiance"),
+  ("global_tilted_irradiance", "sensor.ometeo_global_tilted_irradiance"),
+  ("terrestrial_radiation", "sensor.ometeo_terrestrial_radiation"),
 )
-AIR_FIELDS = (
-  "european_aqi,european_aqi_pm10,european_aqi_pm2_5,european_aqi_nitrogen_dioxide,european_aqi_sulphur_dioxide,european_aqi_ozone,pm10,pm2_5,"
-  "carbon_monoxide,carbon_dioxide,nitrogen_dioxide,sulphur_dioxide,ammonia,ozone,aerosol_optical_depth,dust,alder_pollen,birch_pollen,"
-  "grass_pollen,mugwort_pollen"
+"""Weather readings and their sensors."""
+
+AIR_SENSORS: tuple[Sensor, ...] = (
+  ("european_aqi", "sensor.oairq_quality"),
+  ("european_aqi_pm10", "sensor.oairq_quality_pm10"),
+  ("european_aqi_pm2_5", "sensor.oairq_quality_pm2_5"),
+  ("european_aqi_nitrogen_dioxide", "sensor.oairq_quality_no2"),
+  ("european_aqi_sulphur_dioxide", "sensor.oairq_quality_so2"),
+  ("european_aqi_ozone", "sensor.oairq_quality_o3"),
+  ("pm10", "sensor.oairq_pm10"),
+  ("pm2_5", "sensor.oairq_pm2_5"),
+  ("carbon_monoxide", "sensor.oairq_co"),
+  ("carbon_dioxide", "sensor.oairq_co2"),
+  ("nitrogen_dioxide", "sensor.oairq_no2"),
+  ("sulphur_dioxide", "sensor.oairq_so2"),
+  ("ammonia", "sensor.oairq_nh3"),
+  ("ozone", "sensor.oairq_o3"),
+  ("aerosol_optical_depth", "sensor.oairq_od_aerosol"),
+  ("dust", "sensor.oairq_dust"),
+  ("alder_pollen", "sensor.oairq_p_els"),
+  ("birch_pollen", "sensor.oairq_p_berk"),
+  ("grass_pollen", "sensor.oairq_p_gras"),
+  ("mugwort_pollen", "sensor.oairq_p_bijvoet"),
 )
+"""Air-quality readings published as plain sensors."""
 
 
 # =============================================================================
@@ -44,6 +86,9 @@ AIR_FIELDS = (
 class AppOpenMeteo(App):
   """Fetch and publish Open-Meteo weather and air-quality measurements."""
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   @classmethod
   def app_config(cls) -> AppConfig:
     """Return static logging and application settings.
@@ -63,248 +108,129 @@ class AppOpenMeteo(App):
     )
 
   def initialize(self) -> None:
-    """Build the weather and air-quality queries from the project location and register both timers."""
+    """Build the weather and air-quality queries from the project location and register both timers.
+
+    The queries request the published readings, plus the cloud cover and wind direction of the weather answer.
+    """
     location = self.ctx.store.config["location"]
     panel = self.ctx.config.settings["panel"]
     where = {"latitude": location["latitude"], "longitude": location["longitude"]}
-    self.ctx.state["weather_query"] = {**where, "tilt": panel["tilt"], "azimuth": panel["azimuth"], "current": WEATHER_FIELDS, "hourly": "cloud_cover"}
-    self.ctx.state["air_query"] = {**where, "current": AIR_FIELDS}
-    self.ctx.engine.link_expect("http:api.open-meteo.com", 5 * WEATHER_INTERVAL)
-    self.ctx.engine.link_expect("http:air-quality-api.open-meteo.com", 5 * AIR_INTERVAL)
-    self.add_handle("weather", TrigEvery(0, WEATHER_INTERVAL), on_weather)
-    self.add_handle("air", TrigEvery(1, AIR_INTERVAL), on_air)
+    weather_keys = [key for key, _ in WEATHER_SENSORS] + ["cloud_cover", "wind_direction_10m"]
+    air_keys = [key for key, _ in AIR_SENSORS]
+    self.ctx.state["weather_query"] = {**where, "tilt": panel["tilt"], "azimuth": panel["azimuth"], "current": ",".join(weather_keys), "hourly": "cloud_cover"}
+    self.ctx.state["air_query"] = {**where, "current": ",".join(air_keys)}
+    self.ctx.engine.link_expect("http:api.open-meteo.com", 5 * 600)
+    self.ctx.engine.link_expect("http:air-quality-api.open-meteo.com", 5 * 600)
+    self.add_handle("weather", TrigEvery(5, 600), AppOpenMeteo.on_weather)
+    self.add_handle("air", TrigEvery(15, 600), AppOpenMeteo.on_air)
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Trigger handlers
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  async def on_weather(self, _: dict[str, Any]) -> None:
+    """Fetch the current weather and publish every field, the cloud cover with its forecast, and the wind direction as degrees and text.
 
-# =============================================================================
-# HELPERS
-# =============================================================================
-async def _fetch(app: AppOpenMeteo, trigger: str, url: str, query: dict[str, Any]) -> PipelineState | None:
-  """Fetch one service into a new pipeline state.
+    Args:
+      _ (dict[str, Any]): Timer payload, unused by this callback.
+    """
+    state = await self._fetch("openmeteo_weather", WEATHER_URL, self.ctx.state["weather_query"])
+    if state is None:
+      return
+    self._publish_timestamp("openmeteo_weather_timestamp")
+    self._publish(state, WEATHER_SENSORS)
+    # cloud cover with the hourly forecast of today and tomorrow
+    with steps_base.section(state, log=True):
+      steps_buffer.dict_get(state, key="cloud_cover", stop_type=StopType.SILENT)
+      AppOpenMeteo._step_cloud(state)
+      set_sensor_attr(state, entity_id="sensor.ometeo_clouds")
+    # wind direction in degrees and as compass point
+    with steps_base.section(state, log=True):
+      steps_buffer.dict_get(state, key="wind_direction_10m", stop_type=StopType.SILENT)
+      set_sensor(state, entity_id="sensor.ometeo_winddirection")
+      steps_meteo.to_compass(state)
+      set_sensor(state, entity_id="sensor.ometeo_windcardinal")
 
-  Args:
-    app (AppOpenMeteo): Application whose context holds the settings and the Home Assistant client.
-    trigger (str): Name of the run, used in log messages.
-    url (str): Service URL.
-    query (dict[str, Any]): Query parameters of the request.
+  async def on_air(self, _: dict[str, Any]) -> None:
+    """Fetch the current air quality and publish every field.
 
-  Returns:
-    PipelineState | None: State with the answer in ``data`` and the current values in ``buffer``, or ``None`` when the request failed.
-  """
-  state = PipelineState.from_data(None, trigger=trigger, context=app.ctx.state)
-  state.logger = app.ctx.logger
-  async with steps_base.asection(state, log=True):
-    await fetch_http(state=state, url=url, query=query, accept=lambda payload: isinstance(payload, dict), **app.ctx.config.settings["http"])
-  if state.stop != StopType.OK:
-    return None
-  state.state["payload"] = state.data
-  state.buffer = state.data.get("current", {})
-  return state
+    Args:
+      _ (dict[str, Any]): Timer payload, unused by this callback.
+    """
+    state = await self._fetch("openmeteo_air", AIR_URL, self.ctx.state["air_query"])
+    if state is None:
+      return
+    self._publish_timestamp("openmeteo_air_timestamp")
+    self._publish(state, AIR_SENSORS)
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Local steps
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  @staticmethod
+  def _publish(state: PipelineState, sensors: tuple[Sensor, ...]) -> None:
+    """Publish each reading from the buffer; a missing or failing reading is logged and does not stop the others.
 
-def _step_cloud(state: PipelineState) -> None:
-  """Turn the cloud cover in ``data`` into a sensor payload with the hourly cloud cover of today and tomorrow as attributes.
+    Args:
+      state (PipelineState): State of the run with the current values in ``buffer``.
+      sensors (tuple[Sensor, ...]): Readings to publish.
+    """
+    for key, entity in sensors:
+      with steps_base.section(state, log=True):
+        steps_buffer.dict_get(state, key=key, stop_type=StopType.SILENT)
+        set_sensor(state, entity_id=entity)
 
-  Args:
-    state (PipelineState): State whose data is the current cloud cover and whose ``payload`` variable is the weather answer.
-  """
-  hourly = state.state["payload"].get("hourly") or {}
-  times = [text for text in hourly.get("time", []) if isinstance(text, str) and "T" in text]
-  # the first two dates of the answer are today and tomorrow
-  dates = list(dict.fromkeys(text.split("T", 1)[0] for text in times))[:2]
-  attr: dict[str, list[Any]] = {"today": [None] * 24, "tomorrow": [None] * 24}
-  for text, cloud in zip(hourly.get("time", []), hourly.get("cloud_cover", []), strict=False):
-    if not isinstance(text, str) or "T" not in text:
-      continue
-    date, clock = text.split("T", 1)
-    if len(clock) < 5 or not clock[:2].isdigit() or int(clock[:2]) > 23:
-      continue
-    if len(dates) >= 1 and date == dates[0]:
-      attr["today"][int(clock[:2])] = cloud
-    elif len(dates) >= 2 and date == dates[1]:
-      attr["tomorrow"][int(clock[:2])] = cloud
-  state.data = {"state": state.data, "attr": attr}
+  @staticmethod
+  def _step_cloud(state: PipelineState) -> None:
+    """Turn the cloud cover in ``data`` into a sensor payload with the hourly cloud cover of today and tomorrow as attributes.
 
+    Args:
+      state (PipelineState): State whose data is the current cloud cover and whose ``payload`` variable is the weather answer.
+    """
+    hourly = state.state["payload"].get("hourly") or {}
+    times = [text for text in hourly.get("time", []) if isinstance(text, str) and "T" in text]
+    # the first two dates of the answer are today and tomorrow
+    dates = list(dict.fromkeys(text.split("T", 1)[0] for text in times))[:2]
+    attr: dict[str, list[Any]] = {"today": [None] * 24, "tomorrow": [None] * 24}
+    for text, cloud in zip(hourly.get("time", []), hourly.get("cloud_cover", []), strict=False):
+      if not isinstance(text, str) or "T" not in text:
+        continue
+      date, clock = text.split("T", 1)
+      if len(clock) < 5 or not clock[:2].isdigit() or int(clock[:2]) > 23:
+        continue
+      if len(dates) >= 1 and date == dates[0]:
+        attr["today"][int(clock[:2])] = cloud
+      elif len(dates) >= 2 and date == dates[1]:
+        attr["tomorrow"][int(clock[:2])] = cloud
+    state.data = {"state": state.data, "attr": attr}
 
-def _publish_timestamp(app: AppOpenMeteo, trigger: str) -> None:
-  """Publish the time of the fetch and the seconds since the previous one.
+  async def _fetch(self, trigger: str, url: str, query: dict[str, Any]) -> PipelineState | None:
+    """Fetch one service into a new pipeline state.
 
-  Args:
-    app (AppOpenMeteo): Application whose context holds the Home Assistant client and the time zone.
-    trigger (str): Name of the run, used in log messages.
-  """
-  state = PipelineState.from_data(app.ctx.store.local_time.now().isoformat(), trigger=trigger, context=app.ctx.state)
-  state.logger = app.ctx.logger
-  with steps_base.section(state, log=True):
-    set_timestamp(state, prefix="sensor.ometeo")
+    Args:
+      trigger (str): Name of the run, used in log messages.
+      url (str): Service URL.
+      query (dict[str, Any]): Query parameters of the request.
 
+    Returns:
+      PipelineState | None: State with the answer in ``data`` and the current values in ``buffer``, or ``None`` when the request failed.
+    """
+    state = PipelineState.init_pipeline(self, None, trigger=trigger)
+    async with steps_base.asection(state, log=True):
+      await fetch_http(state=state, url=url, query=query, accept=lambda payload: isinstance(payload, dict), **self.ctx.config.settings["http"])
+    if state.stop != StopType.OK:
+      return None
+    state.state["payload"] = state.data
+    state.buffer = state.data.get("current", {})
+    return state
 
-# =============================================================================
-# CALLBACKS
-# =============================================================================
-async def on_weather(app: AppOpenMeteo, _: dict[str, Any]) -> None:
-  """Fetch the current weather and publish every field, the cloud cover with its forecast, and the wind direction as degrees and text.
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Local helper methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  def _publish_timestamp(self, trigger: str) -> None:
+    """Publish the time of the fetch and the seconds since the previous one.
 
-  Args:
-    app (AppOpenMeteo): Application receiving the periodic callback.
-    _ (dict[str, Any]): Timer payload, unused by this callback.
-  """
-  state = await _fetch(app, "openmeteo_weather", WEATHER_URL, app.ctx.state["weather_query"])
-  if state is None:
-    return
-  _publish_timestamp(app, "openmeteo_weather_timestamp")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="temperature_2m", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_temp")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="relative_humidity_2m", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_humidity")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="dew_point_2m", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_dewpoint")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="apparent_temperature", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_tempf")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="precipitation_probability", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_precipitation_prob")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="precipitation", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_precipitation")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="weather_code", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_wid")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="pressure_msl", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_pressure")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="visibility", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_visibility")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="evapotranspiration", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_evapotransp")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="et0_fao_evapotranspiration", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_evapotransp_et0")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="wind_speed_10m", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_windspeed")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="wind_gusts_10m", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_windgust")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="soil_temperature_0cm", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_temperature_soil0")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="soil_moisture_0_to_1cm", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_moisture_soil01")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="uv_index", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_uvi")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="cape", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_cape")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="freezing_level_height", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_height_freeze")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="shortwave_radiation", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_shortwave_radiation")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="direct_radiation", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_direct_radiation")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="diffuse_radiation", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_diffuse_radiation")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="direct_normal_irradiance", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_direct_normal_irradiance")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="global_tilted_irradiance", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_global_tilted_irradiance")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="terrestrial_radiation", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_terrestrial_radiation")
-  # cloud cover with the hourly forecast of today and tomorrow
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="cloud_cover", stop_type=StopType.SILENT)
-    _step_cloud(state)
-    set_sensor_attr(state, entity_id="sensor.ometeo_clouds")
-  # wind direction in degrees and as compass point
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="wind_direction_10m", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.ometeo_winddirection")
-    steps_meteo.to_compass(state)
-    set_sensor(state, entity_id="sensor.ometeo_windcardinal")
-
-
-async def on_air(app: AppOpenMeteo, _: dict[str, Any]) -> None:
-  """Fetch the current air quality and publish every field.
-
-  Args:
-    app (AppOpenMeteo): Application receiving the periodic callback.
-    _ (dict[str, Any]): Timer payload, unused by this callback.
-  """
-  state = await _fetch(app, "openmeteo_air", AIR_URL, app.ctx.state["air_query"])
-  if state is None:
-    return
-  _publish_timestamp(app, "openmeteo_air_timestamp")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="european_aqi", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_quality")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="european_aqi_pm10", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_quality_pm10")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="european_aqi_pm2_5", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_quality_pm2_5")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="european_aqi_nitrogen_dioxide", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_quality_no2")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="european_aqi_sulphur_dioxide", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_quality_so2")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="european_aqi_ozone", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_quality_o3")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="pm10", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_pm10")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="pm2_5", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_pm2_5")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="carbon_monoxide", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_co")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="carbon_dioxide", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_co2")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="nitrogen_dioxide", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_no2")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="sulphur_dioxide", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_so2")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="ammonia", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_nh3")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="ozone", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_o3")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="aerosol_optical_depth", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_od_aerosol")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="dust", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_dust")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="alder_pollen", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_p_els")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="birch_pollen", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_p_berk")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="grass_pollen", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_p_gras")
-  with steps_base.section(state, log=True):
-    steps_buffer.dict_get(state, key="mugwort_pollen", stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.oairq_p_bijvoet")
+    Args:
+      trigger (str): Name of the run, used in log messages.
+    """
+    state = PipelineState.init_pipeline(self, self.ctx.store.local_time.now().isoformat(), trigger=trigger)
+    with steps_base.section(state, log=True):
+      set_timestamp(state, prefix="sensor.ometeo")

@@ -121,7 +121,9 @@ def _app(proc: str, docker: FakeDocker) -> tuple[Any, FakeHass]:
   config = type("Config", (), {"settings": settings})()
   state = {"hass": hass, "docker_get": docker, "proc_root": proc, "cpu_prev": {}, "io_prev": {}, "log_run": 0}
   ctx = type("Ctx", (), {"state": state, "config": config, "logger": logging.getLogger("test_server_stats")})()
-  return type("App", (), {"ctx": ctx, "logger": logging.getLogger("test_app")})(), hass
+  app = stats_app.AppServerStats.__new__(stats_app.AppServerStats)
+  app.ctx = ctx
+  return app, hass
 
 
 class ServerStatsTests(unittest.TestCase):
@@ -142,7 +144,7 @@ class ServerStatsTests(unittest.TestCase):
   def test_host_metrics(self) -> None:
     """Verify memory in MB, uptime in days and the load averages."""
     app, _ = _app(str(self.proc), FakeDocker())
-    host = stats_app._host_metrics(app)
+    host = stats_app.AppServerStats._host_metrics(app)
     self.assertEqual(host["mem"]["mem_total"], 2048.0)
     self.assertEqual(host["mem"]["mem_used"], 1024.0)
     self.assertEqual(host["uptime"]["uptime"], 2.0)
@@ -152,7 +154,7 @@ class ServerStatsTests(unittest.TestCase):
     """Verify rows, icons, CPU and I/O deltas on the second run, and that a failing container is skipped."""
     docker = FakeDocker()
     app, hass = _app(str(self.proc), docker)
-    stats_app.on_stats(app, {})
+    stats_app.AppServerStats.on_stats(app, {})
     self.assertEqual(hass.states["sensor.server_stats"], 1)
     rows = hass.attrs["sensor.server_stats"]["containers_rows"]
     self.assertEqual([row["name"] for row in rows], ["web", "old"])
@@ -162,7 +164,7 @@ class ServerStatsTests(unittest.TestCase):
     self.assertEqual(hass.states["sensor.server_cpu_load"], 0.1)
     self.assertEqual(hass.attrs["sensor.server_cpu_load"], {"load1": 0.51, "load5": 0.25})
     self.assertEqual(hass.attrs["sensor.server_stats"]["host_mem_used"], 1024.0)
-    stats_app.on_stats(app, {})
+    stats_app.AppServerStats.on_stats(app, {})
     row = hass.attrs["sensor.server_stats"]["containers_rows"][0]
     self.assertEqual((row["cpu"], row["net_rx"], row["net_tx"], row["blk_r"], row["blk_w"]), (20.0, 1.0, 0.1, 0.5, 0.0))
 
@@ -171,15 +173,15 @@ class ServerStatsTests(unittest.TestCase):
     docker = FakeDocker()
     docker.down = True
     app, hass = _app(str(self.proc), docker)
-    stats_app.on_stats(app, {})
+    stats_app.AppServerStats.on_stats(app, {})
     self.assertEqual(hass.states["sensor.server_stats"], 0)
     self.assertEqual(hass.attrs["sensor.server_stats"]["host_load1"], 0.51)
 
   def test_missing_proc_is_logged_not_raised(self) -> None:
     """Verify a missing ``/proc`` directory publishes nothing instead of failing the callback."""
     app, hass = _app(str(self.proc / "nope"), FakeDocker())
-    stats_app.on_cpu_load(app, {})
-    stats_app.on_stats(app, {})
+    stats_app.AppServerStats.on_cpu_load(app, {})
+    stats_app.AppServerStats.on_stats(app, {})
     self.assertEqual(hass.states, {})
 
 

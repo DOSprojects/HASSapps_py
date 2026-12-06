@@ -14,7 +14,8 @@ applyTo: "project/apps/**"
 
 ## Callbacks
 
-- A callback is either `async def callback(app, data)` or a plain `def callback(app, data)`. Plain functions run in the shared worker pool.
+- A callback is a method of the app class, either `async def on_x(self, data)` or a plain `def on_x(self, data)`. Register it as `AppClass.on_x`; the engine calls it with the app as first argument. Plain methods run in the shared worker pool.
+- Put no function at module level in an app file. Helpers are methods (`self`), `@staticmethod` or `@classmethod`.
 - The per-application lock stays held for the whole callback, including awaited requests. Do not hold state across callbacks without it.
 - Do not block in an `async def` callback. Use async clients, or `asyncio.to_thread()` for blocking libraries.
 - A callback must end in bounded time; give every network call an explicit timeout.

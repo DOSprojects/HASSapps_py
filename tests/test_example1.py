@@ -9,7 +9,7 @@ from typing import Any, cast
 
 from core import Engine, ProjectStore
 
-from project.apps.a_demo.example1 import SENSOR_ID, AppExample1, on_once
+from project.apps.a_demo.example1 import SENSOR_ID, AppExample1
 
 
 class FakeHass:
@@ -36,7 +36,7 @@ class Example1Tests(unittest.IsolatedAsyncioTestCase):
     app = cast(AppExample1, await engine.register_app("example1", AppExample1))
     app.ctx.state["hass"] = FakeHass()
     with self.assertLogs("hassapps.example1", logging.INFO) as logs:
-      on_once(app, {})
+      AppExample1.on_once(app, {})
     self.assertTrue(any(SENSOR_ID in message for message in logs.output))
     await engine.stop_engine()
 

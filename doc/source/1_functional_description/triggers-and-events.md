@@ -11,7 +11,7 @@ self.add_handle(key, trigger, callback)
 ## Event trigger
 
 ```python
-self.add_handle("ping", TrigEvent("ping"), on_ping)
+self.add_handle("ping", TrigEvent("ping"), AppExample.on_ping)
 ```
 
 This callback runs once for every matching call:
@@ -34,7 +34,7 @@ An event is a name plus a `dict` payload put on the engine event queue. The trig
 ## State trigger
 
 ```python
-self.add_handle("temp", TrigState("sensor.temp"), on_temp)
+self.add_handle("temp", TrigState("sensor.temp"), AppExample.on_temp)
 ```
 
 This matches `state_changed` events for `sensor.temp`. Callback data contains values such as `entity`, `old` and `new`. For events from Home Assistant it also holds the full `old_state` and `new_state` objects.
@@ -51,7 +51,7 @@ A filter function that raises does not match.
 ## Repeating timer
 
 ```python
-self.add_handle("tick", TrigEvery(3, 3), on_tick)
+self.add_handle("tick", TrigEvery(3, 3), AppExample.on_tick)
 ```
 
 `TrigEvery(delay, interval)` means:
@@ -66,7 +66,7 @@ The delay must not be negative and the interval must be positive. The timer star
 ## One-shot delay
 
 ```python
-self.add_handle("once", TrigAfter(5), on_once)
+self.add_handle("once", TrigAfter(5), AppExample.on_once)
 ```
 
 Runs once, 5 seconds after registration. The handle is then finished and does not repeat.

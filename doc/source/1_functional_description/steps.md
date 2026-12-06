@@ -21,7 +21,7 @@ A callback is still an ordinary function, so plain code can sit between steps, a
 Every callback creates one `PipelineState` and passes it from step to step:
 
 ```python
-state = steps_base.PipelineState.from_data(data, trigger="grid", context=app.ctx.state)
+state = steps_base.PipelineState.init_pipeline(self, data, trigger="grid")
 ```
 
 | Field | Purpose |
@@ -31,10 +31,10 @@ state = steps_base.PipelineState.from_data(data, trigger="grid", context=app.ctx
 | `state` | A dictionary of named values that live for one run. A step stores a value here for a later step; the app can use it too. |
 | `trigger` | The name of the run, used in log messages. |
 | `stop`, `message` | How the last `section` ended and its message. |
-| `context` | The integrations a step needs. Pass `app.ctx.state`: `set_sensor` finds the Home Assistant client in `context["hass"]`. |
-| `logger` | Logger used by `section(log=True)`. |
+| `context` | The integrations a step needs. `init_pipeline` passes `app.ctx.state`: `set_sensor` finds the Home Assistant client in `context["hass"]`. |
+| `logger` | Logger used by `section(log=True)`; `init_pipeline` sets the app logger. |
 
-`from_data` copies `data`, so a step never changes the event payload of the callback.
+`init_pipeline` copies `data`, so a step never changes the event payload of the callback.
 
 ## Calling a step
 
@@ -60,9 +60,9 @@ A step that cannot continue raises a `PipelineStop`; it never returns an error c
 **Without a section.** Let it escape the callback. The engine ends the callback and counts the stop under its type. `error` is logged with the stack trace, `soft` as info, `silent` and `spawn` not at all. Use this for a callback that must stop at the first failure:
 
 ```python
-async def on_status(app: AppSolis, data: dict[str, Any]) -> None:
-  state = steps_base.PipelineState.from_data(None, trigger="status", context=app.ctx.state)
-  await modbus_steps.read_buffer(conn=app.conn, fc=4, first=33029, last=33121, state=state)
+async def on_status(self, data: dict[str, Any]) -> None:
+  state = steps_base.PipelineState.init_pipeline(self, trigger="status")
+  await modbus_steps.read_buffer(conn=self.conn, fc=4, first=33029, last=33121, state=state)
   steps_buffer.read_uint16(state)
   set_sensor(state, entity_id="sensor.solis_pv_dc_power")
 ```
@@ -150,35 +150,33 @@ class AppSolis(App):
     self.conn = modbus.Connection(...)
     self.voltage_gate = steps_tolerance.in_tolerance(10)  # a spike ends SILENT (default)
     self.power_gate = steps_tolerance.in_tolerance(5000, stop_type=StopType.SOFT)  # a spike shows in the log as info
-    self.add_handle("grid", TrigEvery(5, 30), on_grid)
+    self.add_handle("grid", TrigEvery(5, 30), AppSolis.on_grid)
 
+  async def on_grid(self, data: dict[str, Any]) -> None:
+    state = steps_base.PipelineState.init_pipeline(self, trigger="grid")
 
-async def on_grid(app: AppSolis, data: dict[str, Any]) -> None:
-  state = steps_base.PipelineState.from_data(None, trigger="grid", context=app.ctx.state)
-  state.logger = app.ctx.logger
+    # 1. read the block; no section: a failure ends the callback, and the engine logs it
+    await modbus_steps.read_buffer(conn=self.conn, fc=4, first=33251, last=33274, state=state)
 
-  # 1. read the block; no section: a failure ends the callback, and the engine logs it
-  await modbus_steps.read_buffer(conn=app.conn, fc=4, first=33251, last=33274, state=state)
+    # 2. voltage: a rejected spike is skipped without a log line
+    with steps_base.section(state, log=True):
+      steps_buffer.set_buffer_pos(state, 1)
+      steps_buffer.read_uint16_scale(state, scale=0.1, digits=1)
+      self.voltage_gate(state)
+      set_sensor(state, entity_id="sensor.solis_grid_voltage")
 
-  # 2. voltage: a rejected spike is skipped without a log line
-  with steps_base.section(state, log=True):
-    steps_buffer.set_buffer_pos(state, 1)
-    steps_buffer.read_uint16_scale(state, scale=0.1, digits=1)
-    app.voltage_gate(state)
-    set_sensor(state, entity_id="sensor.solis_grid_voltage")
+    # 3. power: a 32-bit signed value; a rejected spike is logged as info
+    with steps_base.section(state, log=True):
+      steps_buffer.set_buffer_pos(state, 5)
+      steps_buffer.read_sint32_scale(state, scale=0.001, digits=3)
+      self.power_gate(state)
+      set_sensor(state, entity_id="sensor.solis_grid_power")
 
-  # 3. power: a 32-bit signed value; a rejected spike is logged as info
-  with steps_base.section(state, log=True):
-    steps_buffer.set_buffer_pos(state, 5)
-    steps_buffer.read_sint32_scale(state, scale=0.001, digits=3)
-    app.power_gate(state)
-    set_sensor(state, entity_id="sensor.solis_grid_power")
-
-  # 4. an optional register: when it is missing this is expected, so it must not be logged as an error
-  with steps_base.section(state, log=True):
-    steps_buffer.set_buffer_pos(state, 39)
-    steps_buffer.read_uint16(state, stop_type=StopType.SILENT)
-    set_sensor(state, entity_id="sensor.solis_grid_option")
+    # 4. an optional register: when it is missing this is expected, so it must not be logged as an error
+    with steps_base.section(state, log=True):
+      steps_buffer.set_buffer_pos(state, 39)
+      steps_buffer.read_uint16(state, stop_type=StopType.SILENT)
+      set_sensor(state, entity_id="sensor.solis_grid_option")
 ```
 
 1. The block read is not in a section. If the request fails, `read_buffer` stops with `ERROR`, the callback ends and the engine logs the error. Nothing else can run without the block.
@@ -188,9 +186,10 @@ async def on_grid(app: AppSolis, data: dict[str, Any]) -> None:
 
 ## Custom steps in an app
 
-When no ready-made step does what you need, write an app-local step. It is a plain function in the app file, in the same shape as the ready-made steps, so it can sit between them in a section.
+When no ready-made step does what you need, write an app-local step. It is a static method of the app class, in the same shape as the ready-made steps, so it can sit between them in a section.
 
 ```python
+@staticmethod
 def _step_dewpoint(state: PipelineState, *, humidity: float | None = None, digits: int = 1, stop_type: StopType = StopType.ERROR) -> None:
   """Store the dew point of `state.data` (temperature) and the humidity in `state.data`."""
   humidity = state.state.get("humidity") if humidity is None else humidity

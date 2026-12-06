@@ -16,11 +16,10 @@ class Example(App):
     return AppConfig(log_file="/applog/example.log", log_level="INFO")
 
   def initialize(self) -> None:
-    self.add_handle("tick", TrigEvery(1, 30), on_tick)
+    self.add_handle("tick", TrigEvery(1, 30), Example.on_tick)
 
-
-def on_tick(app: Example, data: dict[str, Any]) -> None:
-  app.ctx.logger.info("tick")
+  def on_tick(self, data: dict[str, Any]) -> None:
+    self.logger.info("tick")
 ```
 
 The constructor receives an `AppContext`, available as `app.ctx`. The context provides:

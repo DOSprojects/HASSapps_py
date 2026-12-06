@@ -11,7 +11,7 @@ from typing import cast
 from core import Engine, ProjectStore
 
 from project.apps.a_demo.example1 import AppExample1
-from project.apps.a_demo.example2 import AppExample2, on_sensor
+from project.apps.a_demo.example2 import AppExample2
 
 
 class ExamplesTogetherTests(unittest.IsolatedAsyncioTestCase):
@@ -24,7 +24,7 @@ class ExamplesTogetherTests(unittest.IsolatedAsyncioTestCase):
     example2 = cast(AppExample2, await engine.register_app("example2", AppExample2))
     run_task = asyncio.create_task(engine.run_engine())
     with self.assertLogs("hassapps.example1", logging.INFO) as logs:
-      on_sensor(example2, {})
+      AppExample2.on_sensor(example2, {})
       await asyncio.sleep(0.05)
     await engine.stop_engine()
     await run_task

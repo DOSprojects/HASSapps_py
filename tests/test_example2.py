@@ -9,7 +9,7 @@ from typing import Any, cast
 
 from core import App, Engine, ProjectStore, TrigEvent
 
-from project.apps.a_demo.example2 import AppExample2, on_sensor
+from project.apps.a_demo.example2 import AppExample2
 
 
 class ObserverApp(App):
@@ -43,7 +43,7 @@ class Example2Tests(unittest.IsolatedAsyncioTestCase):
     example = cast(AppExample2, await engine.register_app("example2", AppExample2))
     observer = cast(ObserverApp, await engine.register_app("observer", ObserverApp))
     run_task = asyncio.create_task(engine.run_engine())
-    on_sensor(example, {})
+    AppExample2.on_sensor(example, {})
     await asyncio.sleep(0.05)
     await engine.stop_engine()
     await run_task

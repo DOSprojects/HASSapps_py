@@ -19,6 +19,9 @@ from integrations.hass_sim import LibHassSim
 class AppExample2(App):
   """Drive a simulated sensor and publish state and ping events."""
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   @classmethod
   def app_config(cls) -> AppConfig:
     """Return static logging and application settings.
@@ -37,21 +40,19 @@ class AppExample2(App):
         {"entity": entity, "old": old, "new": new, "attrs": attrs},
       ),
     )
-    self.add_handle("sensor", TrigEvery(3, 3), on_sensor)
+    self.add_handle("sensor", TrigEvery(3, 3), AppExample2.on_sensor)
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Trigger handlers
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  def on_sensor(self, _: dict[str, object]) -> None:  # pylint: disable=unused-argument
+    """Randomize the simulated temperature and publish a ``ping`` event.
 
-# =============================================================================
-# CALLBACKS
-# =============================================================================
-def on_sensor(app: AppExample2, data: dict[str, object]) -> None:
-  """Randomize the simulated temperature and publish a ``ping`` event.
-
-  Args:
-    app (AppExample2): Application receiving the repeating timer callback.
-    data (dict[str, object]): Timer payload, unused by this callback.
-  """
-  hass: LibHassSim = app.ctx.state["hass"]
-  hass.randomize()
-  state = hass.get_state("sensor.temp")
-  app.logger.info("sensor.temp %s", state)
-  app.ctx.engine.fire_event("ping", {"state": state})
+    Args:
+      _ (dict[str, object]): Timer payload, unused by this callback.
+    """
+    hass: LibHassSim = self.ctx.state["hass"]
+    hass.randomize()
+    state = hass.get_state("sensor.temp")
+    self.logger.info("sensor.temp %s", state)
+    self.ctx.engine.fire_event("ping", {"state": state})
