@@ -35,6 +35,7 @@ language = "en"
 html_theme = "sphinx_rtd_theme"
 html_theme_options = {"navigation_depth": 4, "collapse_navigation": False}
 html_static_path = ["_static"]
+html_css_files = ["custom.css"]
 
 source_suffix = {
   ".rst": "restructuredtext",

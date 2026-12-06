@@ -1,0 +1,4 @@
+/* Wider content area for the Read the Docs theme (default 800px), still capped on very wide screens. */
+.wy-nav-content {
+  max-width: 1400px;
+}
