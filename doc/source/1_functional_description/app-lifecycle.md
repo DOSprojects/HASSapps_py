@@ -98,6 +98,7 @@ What this means in practice:
 - **The running state of the app is lost.** The new instance has a new `AppContext`, so `ctx.state` starts again with the integrations only. Keep values that must survive a reload in Home Assistant or in a file, not in the app.
 - **A failure keeps the old behaviour.** When the new file does not load, or `initialize` raises, the error is logged and the watcher tries again at the next change of that file.
 - **`runtime.yaml` is watched too.** An app file added to the list is loaded at once. An app removed from the list is stopped and removed.
+- **Secrets in the app YAML.** A value in the YAML file next to an app can be `{secret: name}`. It is replaced by the value from `secrets.yaml` when the app is loaded. A name that is not in `secrets.yaml` stops the load with an error that names the YAML file and the secret, never a value.
 - **What needs a restart of the process.** Changes to a module, an integration, `project.yaml` or `secrets.yaml`; these are loaded only at startup. A module imported by an app is not reloaded either.
 
 To control an app by hand, fire an `app_control` event with `{"action": "reload", "app": name}`. The actions are `start`, `stop` and `reload`.

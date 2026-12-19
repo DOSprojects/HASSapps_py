@@ -10,6 +10,7 @@ Polls the Open-Meteo weather and air-quality services for the project location a
 # STANDARD LIBRARY
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 # OWN MODULES
@@ -93,7 +94,8 @@ class AppOpenMeteo(App):
   def app_config(cls) -> AppConfig:
     """Return static logging and application settings.
 
-    ``panel`` is the solar panel orientation in degrees, used for the tilted irradiance. ``http`` holds the settings of the HTTP calls.
+    ``panel`` is the solar panel orientation in degrees, used for the tilted irradiance. ``cloud_event`` is the name of the event that carries the
+    hourly cloud forecast to other apps; an empty name sends none. ``http`` holds the settings of the HTTP calls.
 
     Returns:
       AppConfig: Configuration used when creating the application.
@@ -103,6 +105,7 @@ class AppOpenMeteo(App):
       log_level="INFO",
       settings={
         "panel": {"tilt": 47, "azimuth": 60},
+        "cloud_event": "clouds_forecast",
         "http": {"timeout": 8, "retries": 1, "retry_delay": 2, "fail_after": 3, "retry": 5, "retry_max": 120},
       },
     )
@@ -130,6 +133,8 @@ class AppOpenMeteo(App):
   async def on_weather(self, _: dict[str, Any]) -> None:
     """Fetch the current weather and publish every field, the cloud cover with its forecast, and the wind direction as degrees and text.
 
+    The hourly cloud forecast also goes out as the ``cloud_event`` event.
+
     Args:
       _ (dict[str, Any]): Timer payload, unused by this callback.
     """
@@ -138,6 +143,7 @@ class AppOpenMeteo(App):
       return
     self._publish_timestamp("openmeteo_weather_timestamp")
     self._publish(state, WEATHER_SENSORS)
+    self._fire_clouds(state.state["payload"].get("hourly"))
     # cloud cover with the hourly forecast of today and tomorrow
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="cloud_cover", stop_type=StopType.SILENT)
@@ -149,6 +155,52 @@ class AppOpenMeteo(App):
       set_sensor(state, entity_id="sensor.ometeo_winddirection")
       steps_meteo.to_compass(state)
       set_sensor(state, entity_id="sensor.ometeo_windcardinal")
+
+  def _fire_clouds(self, hourly: Any) -> None:
+    """Fire the cloud forecast event unless the setting is empty or the answer holds no usable hours.
+
+    Args:
+      hourly (Any): ``hourly`` part of the weather answer.
+    """
+    event = self.ctx.config.settings["cloud_event"]
+    if not event:
+      return
+    payload = AppOpenMeteo.clouds_payload(hourly)
+    if payload is None:
+      self.logger.warning("Open-Meteo answer has no usable hourly clouds; no cloud event")
+      return
+    self.ctx.engine.fire_event(event, payload)
+
+  @staticmethod
+  def clouds_payload(hourly: Any) -> dict[str, Any] | None:
+    """Convert the hourly cloud cover to the cloud event payload ``{start, step, clouds}``.
+
+    The answer is in GMT, and each hour is the mean of the hour that ends at its label, so the first slot starts one hour before the first label.
+    Hours from the first missing value on are dropped.
+
+    Args:
+      hourly (Any): ``hourly`` part of the answer with ``time`` labels and ``cloud_cover`` percentages.
+
+    Returns:
+      dict[str, Any] | None: Payload, or None when no complete first hour exists or the hours are not consecutive.
+    """
+    if not isinstance(hourly, dict):
+      return None
+    labels, clouds = hourly.get("time"), hourly.get("cloud_cover")
+    if not isinstance(labels, list) or not isinstance(clouds, list):
+      return None
+    stamps: list[int] = []
+    values: list[float] = []
+    for label, cloud in zip(labels, clouds, strict=False):
+      try:
+        stamp = int(datetime.strptime(label, "%Y-%m-%dT%H:%M").replace(tzinfo=UTC).timestamp())
+      except (TypeError, ValueError):
+        break
+      if not isinstance(cloud, (int, float)) or isinstance(cloud, bool) or (stamps and stamp - stamps[-1] != 3600):
+        break
+      stamps.append(stamp)
+      values.append(cloud)
+    return {"start": stamps[0] - 3600, "step": 3600, "clouds": values} if stamps else None
 
   async def on_air(self, _: dict[str, Any]) -> None:
     """Fetch the current air quality and publish every field.

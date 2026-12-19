@@ -1,0 +1,62 @@
+"""Arbitrator ``grid_charge``: charge the batteries from the solar surplus and, in the night tariff boost mode, from the grid.
+
+Extends the result of the earlier arbitrator, see ``charging.py``. Extra inputs: ``surplus`` (default ``solar_surplus``) and ``tariff`` (default
+``tariff``); extra options: ``mode`` (default ``mode``) and ``policy`` (default ``policy``), the settings that hold the balance mode and the
+charge policy. The policy ``solar_first`` serves the solar surplus before the grid; any other policy prefers the grid during the low tariff.
+
+The charge wanted is the solar surplus plus, only in the mode ``night_tariff_boost`` during the low tariff, as much grid power as fits under the guard.
+Reasons: ``charge_solar``, ``charge_tariff`` and ``stop_charge`` (batteries charge but nothing is wanted); without any of them the earlier result
+stays."""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
+# STANDARD LIBRARY
+from __future__ import annotations
+
+from math import inf
+from typing import Any
+
+# OWN MODULES
+from ...charging import ChargeArbitrator
+
+
+# =============================================================================
+# GRID CHARGE ARBITRATOR CLASS
+# =============================================================================
+class GridCharge(ChargeArbitrator):
+  """Charge the batteries from the solar surplus or in the low tariff."""
+
+  EXTRA_NAMES = {"surplus": "solar_surplus", "tariff": "tariff", "mode": "mode", "policy": "policy"}
+  NOT_INPUT = ("grid", "mode", "policy")
+  OPTIONS = frozenset({"charge_min", "min_remaining_s", "previous", "measurements", "limit", "peak", "grid", *EXTRA_NAMES})
+
+  def check(self, where: str, problems: list[str]) -> None:
+    """Record a missing setting."""
+    for key in ("mode", "policy"):
+      if self.names[key] not in self.model.settings:
+        problems.append(f"{where}.options.{key}: {self.names[key]} is not in the settings")
+
+  def decide(self, measured: dict[str, Any], room: float, now: int) -> tuple[list[dict[str, Any]], str | None]:
+    """Return the charge actions for the surplus and the low tariff."""
+    surplus, tariff = self.read(self.names["surplus"]), self.read(self.names["tariff"])
+    if surplus is None or tariff is None:
+      return [], None
+    solar = max(0.0, surplus["surplus"])
+    boost = measured["settings"].get(self.names["mode"]) == "night_tariff_boost" and tariff["low"]
+    grid = inf if boost else 0.0
+    if solar > 0 and grid > 0 and measured["settings"].get(self.names["policy"]) == "solar_first":
+      request, source = solar, "solar"
+    elif grid > 0:
+      request, source = grid, "tariff"
+    else:
+      request, source = solar, "solar"
+    wanted = solar + min(max(0.0, request - solar), room)
+    if wanted < self.numbers["charge_min"]:
+      wanted = 0.0
+    actions = self.charge(measured["values"], wanted, stop=True)
+    if not actions:
+      return [], None
+    if all(action["verb"] == "idle" for action in actions):
+      return actions, "stop_charge"
+    return actions, f"charge_{source}"

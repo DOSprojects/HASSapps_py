@@ -116,9 +116,10 @@ class WeatherAppTests(unittest.TestCase):
       state.data = answer
 
     openmeteo.fetch_http = fake_fetch
-    settings = {"http": {}}
-    config = SimpleNamespace(settings=settings)
-    ctx = SimpleNamespace(state={"hass": Hass(), "weather_query": {}}, logger=LOG, config=config, store=SimpleNamespace(local_time=LocalTime(ZoneInfo("Europe/Brussels"))))
+    fired: list[tuple[str, dict[str, Any]]] = []
+    engine = SimpleNamespace(fire_event=lambda name, payload: fired.append((name, payload)))
+    config = SimpleNamespace(settings={"http": {}, "cloud_event": "clouds_forecast"})
+    ctx = SimpleNamespace(state={"hass": Hass(), "weather_query": {}}, logger=LOG, engine=engine, config=config, store=SimpleNamespace(local_time=LocalTime(ZoneInfo("Europe/Brussels"))))
     app = openmeteo.AppOpenMeteo.__new__(openmeteo.AppOpenMeteo)
     app.ctx = ctx
     asyncio.run(app.on_weather({}))
@@ -128,6 +129,7 @@ class WeatherAppTests(unittest.TestCase):
     cloud: dict[str, list[int | None]] = attrs["sensor.ometeo_clouds"]  # type: ignore[assignment]
     self.assertEqual(states["sensor.ometeo_clouds"], 40)
     self.assertEqual((cloud["today"][:3], cloud["tomorrow"][:2]), ([10, 20, None], [30, None]))
+    self.assertEqual(fired, [("clouds_forecast", {"start": 1704067200 - 3600, "step": 3600, "clouds": [10, 20]})])
 
   def test_weather_modules_import(self) -> None:
     """Verify the OpenMeteo and PWS modules expose their application classes."""

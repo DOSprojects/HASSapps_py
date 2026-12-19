@@ -8,10 +8,11 @@
 :maxdepth: 3
 :caption: Contents
 
-1_functional_description/system-overview
-1_functional_description/app-lifecycle
-1_functional_description/triggers-and-events
-1_functional_description/steps
+1_functional_description/core/system-overview
+1_functional_description/core/app-lifecycle
+1_functional_description/core/triggers-and-events
+1_functional_description/integrations/index
+1_functional_description/modules/index
 2_development/dev-setup
 2_development/repository-structure
 2_development/local-run
@@ -25,4 +26,5 @@
 5_api_reference/index
 6_project/overview
 6_project/api
+7_energy/index
 ```

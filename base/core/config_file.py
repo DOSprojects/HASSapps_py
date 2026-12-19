@@ -48,3 +48,42 @@ def load_yaml(path: str | Path) -> dict[str, Any]:
   if not isinstance(data, dict):
     raise ValueError(f"Top level of {path} must be a mapping")
   return data
+
+
+def app_yaml_path(app_file: str | Path) -> Path:
+  """Return the optional YAML file of an app: the app file with the suffix ``.yaml``."""
+  return Path(app_file).with_suffix(".yaml")
+
+
+def merge_settings(defaults: dict[str, Any], overrides: dict[str, Any], source: str | Path) -> dict[str, Any]:
+  """Merge the settings of an app YAML file over the defaults of its ``AppConfig``.
+
+  Mappings merge key by key at every depth. Lists and scalars are replaced as a whole. Only top-level keys are checked against the defaults, so a
+  typo is an error while the contents of a free-form mapping such as a topology stay open.
+
+  Args:
+    defaults (dict[str, Any]): Settings of the app code; they list every top-level key.
+    overrides (dict[str, Any]): Settings read from the YAML file.
+    source (str | Path): Name of the YAML file, used in error messages.
+
+  Returns:
+    dict[str, Any]: New merged mapping; the arguments are not changed.
+
+  Raises:
+    ValueError: A top-level key is unknown, or a mapping is replaced by a non-mapping or the reverse.
+  """
+  unknown = sorted(overrides.keys() - defaults.keys())
+  if unknown:
+    raise ValueError(f"Unknown settings in {source}: {', '.join(map(str, unknown))}")
+  return _merge(defaults, overrides, "", source)
+
+
+def _merge(defaults: dict[str, Any], overrides: dict[str, Any], prefix: str, source: str | Path) -> dict[str, Any]:
+  """Merge two mappings recursively, naming the key path of a type conflict."""
+  merged = dict(defaults)
+  for key, value in overrides.items():
+    current = defaults.get(key)
+    if isinstance(current, dict) != isinstance(value, dict) and key in defaults and current is not None:
+      raise ValueError(f"{source}: {prefix}{key} must be {'a mapping' if isinstance(current, dict) else 'not a mapping'}")
+    merged[key] = _merge(current, value, f"{prefix}{key}.", source) if isinstance(current, dict) and isinstance(value, dict) else value
+  return merged

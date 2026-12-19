@@ -28,8 +28,8 @@ class AppConfig:
   Attributes:
     log_file (str): Log file of the app; empty uses the main log.
     log_level (str): Log level name of the app logger.
-    log_size (int | None): Maximum log file size in bytes; None uses the [logs] default.
-    log_generations (int | None): Number of rotated log files; None uses the [logs] default.
+    log_size (int | None): Maximum log file size in bytes; None uses the engine.logs default.
+    log_generations (int | None): Number of rotated log files; None uses the engine.logs default.
     heartbeat_timeout (float): Seconds without heartbeat before the health supervisor acts; 0 disables the check.
     lastrun_timeout (float): Seconds without a callback run before the health supervisor acts; 0 disables the check.
     settings (dict[str, Any]): App specific settings.

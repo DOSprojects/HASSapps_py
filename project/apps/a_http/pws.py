@@ -44,7 +44,7 @@ class AppPws(App):
     return AppConfig(
       log_file="/applog/pws.log",
       log_level="INFO",
-      settings={"average_points": 10, "endpoint": {"path": "pwsdata", "method": "POST", "interval": 60, "expect_every": 300}},
+      settings={"average_points": 10, "endpoint": {"path": "pwsdata", "method": "POST", "min_interval": 60, "expect_every": 300}},
     )
 
   def initialize(self) -> None:

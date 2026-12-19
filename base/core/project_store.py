@@ -72,7 +72,7 @@ class ProjectStore:
     root = Path(project_root).expanduser().resolve()
     resolved_config = resolve_secrets(config, secrets)
     engine = resolved_config.get("engine", {})
-    logs = resolved_config.get("logs", {})
+    logs = engine.get("logs") or {}
     location = resolved_config.get("location", {})
     return cls(
       project_root=root,
@@ -100,10 +100,15 @@ class ProjectStore:
       "engine": {
         "app_dir": "apps",
         "integration_dir": "integrations",
+        "logs": {"log_dir": "log"},
       },
-      "logs": {"log_dir": "log"},
     }
     return cls.from_config(root, config, {})
+
+  @property
+  def logs(self) -> dict[str, Any]:
+    """Return the ``engine.logs`` settings of project.yaml, or an empty mapping when absent."""
+    return self.config.get("engine", {}).get("logs") or {}
 
   def get_secret(self, name: str) -> Any:
     """Return one configured secret or raise an explicit error.

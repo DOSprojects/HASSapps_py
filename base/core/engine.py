@@ -13,6 +13,7 @@ import asyncio
 import datetime as dt
 import inspect
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
@@ -22,10 +23,10 @@ from typing import Any
 
 # OWN MODULES
 from .app import App, AppConfig, AppContext, delete_all_handles
-from .config_file import load_yaml
+from .config_file import app_yaml_path, load_yaml, merge_settings
 from .health import AppLockTimeout, AppStats, LinkRegistry, StopType
 from .logging import apply_log_levels, build_app_logger, close_logger, integration_logger, parse_level, read_log_levels
-from .project_store import ProjectStore
+from .project_store import ProjectStore, SecretError, resolve_secrets
 from .triggers import Callback, TrigAfter, TrigAt, TrigDaily, TrigEvent, TrigEvery, Trigger, TrigState, TrigTask
 
 # =============================================================================
@@ -87,13 +88,14 @@ class Engine:
     stopping (bool): True once shutdown has begun; background loops exit and new work is refused.
     _events (asyncio.Queue[EngineEvent | None]): Queue of events waiting for dispatch; None signals the dispatcher to stop.
     _listeners (dict[int, tuple[str, Trigger, Callback]]): Active listeners by id, each with its application name, trigger and callback.
+    _listener_next (dict[int, float]): Monotonic time before which a state trigger with ``min_interval`` accepts no further event, by listener id.
     _next_listener_id (int): Counter used to assign the next listener id.
     _callback_tasks (set[asyncio.Task[None]]): Callback tasks currently running; awaited or cancelled on shutdown.
     _pending_callbacks (dict[str, int]): Number of queued or running callbacks per application, used for the max_queued_per_app limit.
     _health_task (asyncio.Task[None] | None): Background health supervisor task; None when not running.
     _reload_task (asyncio.Task[None] | None): Background task that watches app files and the apps config for changes; None when not running.
     _health_hooks (dict[str, Callable[[Engine, dict[str, Any]], Any]]): Callbacks by key that receive each health snapshot.
-    _tmodified_appfile (dict[str, float]): Last seen modification time per app file, used to detect changes for hot reload.
+    _tmodified_appfile (dict[str, tuple[float, float | None]]): Last seen modification times of the app file and its YAML file per app, used to detect changes for hot reload.
     _tmodified_cfgfile (float | None): Last seen modification time of the apps config file; None before the first check.
     _stats_day (dt.date): Local calendar day used as the baseline for daily statistics.
     _health_live (bool): Flag toggled on every health cycle so consumers can see that the supervisor is alive.
@@ -120,13 +122,14 @@ class Engine:
     self.stopping = False
     self._events: asyncio.Queue[EngineEvent | None] = asyncio.Queue()
     self._listeners: dict[int, tuple[str, Trigger, Callback]] = {}
+    self._listener_next: dict[int, float] = {}
     self._next_listener_id = 0
     self._callback_tasks: set[asyncio.Task[None]] = set()
     self._pending_callbacks: dict[str, int] = {}
     self._health_task: asyncio.Task[None] | None = None
     self._reload_task: asyncio.Task[None] | None = None
     self._health_hooks: dict[str, Callable[[Engine, dict[str, Any]], Any]] = {}
-    self._tmodified_appfile: dict[str, float] = {}
+    self._tmodified_appfile: dict[str, tuple[float, float | None]] = {}
     self.app_levels: dict[Path, str] = {}
     self._tmodified_cfgfile: float | None = None
     self._tmodified_levels: float | None = None
@@ -162,8 +165,8 @@ class Engine:
         if event.name == "app_control":
           await self._on_app_control(event.data)
           continue
-        for app_name, trigger, callback in tuple(self._listeners.values()):
-          if self._trigger_matches_event(trigger, event):
+        for listener_id, (app_name, trigger, callback) in tuple(self._listeners.items()):
+          if self._trigger_matches_event(trigger, event) and self._interval_elapsed(listener_id, trigger):
             self._schedule_callback(app_name, callback, event.data)
     finally:
       self.running = False
@@ -296,8 +299,39 @@ class Engine:
     engine = self.store.config.get("engine", {})
     return float(engine.get("file_watch_interval", self._get_supervisor_setting("file_watch_interval", default)))
 
+  async def _app_config(self, app_type: type[App], file: Path | None) -> AppConfig:
+    """Return the ``AppConfig`` of an app type with the settings of its optional YAML file merged over the defaults in code.
+
+    Args:
+      app_type (type[App]): App class that supplies the default configuration.
+      file (Path | None): Source file of the app; its sibling ``.yaml`` file holds the overrides. None means no overrides.
+
+    Raises:
+      ValueError: The YAML file is invalid, has unknown settings, or refers to a secret that is not configured.
+    """
+    config = app_type.app_config()
+    if file is None:
+      return config
+    path = app_yaml_path(file)
+    if not await asyncio.to_thread(path.is_file):
+      return config
+    overrides = await asyncio.to_thread(load_yaml, path)
+    try:
+      overrides = resolve_secrets(overrides, self.store.secrets)
+    except SecretError as error:
+      raise ValueError(f"{path.name}: {error}") from None
+    return replace(config, settings=merge_settings(config.settings, overrides, path.name))
+
+  def _app_modified(self, file: Path) -> tuple[float, float | None]:
+    """Return the modification times of an app file and of its optional YAML file (None when absent)."""
+    try:
+      yaml_modified: float | None = app_yaml_path(file).stat().st_mtime
+    except OSError:
+      yaml_modified = None
+    return file.stat().st_mtime, yaml_modified
+
   async def _watch_and_reload(self) -> None:
-    """Watch configured application files and runtime.yaml, reloading changed applications."""
+    """Watch configured application files, their YAML files and runtime.yaml, reloading changed applications."""
     interval = self._file_watch_interval(10.0)
     while not self.stopping:
       await asyncio.sleep(interval)
@@ -306,7 +340,7 @@ class Engine:
         filename = entry.file or Path(inspect.getfile(entry.app_type))
         path = Path(filename)
         try:
-          modified = (await asyncio.to_thread(path.stat)).st_mtime
+          modified = await asyncio.to_thread(self._app_modified, path)
         except OSError:
           continue
         previous = self._tmodified_appfile.setdefault(name, modified)
@@ -403,7 +437,7 @@ class Engine:
     """
     if name in self.apps:
       raise ValueError(f"App '{name}' already registered")
-    entry = AppEntry(app_type, app_type.app_config())
+    entry = AppEntry(app_type, await self._app_config(app_type, file))
     entry.file = file
     self.apps[name] = entry
     try:
@@ -512,12 +546,12 @@ class Engine:
     entry = self.apps[name]
     previous_type = entry.app_type
     previous_config = entry.config
-    if entry.file is not None:
-      from .loader import _get_app_type_from_file
-
-      entry.app_type = _get_app_type_from_file(entry.file, previous_type.__name__)
-    entry.config = entry.app_type.app_config()
     try:
+      if entry.file is not None:
+        from .loader import _get_app_type_from_file
+
+        entry.app_type = _get_app_type_from_file(entry.file, previous_type.__name__)
+      entry.config = await self._app_config(entry.app_type, entry.file)
       await self.stop_app(name, timeout=timeout)
       app = await self.start_app(name, log=False)
     except Exception:  # pylint: disable=broad-exception-caught
@@ -565,6 +599,7 @@ class Engine:
       listener_id (int): Identifier returned by ``add_event_listener``.
     """
     self._listeners.pop(listener_id, None)
+    self._listener_next.pop(listener_id, None)
 
   def fire_event(self, name: str, data: dict[str, Any] | None = None) -> None:
     """Queue a named event for dispatch on the engine event loop.
@@ -586,6 +621,7 @@ class Engine:
     for listener_id, listener in tuple(self._listeners.items()):
       if listener[0] == app_name:
         del self._listeners[listener_id]
+        self._listener_next.pop(listener_id, None)
 
   def _add_listener(self, app_name: str, trigger: Trigger, callback: Callback) -> int:
     """Register a trigger callback in the engine listener table.
@@ -606,6 +642,24 @@ class Engine:
     self._next_listener_id += 1
     self._listeners[self._next_listener_id] = (app_name, trigger, callback)
     return self._next_listener_id
+
+  def _interval_elapsed(self, listener_id: int, trigger: Trigger) -> bool:
+    """Return whether a matching event passes the ``min_interval`` of a state trigger, and start the next interval when it does.
+
+    Args:
+      listener_id (int): Listener whose last accepted event is tracked.
+      trigger (Trigger): Trigger of the listener; only ``TrigState`` has a minimum interval.
+
+    Returns:
+      bool: ``True`` when the event is accepted, ``False`` when it arrives within the interval and is dropped.
+    """
+    if not isinstance(trigger, TrigState) or trigger.min_interval <= 0:
+      return True
+    now = time.monotonic()
+    if now < self._listener_next.get(listener_id, 0.0):
+      return False
+    self._listener_next[listener_id] = now + trigger.min_interval
+    return True
 
   @staticmethod
   def _trigger_matches_event(trigger: Trigger, event: EngineEvent) -> bool:
@@ -767,8 +821,8 @@ class Engine:
     health_logger = build_app_logger(
       self.store,
       AppConfig(
-        log_file=str(self.store.config.get("logs", {}).get("log_health", "health.log")),
-        log_level=str(self.store.config.get("logs", {}).get("log_level", "INFO")),
+        log_file=str(self.store.logs.get("log_health", "health.log")),
+        log_level=str(self.store.logs.get("log_level", "INFO")),
         log_size=None,
         log_generations=None,
       ),
@@ -1087,6 +1141,7 @@ class Engine:
     try:
       if isinstance(trigger, (TrigEvent, TrigState)):
         self._listeners.pop(handle, None)
+        self._listener_next.pop(handle, None)
       elif isinstance(trigger, (TrigEvery, TrigAfter, TrigAt, TrigDaily)):
         handle.cancel()
       elif isinstance(trigger, TrigTask):

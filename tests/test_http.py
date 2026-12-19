@@ -15,7 +15,7 @@ from pathlib import Path
 
 import httpx
 from core import Engine, ProjectStore
-from integrations.http_call import fetch_http, request
+from integrations.http_call import fetch_http, http_call, request, start_from_config
 from integrations.http_call.http_call import _decode
 from integrations.http_listen import HttpListenServer
 from modules.steps.steps_base import PipelineState, PipelineStop, StopType
@@ -125,7 +125,14 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         await request("GET", base + "/missing", retries=2, retry_delay=0.01)
       with self.assertRaisesRegex(ValueError, "larger"):
         await request("GET", base + "/ok", max_bytes=5)
+      engine_paths = {"app_dir": "apps", "integration_dir": "integrations", "module_dir": "modules"}
+      config = {"engine": engine_paths, "integrations": {"http_call": {"max_response_bytes": 5}}}
+      store = ProjectStore.from_config(Path(tempfile.mkdtemp()), config, {})
+      start_from_config(Engine(store), store)
+      with self.assertRaisesRegex(ValueError, "larger"):
+        await request("GET", base + "/ok")
     finally:
+      http_call._max_response_bytes = http_call.MAX_RESPONSE_BYTES
       server.shutdown()
       server.server_close()
 

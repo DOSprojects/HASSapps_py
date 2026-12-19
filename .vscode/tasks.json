@@ -59,6 +59,14 @@
       "problemMatcher": []
     },
     {
+      "label": "Local: Generate Home Assistant packages",
+      "type": "shell",
+      "command": ".venv\\Scripts\\python.exe",
+      "args": ["hass\\source\\packager.py"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
       "label": "Local: Scrape Home Assistant",
       "type": "shell",
       "command": ".venv\\Scripts\\python.exe",
@@ -70,7 +78,10 @@
       "label": "Local: remove __pycache__",
       "type": "shell",
       "command": "Get-ChildItem -Path base, project, tests, scripts -Recurse -Directory -Force | Where-Object { $_.Name -eq '__pycache__' -or $_.Name -like '*.egg-info' } | Remove-Item -Recurse -Force",
-      "options": { "cwd": "${workspaceFolder}" },
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "shell": { "executable": "powershell.exe", "args": ["-NoProfile", "-Command"] }
+      },
       "problemMatcher": []
     },
     {

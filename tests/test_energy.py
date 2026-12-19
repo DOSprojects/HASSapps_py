@@ -1,37 +1,1035 @@
-"""Energy model tests.
+"""Tests of the energy settings."""
 
-Cover settings, formulas, telemetry, summaries, and quarter-peak prediction.
-"""
+from __future__ import annotations
 
+import datetime
+import logging
+import types
 import unittest
+from pathlib import Path
+from typing import Any, ClassVar
 
-from modules.energy import BalanceMode, EnergyModel, QuarterPeak, Settings, apply, snapshot
+import yaml
+from core import AppConfig, AppContext, ProjectStore
+from energy.config import Config
+from energy.model import EnergyModel
+from energy.registry import REGISTRY as LIVE
+from energy.rule import Rule
+from energy.sequencer import Sequencer
+
+TOPOLOGY = {"grid": {"grid": {"datasource": {"power_in": "sensor.dsmr_power_cons"}}}}
+KNOWN = {"calculators": {"measurements", "peak", "forecast"}, "arbitrators": {"log", "limit"}, "actors": {"hass", "relay"}}
 
 
-class EnergyTests(unittest.TestCase):
-  """Verify energy settings, calculated metrics, telemetry, summaries, and peak prediction."""
+def with_provides(sections: dict[str, Any]) -> dict[str, Any]:
+  """Give every rule that lacks `provides` its instance name, as the settings file must state it."""
+  return {
+    role: {name: {"provides": name, **raw} if isinstance(raw, dict) else raw for name, raw in rules.items()} if role in ("calculators", "arbitrators", "actors") and isinstance(rules, dict) else rules
+    for role, rules in sections.items()
+  }
 
-  def test_settings_and_formula_snapshot(self) -> None:
-    """Verify settings accept a balance mode and formula snapshots calculate referenced metrics."""
-    settings = Settings()
-    apply(settings, "mode", "only_solar")
-    self.assertEqual(settings.mode, BalanceMode.ONLY_SOLAR)
-    metrics = snapshot({"power": "sensor.power"}, {"total": "=power * 2"}, lambda entity: 3.0)
-    self.assertEqual(metrics.get("total"), 6.0)
 
-  def test_energy_model_telemetry_and_summary(self) -> None:
-    """Verify telemetry maps datasource readings and empty summaries default power to zero."""
-    model = EnergyModel({"grid": {"main": {"datasource": {"power": "sensor.power"}}}})
-    self.assertEqual(model.telemetry({"main_I_power": 4.0})["main"]["power"], 4.0)
-    self.assertEqual(model.summary({})["main"]["power"], 0.0)
+def settings(**sections: Any) -> dict[str, Any]:
+  """Return valid base settings with the given sections replaced or added."""
+  base: dict[str, Any] = {
+    "settings": {"tick_seconds": 5},
+    "topology": TOPOLOGY,
+    "calculators": {"measurements": {}, "peak": {"input": ["measurements"], "options": {"slow": 1}}},
+    "arbitrators": {"log": {"input": ["peak"]}},
+    "actors": {"hass": {"input": ["log"], "n_ticks": 12}},
+  }
+  base.update(sections)
+  return with_provides(base)
 
-  def test_quarter_peak_updates_and_rolls(self) -> None:
-    """Verify quarter-peak updates roll readings forward and produce a positive prediction."""
-    peak = QuarterPeak("power", "energy", "time", "run", "predict", "previous")
-    self.assertTrue(peak.update(900, {"power": 2.0, "energy": 1.0, "time": 900}))
-    self.assertTrue(peak.update(1200, {"power": 2.0, "energy": 1.2, "time": 1200}))
-    self.assertGreater(peak.power_pred_pwr, 0)
+
+class ConfigTests(unittest.TestCase):
+  """Reading and validating the settings."""
+
+  def test_valid_settings_give_rules_in_running_order(self) -> None:
+    config = Config.parse(settings(), KNOWN)
+    self.assertEqual(config.tick_seconds, 5.0)
+    self.assertEqual([spec.name for spec in config.rules], ["measurements", "peak", "log", "hass"])
+    peak = config.section("calculators")[1]
+    self.assertEqual((peak.use, peak.n_ticks, peak.every_seconds, peak.input, peak.options), ("peak", 1, None, ("measurements",), {"slow": 1}))
+    self.assertEqual(config.section("actors")[0].n_ticks, 12)
+
+  def test_running_order_follows_the_inputs_not_the_yaml_order(self) -> None:
+    config = Config.parse(settings(calculators={"peak": {"input": ["measurements"]}, "measurements": {}}), KNOWN)
+    self.assertEqual([spec.name for spec in config.section("calculators")], ["measurements", "peak"])
+
+  def test_use_defaults_to_the_name_and_allows_several_instances(self) -> None:
+    config = Config.parse(settings(calculators={"peak_a": {"use": "peak"}, "peak_b": {"use": "peak"}}, arbitrators={}, actors={}), KNOWN)
+    self.assertEqual([spec.use for spec in config.rules], ["peak", "peak"])
+
+  def test_a_free_timed_calculator_has_no_ticks(self) -> None:
+    config = Config.parse(settings(calculators={"forecast": {"every_seconds": 900}}, arbitrators={}, actors={}), KNOWN)
+    self.assertEqual((config.rules[0].n_ticks, config.rules[0].every_seconds), (None, 900.0))
+
+  def test_mode_off_skips_the_rule_and_accepts_the_yaml_boolean(self) -> None:
+    config = Config.parse(settings(actors={"hass": {"mode": "off"}, "relay": {"mode": True}}), KNOWN)
+    self.assertEqual([spec.name for spec in config.section("actors")], ["relay"])
+
+  def test_a_switched_off_rule_is_not_checked_against_the_registry(self) -> None:
+    config = Config.parse(settings(actors={"gone": {"mode": "off"}}), KNOWN)
+    self.assertEqual(config.section("actors"), ())
+
+  def test_missing_sections_are_empty(self) -> None:
+    config = Config.parse({"settings": {"tick_seconds": 1}, "topology": TOPOLOGY}, KNOWN)
+    self.assertEqual(config.rules, ())
+
+  def test_the_topology_goes_to_the_model(self) -> None:
+    model = EnergyModel(Config.parse(settings(), KNOWN).topology)
+    model.validate()
+    self.assertEqual(list(model.devices), ["grid"])
+
+  def test_every_problem_is_reported_together(self) -> None:
+    bad = {
+      "settings": {"tick_seconds": 0},
+      "extra": 1,
+      "calculators": {"nope": {}, "peak": {"n_ticks": 0, "every_seconds": 5, "x": 1}},
+      "arbitrators": {"log": {"every_seconds": 5, "input": "peak"}},
+    }
+    with self.assertRaises(ValueError) as caught:
+      Config.parse(bad, KNOWN)
+    message = str(caught.exception)
+    for part in (
+      "unknown settings extra",
+      "settings.tick_seconds: required",
+      "topology: required",
+      "calculators.nope.use: unknown 'nope'; known: forecast, measurements, peak",
+      "calculators.peak: unknown keys x",
+      "calculators.peak: n_ticks and every_seconds exclude each other",
+      "calculators.peak.n_ticks: must be a whole number of at least 1",
+      "arbitrators.log.every_seconds: only a calculator may run free-timed",
+      "arbitrators.log.input: must be a list of quantity names",
+      "calculators.peak.provides: required",
+    ):
+      self.assertIn(part, message)
+
+  def test_invalid_inputs_are_rejected(self) -> None:
+    cases = {
+      "unknown quantity ghost": {"calculators": {"peak": {"input": ["ghost"]}}},
+      "is switched off or invalid": {"calculators": {"measurements": {"mode": "off"}, "peak": {"input": ["measurements"]}}},
+      "a calculator cannot read it": {"calculators": {"peak": {"input": ["log"]}}},
+      "reads itself": {"calculators": {"peak": {"input": ["peak"]}}},
+      "input cycle between": {"calculators": {"peak": {"input": ["measurements"]}, "measurements": {"input": ["peak"]}}},
+    }
+    for expected, change in cases.items():
+      with self.subTest(expected=expected), self.assertRaisesRegex(ValueError, expected):
+        Config.parse(settings(**change), KNOWN)
+
+  def test_a_reader_names_the_quantity_not_the_producer(self) -> None:
+    config = Config.parse(settings(calculators={"meter_v2": {"provides": "measurements"}, "peak": {"input": ["measurements"]}}), KNOWN | {"calculators": {"meter_v2", "peak"}})
+    self.assertEqual([spec.name for spec in config.section("calculators")], ["meter_v2", "peak"])
+    self.assertEqual([spec.provides for spec in config.section("calculators")], ["measurements", "peak"])
+
+  def test_a_quantity_has_one_provider_and_a_clear_error_when_it_is_off(self) -> None:
+    with self.assertRaisesRegex(ValueError, "calculators.forecast.provides: peak is already provided by peak"):
+      Config.parse(settings(calculators={"peak": {}, "forecast": {"provides": "peak"}}, arbitrators={}, actors={}), KNOWN)
+    with self.assertRaisesRegex(ValueError, "measurements is switched off or invalid"):
+      Config.parse(settings(calculators={"meter": {"provides": "measurements", "mode": "off"}, "peak": {"input": ["measurements"]}}, arbitrators={}, actors={}), KNOWN | {"calculators": {"meter", "peak"}})
+
+  def test_a_name_is_unique_over_all_sections(self) -> None:
+    with self.assertRaisesRegex(ValueError, "actors.log: name already used in arbitrators"):
+      Config.parse(settings(actors={"log": {"use": "hass"}}), KNOWN)
+
+
+CALLS: list[tuple[str, int]] = []
+
+
+class Probe(Rule):
+  """Record its runs and store the sum of its inputs plus one."""
+
+  OPTIONS = frozenset({"fail", "slow"})
+
+  def on_tick(self, data: dict[str, Any]) -> None:
+    CALLS.append((self.name, data["tick"]))
+    if self.options.get("fail"):
+      raise RuntimeError("boom")
+    values = [self.read(item) for item in self.spec.input]
+    self.put({"sum": 1 + sum(value["sum"] for value in values if value)})
+
+
+class AsyncProbe(Probe):
+  """The same as Probe, as a coroutine."""
+
+  async def on_tick(self, data: dict[str, Any]) -> None:  # type: ignore[override]
+    Probe.on_tick(self, data)
+
+
+class Command(Probe):
+  """An actor that commands a device."""
+
+  commands: ClassVar[bool] = True
+
+
+REGISTRY = {
+  "calculators": {"measurements": Probe, "peak": Probe, "forecast": Probe, "async_peak": AsyncProbe},
+  "arbitrators": {"log": Probe, "limit": Probe},
+  "actors": {"hass": Probe, "relay": Command},
+}
+
+
+def build(**sections: Any) -> Sequencer:
+  """Build a sequencer from the base settings with the given sections replaced."""
+  config = Config.parse(settings(**sections), {role: set(names) for role, names in REGISTRY.items()})
+  ctx = AppContext("test", None, AppConfig(), ProjectStore.default("."))
+  return Sequencer.build(config, REGISTRY, ctx, EnergyModel(config.topology), logging.getLogger("test_energy"))
+
+
+class SequencerTests(unittest.IsolatedAsyncioTestCase):
+  """Building the rules and running the phases."""
+
+  def setUp(self) -> None:
+    CALLS.clear()
+
+  async def test_a_tick_runs_the_phases_in_order_and_passes_results_on(self) -> None:
+    sequencer = build()
+    await sequencer.run(12, 100.0)
+    self.assertEqual(CALLS, [("measurements", 12), ("peak", 12), ("log", 12), ("hass", 12)])
+    self.assertEqual(sequencer.rules[-1].store.get("hass").value, {"sum": 4})  # type: ignore[union-attr]
+
+  async def test_a_rule_takes_part_only_in_its_ticks(self) -> None:
+    sequencer = build()
+    await sequencer.run(5, 0.0)
+    self.assertEqual([name for name, _ in CALLS], ["measurements", "peak", "log"])
+
+  async def test_an_async_rule_is_awaited(self) -> None:
+    sequencer = build(calculators={"async_peak": {}}, arbitrators={}, actors={})
+    await sequencer.run(1, 0.0)
+    self.assertEqual(CALLS, [("async_peak", 1)])
+    self.assertIsNotNone(sequencer.rules[0].store.get("async_peak"))
+
+  async def test_a_free_timed_calculator_is_not_run_by_the_tick(self) -> None:
+    sequencer = build(calculators={"forecast": {"every_seconds": 900}}, arbitrators={}, actors={})
+    await sequencer.run(0, 0.0)
+    self.assertEqual(CALLS, [])
+
+  async def test_a_failing_rule_is_counted_and_the_tick_goes_on(self) -> None:
+    sequencer = build(calculators={"measurements": {}, "peak": {"input": ["measurements"], "options": {"fail": True}}})
+    with self.assertLogs("test_energy", "ERROR"):
+      await sequencer.run(0, 0.0)
+    self.assertEqual(sequencer.failures, {"peak": 1})
+    self.assertEqual([name for name, _ in CALLS], ["measurements", "peak", "log", "hass"])
+    self.assertEqual(sequencer.rules[2].store.get("log").value, {"sum": 1})  # type: ignore[union-attr]
+
+  async def test_an_old_result_counts_as_missing(self) -> None:
+    sequencer = build(calculators={"measurements": {"n_ticks": 1}, "peak": {"n_ticks": 100, "input": ["measurements"]}}, arbitrators={}, actors={})
+    await sequencer.run(0, 0.0)
+    peak = sequencer.rules[1]
+    peak.begin(2, 0.0)
+    self.assertIsNotNone(peak.read("measurements"))
+    peak.begin(3, 0.0)
+    self.assertIsNone(peak.read("measurements"))
+
+  async def test_max_age_ticks_overrides_the_default_age(self) -> None:
+    sequencer = build(calculators={"measurements": {}, "peak": {"input": ["measurements"], "options": {"max_age_ticks": 10}}}, arbitrators={}, actors={})
+    await sequencer.run(0, 0.0)
+    peak = sequencer.rules[1]
+    peak.begin(10, 0.0)
+    self.assertIsNotNone(peak.read("measurements"))
+
+  def test_reading_a_rule_that_is_not_an_input_fails(self) -> None:
+    peak = build().rules[1]
+    with self.assertRaises(LookupError):
+      peak.read("log")
+
+  def test_the_state_of_a_rule_does_not_collide_with_the_app_state(self) -> None:
+    rule = build().rules[0]
+    rule.ctx.state["hass"] = "client"
+    rule.state["seen"] = 1
+    self.assertEqual((rule.ctx.state["hass"], rule.ctx.state["rules"]["measurements"]), ("client", {"seen": 1}))
+
+  def test_build_reports_every_faulty_rule_together(self) -> None:
+    with self.assertRaises(ValueError) as caught:
+      build(
+        calculators={"measurements": {"options": {"x": 1}}, "peak": {"options": {"max_age_ticks": 0}}},
+        arbitrators={},
+        actors={"relay": {"input": ["peak"]}},
+      )
+    message = str(caught.exception)
+    self.assertIn("calculators.measurements.options: unknown keys x", message)
+    self.assertIn("calculators.peak.options.max_age_ticks: must be a whole number of at least 1", message)
+    self.assertIn("actors.relay.input: peak is not an arbitrator", message)
+
+  def test_a_commanding_actor_reads_only_the_last_arbitrator(self) -> None:
+    arbitrators = {"log": {"input": ["peak"]}, "limit": {"input": ["log"]}}
+    with self.assertRaisesRegex(ValueError, "actors.relay.input: log is not the last arbitrator"):
+      build(arbitrators=arbitrators, actors={"relay": {"input": ["log"]}})
+    build(arbitrators=arbitrators, actors={"relay": {"input": ["limit"]}})
+
+
+class FakeHass:
+  """Home Assistant state cache with settable states."""
+
+  def __init__(self, **states: Any) -> None:
+    self.states: dict[str, dict[str, Any]] = {name.replace("__", "."): state for name, state in states.items()}
+    self.written: dict[str, tuple[Any, dict[str, Any] | None]] = {}
+    self.failing: set[str] = set()
+
+  def get_state(self, entity: str) -> dict[str, Any] | None:
+    return self.states.get(entity)
+
+  async def set_state(self, entity: str, state: Any, *, attributes: dict[str, Any] | None = None) -> None:
+    if entity in self.failing:
+      raise RuntimeError(f"cannot write {entity}")
+    self.written[entity] = (state, attributes)
+
+
+def project_store() -> ProjectStore:
+  """Return a project store with a location, which the solar forecast needs."""
+  config = {"engine": {"app_dir": "apps", "integration_dir": "integrations"}, "location": {"latitude": 50.8, "longitude": 4.35, "time_zone": "Europe/Brussels"}}
+  return ProjectStore.from_config(".", config, {})
+
+
+def calc_sequencer(hass: FakeHass, sections: dict[str, Any], topology: dict[str, Any] | None = None) -> Sequencer:
+  """Build the real calculators over a fake state cache."""
+  topology = topology or {
+    "grid": {"grid": {"datasource": {"power_in": "sensor.pow", "energy_in": "sensor.en", "tariff": "sensor.tar", "year_mean": "sensor.ym"}}},
+    "solar": {"pv1": {"datasource": {"power_out": "sensor.pv1"}}, "pv2": {"datasource": {"power_out": "sensor.pv2"}}},
+    "home": {"total": {"datasource": {"power_in": "sensor.home"}}},
+  }
+  config = Config.parse({"topology": topology, "settings": {"tick_seconds": 5, "mode": "input_select.mode", "policy": "input_select.policy", "peak_preset": "input_number.preset"}, **with_provides(sections)}, {role: set(names) for role, names in LIVE.items()})
+  ctx = AppContext("test", None, AppConfig(), project_store())
+  ctx.state["hass"] = hass
+  return Sequencer.build(config, LIVE, ctx, EnergyModel(config.topology, config.settings), logging.getLogger("test_energy"))
+
+
+PEAK_OPTIONS = {"devices": {"grid": {"run": "sensor.run", "predict": "sensor.pred", "predict_prev": "sensor.prev"}}}
+
+
+class CalculatorTests(unittest.IsolatedAsyncioTestCase):
+  """The measurements and quarterpeak_predict calculators."""
+
+  QUARTER = 900 * 1000
+
+  def sections(self, **options: Any) -> dict[str, Any]:
+    return {
+      "calculators": {
+        "measurements": {"options": options},
+        "quarterpeak_predict": {"input": ["measurements"], "options": PEAK_OPTIONS},
+      }
+    }
+
+  async def test_measurements_store_the_sources_that_have_a_value(self) -> None:
+    hass = FakeHass(sensor__pow={"state": "2.5"}, sensor__en={"state": "unavailable"})
+    sequencer = calc_sequencer(hass, self.sections())
+    await sequencer.run(0, float(self.QUARTER))
+    result = sequencer.rules[0].store.get("measurements")
+    self.assertEqual(result.value, {"values": {"grid": {"power_in": 2.5}}, "settings": {}})  # type: ignore[union-attr]
+
+  async def test_an_old_value_counts_as_missing(self) -> None:
+    old, new = "2020-01-01T00:00:00+00:00", "2020-01-01T00:09:00+00:00"
+    hass = FakeHass(sensor__pow={"state": "1", "last_updated": old}, sensor__en={"state": "2", "last_updated": new})
+    sequencer = calc_sequencer(hass, self.sections(max_age_seconds=60))
+    await sequencer.run(0, datetime.datetime.fromisoformat(new).timestamp() + 5)
+    result = sequencer.rules[0].store.get("measurements")
+    self.assertEqual(result.value, {"values": {"grid": {"energy_in": 2.0}}, "settings": {}})  # type: ignore[union-attr]
+
+  async def test_the_peak_is_predicted_from_the_energy_used_in_the_quarter(self) -> None:
+    hass = FakeHass(sensor__pow={"state": "6"}, sensor__en={"state": "10.0"})
+    sequencer = calc_sequencer(hass, self.sections())
+    await sequencer.run(0, float(self.QUARTER))
+    hass.states["sensor.en"] = {"state": "10.1"}
+    await sequencer.run(1, float(self.QUARTER + 60))
+    entry = sequencer.rules[1].store.get("quarterpeak_predict").value["peaks"]["grid"]  # type: ignore[union-attr]
+    self.assertAlmostEqual(entry["result"].energy_run, 0.1)
+    self.assertEqual((entry["result"].predict, entry["duration_left"]), (6.0, 840))
+    self.assertEqual((entry["fresh"], entry["run"], entry["predict"], entry["predict_prev"]), (True, "sensor.run", "sensor.pred", "sensor.prev"))
+
+  async def test_no_reading_gives_no_result_and_later_a_stale_one(self) -> None:
+    hass = FakeHass()
+    sequencer = calc_sequencer(hass, self.sections())
+    await sequencer.run(0, float(self.QUARTER))
+    self.assertIsNone(sequencer.rules[1].store.get("quarterpeak_predict"))
+    hass.states.update({"sensor.pow": {"state": "6"}, "sensor.en": {"state": "10.0"}})
+    await sequencer.run(1, float(self.QUARTER + 5))
+    del hass.states["sensor.en"]
+    await sequencer.run(2, float(self.QUARTER + 10))
+    entry = sequencer.rules[1].store.get("quarterpeak_predict").value["peaks"]["grid"]  # type: ignore[union-attr]
+    self.assertFalse(entry["fresh"])
+
+  def test_peak_options_are_checked(self) -> None:
+    hass = FakeHass()
+    cases = {
+      "options.devices: required": {},
+      "devices.ghost: not a device": {"devices": {"ghost": {}}},
+      "devices.grid: run: required entity": {"devices": {"grid": {}}},
+      "devices.grid: unknown keys x": {"devices": {"grid": {**PEAK_OPTIONS["devices"]["grid"], "x": 1}}},
+      "devices.grid: energy: nope is not in the datasource": {"devices": {"grid": {**PEAK_OPTIONS["devices"]["grid"], "energy": "nope"}}},
+    }
+    for expected, options in cases.items():
+      sections = {"calculators": {"measurements": {}, "quarterpeak_predict": {"input": ["measurements"], "options": options}}}
+      with self.subTest(expected=expected), self.assertRaisesRegex(ValueError, expected):
+        calc_sequencer(hass, sections)
+
+  async def test_the_log_arbitrator_logs_the_peak_and_passes_it_on(self) -> None:
+    hass = FakeHass(sensor__pow={"state": "6"}, sensor__en={"state": "10.0"})
+    sections = self.sections()
+    sections["arbitrators"] = {"quarterpeak_log": {"input": ["quarterpeak_predict"], "options": {"log_every_ticks": 1}}}
+    sequencer = calc_sequencer(hass, sections)
+    await sequencer.run(0, float(self.QUARTER))
+    hass.states["sensor.en"] = {"state": "10.1"}
+    with self.assertLogs("test", "INFO") as logged:
+      await sequencer.run(1, float(self.QUARTER + 60))
+    self.assertIn("grid: quarter peak 0.100 kWh used, predicted 6.000 kW, 840 s left", logged.output[0])
+    passed = sequencer.rules[2].store.get("quarterpeak_log")
+    self.assertEqual(passed.value, sequencer.rules[1].store.get("quarterpeak_predict").value)  # type: ignore[union-attr]
+
+  async def test_the_log_arbitrator_logs_only_every_nth_tick_but_passes_every_tick(self) -> None:
+    hass = FakeHass(sensor__pow={"state": "6"}, sensor__en={"state": "10.0"})
+    sections = self.sections()
+    sections["arbitrators"] = {"quarterpeak_log": {"input": ["quarterpeak_predict"]}}
+    sequencer = calc_sequencer(hass, sections)
+    with self.assertLogs("test", "INFO") as logged:
+      await sequencer.run(0, float(self.QUARTER))
+      await sequencer.run(1, float(self.QUARTER + 5))
+    self.assertEqual(len(logged.output), 1)
+    self.assertEqual(sequencer.rules[2].store.get("quarterpeak_log").tick, 1)  # type: ignore[union-attr]
+
+  def full_sections(self) -> dict[str, Any]:
+    sections = self.sections()
+    sections["calculators"]["quarterpeak_predict"]["options"] = {"devices": {"grid": {**PEAK_OPTIONS["devices"]["grid"], "power_mean": "sensor.mean"}}}
+    sections["arbitrators"] = {"quarterpeak_log": {"input": ["quarterpeak_predict"]}}
+    sections["actors"] = {"quarterpeak_hass": {"input": ["quarterpeak_log"]}}
+    return sections
+
+  async def test_the_actor_writes_the_sensors(self) -> None:
+    hass = FakeHass(sensor__pow={"state": "6"}, sensor__en={"state": "10.0"})
+    sequencer = calc_sequencer(hass, self.full_sections())
+    await sequencer.run(0, float(self.QUARTER))
+    hass.states["sensor.en"] = {"state": "10.1"}
+    await sequencer.run(1, float(self.QUARTER + 60))
+    self.assertEqual(set(hass.written), {"sensor.run", "sensor.pred", "sensor.prev", "sensor.mean"})
+    self.assertEqual((hass.written["sensor.run"][0], hass.written["sensor.mean"][0]), (0.1, 6.0))
+    self.assertEqual(hass.written["sensor.pred"], (6.0, {"l": 6.0, "a": 6.0}))
+    self.assertEqual(hass.written["sensor.run"][1]["idx"], 2)  # type: ignore[index]
+
+  async def test_a_failed_write_does_not_stop_the_other_writes(self) -> None:
+    hass = FakeHass(sensor__pow={"state": "6"}, sensor__en={"state": "10.0"})
+    hass.failing.add("sensor.pred")
+    sequencer = calc_sequencer(hass, self.full_sections())
+    with self.assertLogs("test_energy", "ERROR"):
+      await sequencer.run(0, float(self.QUARTER))
+    self.assertEqual(sequencer.failures, {"quarterpeak_hass": 1})
+    self.assertIn("sensor.run", hass.written)
+
+  async def test_one_calculator_per_device_are_merged_by_the_log_and_the_actor(self) -> None:
+    hass = FakeHass(sensor__pow={"state": "6"}, sensor__en={"state": "10.0"})
+    topology = {"grid": {"grid": {"datasource": {"power_in": "sensor.pow", "energy_in": "sensor.en"}}, "other": {"datasource": {"power_in": "sensor.pow", "energy_in": "sensor.en"}}}}
+    outputs = {"run": "sensor.run_", "predict": "sensor.pred_", "predict_prev": "sensor.prev_"}
+    peak = {"use": "quarterpeak_predict", "input": ["measurements"]}
+    sections = {
+      "calculators": {
+        "measurements": {"provides": "measurements"},
+        "peak_a": {**peak, "provides": "quarterpeak_a", "options": {"devices": {"grid": {k: v + "a" for k, v in outputs.items()}}}},
+        "peak_b": {**peak, "provides": "quarterpeak_b", "options": {"devices": {"other": {k: v + "b" for k, v in outputs.items()}}}},
+      },
+      "arbitrators": {"quarterpeak_log": {"provides": "quarterpeak", "input": ["quarterpeak_a", "quarterpeak_b"]}},
+      "actors": {"quarterpeak_hass": {"input": ["quarterpeak"]}},
+    }
+    config = Config.parse({"settings": {"tick_seconds": 5}, "topology": topology, **with_provides(sections)}, {role: set(names) for role, names in LIVE.items()})
+    ctx = AppContext("test", None, AppConfig(), ProjectStore.default("."))
+    ctx.state["hass"] = hass
+    sequencer = Sequencer.build(config, LIVE, ctx, EnergyModel(config.topology), logging.getLogger("test_energy"))
+    await sequencer.run(0, float(self.QUARTER))
+    self.assertEqual(set(hass.written), {"sensor.run_a", "sensor.pred_a", "sensor.prev_a", "sensor.run_b", "sensor.pred_b", "sensor.prev_b"})
+    self.assertEqual(set(sequencer.rules[-2].store.get("quarterpeak").value["peaks"]), {"grid", "other"})  # type: ignore[union-attr]
+
+  def test_the_actor_needs_one_input(self) -> None:
+    sections = self.full_sections()
+    sections["actors"] = {"quarterpeak_hass": {}}
+    with self.assertRaisesRegex(ValueError, "actors.quarterpeak_hass.input: needs at least one input"):
+      calc_sequencer(FakeHass(), sections)
+
+  def test_the_controller_settings_file_builds(self) -> None:
+    path = Path(__file__).resolve().parents[1] / "project" / "apps" / "a_controller" / "energy_controller.yaml"
+    settings_file = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
+    config = Config.parse(settings_file, {role: set(names) for role, names in LIVE.items()})
+    ctx = AppContext("test", None, AppConfig(), project_store())
+    model = EnergyModel(config.topology, config.settings)
+    Sequencer.build(config, LIVE, ctx, model, logging.getLogger("test_energy"))
+    model.validate()
+
+  def test_the_log_arbitrator_needs_one_input(self) -> None:
+    sections = self.sections()
+    sections["arbitrators"] = {"quarterpeak_log": {}}
+    with self.assertRaisesRegex(ValueError, "arbitrators.quarterpeak_log.input: needs at least one input"):
+      calc_sequencer(FakeHass(), sections)
+
+  def test_measurement_options_are_checked(self) -> None:
+    with self.assertRaisesRegex(ValueError, "max_age_seconds: must be a number above 0"):
+      calc_sequencer(FakeHass(), self.sections(max_age_seconds=0))
+
+
+NIGHT = {
+  "default": {"name": "normal", "import": 0.32, "export": 0.04},
+  "periods": [{"name": "night", "start": "22:00", "end": "06:00", "low": True, "import": 0.21}],
+}
+
+
+class TariffTests(unittest.IsolatedAsyncioTestCase):
+  """The tariff calculator."""
+
+  NIGHT_AT = datetime.datetime(2024, 1, 3, 23, 0, tzinfo=datetime.UTC).timestamp()
+  DAY_AT = datetime.datetime(2024, 1, 3, 12, 0, tzinfo=datetime.UTC).timestamp()
+
+  def sections(self, **options: Any) -> dict[str, Any]:
+    return {"calculators": {"measurements": {}, "tariff": {"input": ["measurements"], "options": options}}}
+
+  async def tariff(self, hass: FakeHass, at: float, **options: Any) -> dict[str, Any]:
+    sequencer = calc_sequencer(hass, self.sections(**options))
+    await sequencer.run(0, at)
+    return sequencer.rules[1].store.get("tariff").value  # type: ignore[union-attr]
+
+  async def test_the_schedule_gives_prices_and_the_flag_without_a_reading(self) -> None:
+    night = await self.tariff(FakeHass(), self.NIGHT_AT, tariff=NIGHT)
+    day = await self.tariff(FakeHass(), self.DAY_AT, tariff=NIGHT)
+    self.assertEqual((night["import_price"], night["export_price"], night["low"]), (0.21, None, True))
+    self.assertEqual((day["import_price"], day["export_price"], day["low"]), (0.32, 0.04, False))
+
+  async def test_the_meter_reading_decides_the_flag_before_the_schedule(self) -> None:
+    high = await self.tariff(FakeHass(sensor__tar={"state": "2"}), self.NIGHT_AT, tariff=NIGHT)
+    low = await self.tariff(FakeHass(sensor__tar={"state": "1"}), self.DAY_AT, tariff=NIGHT)
+    self.assertEqual((high["low"], high["import_price"], low["low"]), (False, 0.21, True))
+
+  async def test_without_a_schedule_no_price_is_known(self) -> None:
+    result = await self.tariff(FakeHass(sensor__tar={"state": "1"}), self.DAY_AT)
+    self.assertEqual((result["import_price"], result["export_price"], result["low"], result["schedule"]), (None, None, True, None))
+
+  def test_tariff_options_are_checked(self) -> None:
+    cases = {
+      "options.tariff: must be a mapping": {"tariff": "x"},
+      "options.tariff: Invalid tariff: .*not a time HH:MM": {"tariff": {"periods": [{"start": "x", "end": "06:00"}]}},
+      "options.low_value: must be a number": {"low_value": "x"},
+      "nope is not in the datasource of device grid": {"field": "nope"},
+      "unknown keys x": {"x": 1},
+    }
+    for expected, options in cases.items():
+      with self.subTest(expected=expected), self.assertRaisesRegex(ValueError, expected):
+        calc_sequencer(FakeHass(), self.sections(**options))
+
+
+class DerivedTests(unittest.IsolatedAsyncioTestCase):
+  """The solar_surplus and peak_limit calculators and the settings snapshot."""
+
+  def sections(self, **rules: Any) -> dict[str, Any]:
+    return {"calculators": {"measurements": {}, **{name: {"input": inputs, **({"options": options} if options else {})} for name, (inputs, options) in rules.items()}}}
+
+  async def result(self, hass: FakeHass, quantity: str, **rules: Any) -> dict[str, Any] | None:
+    sequencer = calc_sequencer(hass, self.sections(**rules))
+    await sequencer.run(0, 1000.0)
+    found = sequencer.rules[0].store.get(quantity)
+    return None if found is None else found.value
+
+  async def test_the_surplus_is_the_pv_above_the_home_and_never_negative(self) -> None:
+    rules = {"solar_surplus": (["measurements"], {})}
+    hass = FakeHass(sensor__pv1={"state": "1.5"}, sensor__pv2={"state": "-0.1"}, sensor__home={"state": "0.5"})
+    self.assertEqual(await self.result(hass, "solar_surplus", **rules), {"surplus": 1.0})
+    hass.states["sensor.home"] = {"state": "4"}
+    self.assertEqual(await self.result(hass, "solar_surplus", **rules), {"surplus": 0.0})
+
+  async def limit(self, mode: str | None, preset: str | None = None, ym: str | None = None) -> dict[str, Any]:
+    states: dict[str, Any] = {"sensor__ym": {"state": ym or "0"}}
+    if mode is not None:
+      states["input_select__mode"] = {"state": mode}
+    if preset is not None:
+      states["input_number__preset"] = {"state": preset}
+    return await self.result(FakeHass(**states), "peak_limit", peak_limit=(["measurements"], {}))  # type: ignore[return-value]
+
+  async def test_the_limit_follows_the_balance_mode(self) -> None:
+    default = await self.limit("quarter_peak_max_default")
+    self.assertEqual((default["limit"], default["guard"]), (2.5, 2.5))
+    self.assertEqual((await self.limit(None))["limit"], 2.5)
+    preset = await self.limit("quarter_peak_preset", preset="5")
+    self.assertEqual((preset["limit"], preset["guard"]), (5.0, 4.8))
+    self.assertAlmostEqual(preset["enter"], 4.32)
+    self.assertAlmostEqual(preset["release"], 3.84)
+    self.assertEqual((await self.limit("quarter_peak_target", ym="4"))["limit"], 4.3)
+    self.assertEqual((await self.limit("quarter_peak_target", ym="1"))["limit"], 2.5)
+
+  async def test_measurements_snapshot_the_settings_as_text(self) -> None:
+    hass = FakeHass(input_select__mode={"state": " Quarter_Peak_Preset "}, input_number__preset={"state": "unavailable"})
+    result = await self.result(hass, "measurements", peak_limit=(["measurements"], {}))
+    self.assertEqual(result["settings"], {"mode": "quarter_peak_preset"})  # type: ignore[index]
+
+  async def test_an_unreadable_preset_gives_the_default_limit(self) -> None:
+    self.assertEqual((await self.limit("quarter_peak_preset", preset="unavailable"))["limit"], 2.5)
+    self.assertEqual((await self.limit("quarter_peak_preset", preset="-3"))["limit"], 0.0)
+
+  def test_derived_options_are_checked(self) -> None:
+    cases = {
+      "solar_surplus.options.home: nope is not a device": {"solar_surplus": (["measurements"], {"home": "nope"})},
+      "peak_limit.options.mode: nope is not in the settings": {"peak_limit": (["measurements"], {"mode": "nope"})},
+      "peak_limit.options.enter_ratio: must be a number of at least 0": {"peak_limit": (["measurements"], {"enter_ratio": "x"})},
+      "peak_limit.input: needs exactly one input": {"peak_limit": ([], {})},
+    }
+    for expected, rules in cases.items():
+      with self.subTest(expected=expected), self.assertRaisesRegex(ValueError, expected):
+        calc_sequencer(FakeHass(), self.sections(**rules))
+
+
+PANEL = {
+  "panel_tilt": 35.0,
+  "panel_azimuth": 180.0,
+  "panel_power": 0.4,
+  "panel_width": 1.1,
+  "panel_height": 1.8,
+  "panels_n": 10,
+  "panel_temp_coefficient": -0.004,
+  "panel_noct": 45.0,
+  "panel_temp_rated": 25.0,
+  "panel_roof_effect_coeff": 0.01,
+}
+PLANT = {
+  "grid": {"grid": {"datasource": {"power_in": "sensor.pow", "energy_in": "sensor.en"}}},
+  "inverter": {"inv": {"datasource": {"power_out": "sensor.inv"}, "settings": {"power_out_max": 4.0, "power_in_max": 4.0}}},
+  "solar": {"pv": {"inverter": "inv", "datasource": {"power_out": "sensor.pv"}, "settings": PANEL}},
+  "battery": {
+    "bat": {
+      "inverter": "inv",
+      "datasource": {"power_in_out": "sensor.bat", "cap_pct": "sensor.soc"},
+      "settings": {"power_out_max": 3.0, "power_in_max": 3.0, "cap_pct_min": 20.0, "cap_pct_max": 100.0},
+    }
+  },
+  "home": {
+    "total": {"datasource": {"power_in": "sensor.home"}},
+    "car": {"functions": ["consumer", "consumer_ctrl"], "datasource": {"power_in": "sensor.car"}, "settings": {"power_in_min": 1.5, "power_in_max": 7.0}},
+  },
+}
+
+
+class ForecastAndGuardTests(unittest.IsolatedAsyncioTestCase):
+  """The solar_forecast calculator and the peak_guard arbitrator."""
+
+  QUARTER = 900 * 1000
+  NOON = datetime.datetime(2024, 6, 21, 10, 0, tzinfo=datetime.timezone.utc).timestamp()
+
+  def forecast(self, **options: Any) -> Sequencer:
+    return calc_sequencer(FakeHass(), {"calculators": {"solar_forecast": {"options": options}}}, PLANT)
+
+  async def test_a_cloud_payload_gives_the_expected_power(self) -> None:
+    sequencer = self.forecast()
+    self.assertEqual(list(sequencer.event_rules()), ["clouds_forecast"])
+    sequencer.rules[0].on_event({"start": self.NOON, "step": 3600, "clouds": [0, 100]})
+    await sequencer.run(0, self.NOON + 600)
+    clear = sequencer.rules[0].store.get("solar_forecast").value  # type: ignore[union-attr]
+    await sequencer.run(1, self.NOON + 3600 + 600)
+    cloudy = sequencer.rules[0].store.get("solar_forecast").value  # type: ignore[union-attr]
+    self.assertTrue(clear["fresh"])
+    self.assertGreater(clear["expected"], 0.2)
+    self.assertLess(cloudy["expected"], clear["expected"])
+
+  async def test_without_a_payload_nothing_is_expected_and_a_bad_payload_is_logged(self) -> None:
+    sequencer = self.forecast()
+    await sequencer.run(0, self.NOON)
+    self.assertEqual(sequencer.rules[0].store.get("solar_forecast").value["expected"], None)  # type: ignore[union-attr]
+    with self.assertLogs("test", "WARNING"):
+      sequencer.rules[0].on_event({"start": self.NOON, "clouds": [120]})
+    await sequencer.run(1, self.NOON)
+    self.assertFalse(sequencer.rules[0].store.get("solar_forecast").value["fresh"])  # type: ignore[union-attr]
+
+  def test_forecast_options_and_plant_are_checked(self) -> None:
+    sections = {"calculators": {"solar_forecast": {"options": {"max_age": 0, "event": ""}}}}
+    with self.assertRaisesRegex(ValueError, "options.event: must be an event name; calculators.solar_forecast.options.max_age: must be a number of seconds above 0"):
+      calc_sequencer(FakeHass(), sections, PLANT)
+    with self.assertRaisesRegex(ValueError, "the topology has no solar device"):
+      calc_sequencer(FakeHass(), {"calculators": {"solar_forecast": {}}}, {"grid": PLANT["grid"]})
+    with self.assertRaisesRegex(ValueError, "missing"):
+      calc_sequencer(FakeHass(), {"calculators": {"solar_forecast": {}}}, {"solar": {"pv": {"inverter": "inv", "settings": {}}}, "inverter": {"inv": {"settings": {"power_out_max": 4}}}})
+
+  def guard(self, **options: Any) -> Sequencer:
+    sections = {
+      "calculators": {
+        "measurements": {},
+        "peak_limit": {"input": ["measurements"]},
+        "quarterpeak_grid": {"use": "quarterpeak_predict", "input": ["measurements"], "options": PEAK_OPTIONS},
+      },
+      "arbitrators": {"peak_guard": {"input": ["measurements", "peak_limit", "quarterpeak_grid"], "options": options}},
+    }
+    return calc_sequencer(self.hass, sections, PLANT)
+
+  async def decide(self, sequencer: Sequencer) -> dict[str, Any]:
+    await sequencer.run(0, float(self.QUARTER))
+    self.hass.states["sensor.en"] = {"state": "10.1"}
+    await sequencer.run(1, float(self.QUARTER + 60))
+    return sequencer.rules[0].store.get("peak_guard").value  # type: ignore[union-attr,return-value]
+
+  def setUp(self) -> None:
+    self.hass = FakeHass(
+      sensor__pow={"state": "6"},
+      sensor__en={"state": "10.0"},
+      sensor__inv={"state": "2.0"},
+      sensor__pv={"state": "1.0"},
+      sensor__bat={"state": "1.0"},
+      sensor__soc={"state": "50"},
+      sensor__car={"state": "7.0"},
+      input_select__mode={"state": "quarter_peak_preset"},
+      input_number__preset={"state": "2.5"},
+    )
+
+  async def test_a_peak_above_the_guard_discharges_the_battery_then_switches_a_load_off(self) -> None:
+    decision = await self.decide(self.guard())
+    self.assertEqual(decision["reason"], "peak_protect")
+    self.assertEqual(decision["actions"], [{"device": "inv", "verb": "discharge", "target": 3.0}, {"device": "car", "verb": "off", "target": 0.0}])
+    self.assertEqual((decision["active"], decision["peak"], decision["limit"], decision["load_off_ts"]), (True, 6.0, 2.5, {"car": self.QUARTER + 60}))
+    self.assertEqual(decision["hold_until"], self.QUARTER + 60 + 120)
+
+  async def test_max_fast_actions_limits_the_actions(self) -> None:
+    decision = await self.decide(self.guard(max_fast_actions=1))
+    self.assertEqual([action["device"] for action in decision["actions"]], ["inv"])
+
+  async def test_a_charging_battery_is_stopped_when_it_cannot_discharge(self) -> None:
+    self.hass.states["sensor.bat"] = {"state": "-2.0"}
+    self.hass.states["sensor.soc"] = {"state": "10"}
+    decision = await self.decide(self.guard(max_fast_actions=1))
+    self.assertEqual(decision["actions"], [{"device": "inv", "verb": "idle", "target": 0.0}])
+
+  async def test_a_low_peak_does_nothing_and_manual_idle_blocks(self) -> None:
+    self.hass.states["sensor.pow"] = {"state": "1"}
+    self.assertEqual((await self.decide(self.guard()))["reason"], "below_threshold")
+    self.setUp()
+    self.hass.states["input_select.mode"] = {"state": "manual_idle"}
+    decision = await self.decide(self.guard())
+    self.assertEqual((decision["reason"], decision["actions"], decision["active"]), ("manual_idle", [], False))
+
+  async def test_without_a_peak_nothing_is_decided(self) -> None:
+    self.hass = FakeHass()
+    sequencer = self.guard()
+    await sequencer.run(0, float(self.QUARTER))
+    self.assertIsNone(sequencer.rules[0].store.get("peak_guard"))
+
+  def test_guard_options_are_checked(self) -> None:
+    cases = {
+      "input: peak_limit is needed": {"arbitrators": {"peak_guard": {"input": ["measurements", "quarterpeak_grid"]}}},
+      "options.mode: nope is not in the settings": {"arbitrators": {"peak_guard": {"input": ["measurements", "peak_limit", "quarterpeak_grid"], "options": {"mode": "nope"}}}},
+      "options.max_fast_actions: must be a whole number of at least 1": {"arbitrators": {"peak_guard": {"input": ["measurements", "peak_limit", "quarterpeak_grid"], "options": {"max_fast_actions": 1.5}}}},
+    }
+    base = {"calculators": {"measurements": {}, "peak_limit": {"input": ["measurements"]}, "quarterpeak_grid": {"use": "quarterpeak_predict", "input": ["measurements"], "options": PEAK_OPTIONS}}}
+    for expected, change in cases.items():
+      with self.subTest(expected=expected), self.assertRaisesRegex(ValueError, expected):
+        calc_sequencer(FakeHass(), {**base, **change}, PLANT)
+
+  def test_a_battery_needs_its_inverter_and_limits(self) -> None:
+    plant = {**PLANT, "battery": {"bat": {"inverter": "ghost", "settings": {}}}}
+    sections = {"calculators": {"measurements": {}, "peak_limit": {"input": ["measurements"]}, "quarterpeak_grid": {"use": "quarterpeak_predict", "input": ["measurements"], "options": PEAK_OPTIONS}}}
+    sections["arbitrators"] = {"peak_guard": {"input": ["measurements", "peak_limit", "quarterpeak_grid"]}}
+    with self.assertRaisesRegex(ValueError, "battery bat: inverter 'ghost' is not an inverter"):
+      calc_sequencer(FakeHass(), sections, plant)
+
+  def commanded(self, **options: Any) -> tuple[Sequencer, list[tuple[str, dict[str, Any]]]]:
+    sections = {
+      "calculators": {
+        "measurements": {},
+        "peak_limit": {"input": ["measurements"]},
+        "quarterpeak_grid": {"use": "quarterpeak_predict", "input": ["measurements"], "options": PEAK_OPTIONS},
+      },
+      "arbitrators": {"peak_guard": {"input": ["measurements", "peak_limit", "quarterpeak_grid"]}},
+      "actors": {"device_commands": {"input": ["peak_guard"], "options": options}},
+    }
+    sequencer = calc_sequencer(self.hass, sections, PLANT)
+    fired: list[tuple[str, dict[str, Any]]] = []
+    sequencer.rules[0].ctx.engine = types.SimpleNamespace(fire_event=lambda name, data: fired.append((name, data)))
+    return sequencer, fired
+
+  async def test_the_actions_are_fired_once_and_the_state_is_written(self) -> None:
+    sequencer, fired = self.commanded(resend=10)
+    await sequencer.run(0, float(self.QUARTER))
+    self.hass.states["sensor.en"] = {"state": "10.1"}
+    await sequencer.run(1, float(self.QUARTER + 60))
+    self.assertEqual([name for name, _ in fired], ["energy_action_inv", "energy_action_car"])
+    self.assertEqual(fired[0][1], {"device": "inv", "verb": "discharge", "target_kw": 3.0, "loop": "peak_guard", "reason": "peak_protect", "ts": self.QUARTER + 60})
+    written = self.hass.written["sensor.ems_balance_state"]
+    assert written[1] is not None
+    self.assertEqual((written[0], written[1]["active"], len(written[1]["actions"])), ("peak_guard:peak_protect", True, 2))
+    await sequencer.run(2, float(self.QUARTER + 65))
+    self.assertEqual(len(fired), 2)
+    await sequencer.run(3, float(self.QUARTER + 72))
+    self.assertEqual(len(fired), 4)
+
+  async def test_an_empty_prefix_sends_nothing_and_an_empty_entity_writes_nothing(self) -> None:
+    sequencer, fired = self.commanded(prefix="", entity="")
+    await sequencer.run(0, float(self.QUARTER))
+    self.hass.states["sensor.en"] = {"state": "10.1"}
+    with self.assertLogs("test", "INFO"):
+      await sequencer.run(1, float(self.QUARTER + 60))
+    self.assertEqual((fired, self.hass.written.get("sensor.ems_balance_state")), ([], None))
+
+  def test_the_command_actor_needs_one_arbitrator_and_valid_options(self) -> None:
+    base = {"calculators": {"measurements": {}, "peak_limit": {"input": ["measurements"]}, "quarterpeak_grid": {"use": "quarterpeak_predict", "input": ["measurements"], "options": PEAK_OPTIONS}}}
+    base["arbitrators"] = {"peak_guard": {"input": ["measurements", "peak_limit", "quarterpeak_grid"]}}
+    cases = {
+      "needs exactly one input": {"input": []},
+      "options.resend: must be a number": {"input": ["peak_guard"], "options": {"resend": -1}},
+      "options.prefix: must be text": {"input": ["peak_guard"], "options": {"prefix": 3}},
+      "is not an arbitrator": {"input": ["peak_limit"]},
+    }
+    for expected, spec in cases.items():
+      with self.subTest(expected=expected), self.assertRaisesRegex(ValueError, expected):
+        calc_sequencer(FakeHass(), {**base, "actors": {"device_commands": spec}}, PLANT)
+
+
+LOAD_PLANT = {
+  **PLANT,
+  "home": {
+    "total": {"datasource": {"power_in": "sensor.home"}},
+    "car": {"functions": ["consumer", "consumer_ctrl", "consumer_surplus"], "datasource": {"power_in": "sensor.car"}, "settings": {"power_in_min": 1.5, "power_in_max": 7.0, "priority": 0}},
+    "heater": {"functions": ["consumer", "consumer_ctrl", "consumer_surplus"], "datasource": {"power_in": "sensor.heater"}, "settings": {"power_in_max": 2.0, "priority": 1}},
+  },
+}
+
+
+class SurplusLoadsTests(unittest.IsolatedAsyncioTestCase):
+  """The surplus_loads arbitrator behind the peak_guard arbitrator."""
+
+  QUARTER = 900 * 1000
+
+  def setUp(self) -> None:
+    self.hass = FakeHass(
+      sensor__pow={"state": "1"},
+      sensor__en={"state": "10.0"},
+      sensor__inv={"state": "2.0"},
+      sensor__pv={"state": "6.0"},
+      sensor__bat={"state": "0.0"},
+      sensor__soc={"state": "100"},
+      sensor__home={"state": "1.0"},
+      sensor__car={"state": "0.0"},
+      sensor__heater={"state": "0.0"},
+      input_select__mode={"state": "quarter_peak_preset"},
+      input_number__preset={"state": "2.5"},
+    )
+
+  def build(self, plant: dict[str, Any] | None = None, **options: Any) -> Sequencer:
+    sections = {
+      "calculators": {
+        "measurements": {},
+        "solar_surplus": {"input": ["measurements"]},
+        "peak_limit": {"input": ["measurements"]},
+        "quarterpeak_grid": {"use": "quarterpeak_predict", "input": ["measurements"], "options": PEAK_OPTIONS},
+      },
+      "arbitrators": {
+        "peak_guard": {"input": ["measurements", "peak_limit", "quarterpeak_grid"]},
+        "surplus_loads": {"input": ["measurements", "solar_surplus", "peak_guard"], "options": options},
+      },
+    }
+    return calc_sequencer(self.hass, sections, plant or LOAD_PLANT)
+
+  async def decide(self, sequencer: Sequencer, ticks: int = 1) -> dict[str, Any]:
+    await sequencer.run(0, float(self.QUARTER))
+    self.hass.states["sensor.en"] = {"state": "10.1"}
+    for tick in range(1, ticks):
+      await sequencer.run(tick, float(self.QUARTER + 60 + 5 * tick))
+    return sequencer.rules[-1].store.get("surplus_loads").value  # type: ignore[union-attr,return-value]
+
+  async def test_the_surplus_switches_the_loads_on_in_priority_order(self) -> None:
+    decision = await self.decide(self.build())
+    self.assertEqual((decision["reason"], decision["actions"]), ("surplus_on", [{"device": "car", "verb": "on", "target": 4.9}]))
+
+  async def test_the_battery_takes_the_surplus_first(self) -> None:
+    self.hass.states["sensor.soc"] = {"state": "50"}
+    decision = await self.decide(self.build())
+    self.assertEqual(decision["actions"], [{"device": "car", "verb": "on", "target": 1.9}])
+
+  async def test_a_running_modulated_load_follows_the_surplus(self) -> None:
+    self.hass.states["sensor.car"] = {"state": "3.0"}
+    self.hass.states["sensor.home"] = {"state": "4.0"}
+    self.hass.states["sensor.pv"] = {"state": "5.0"}
+    decision = await self.decide(self.build())
+    self.assertEqual((decision["reason"], decision["actions"]), ("surplus_set", [{"device": "car", "verb": "set", "target": 4.0}]))
+
+  async def test_a_switched_load_stays_off_until_its_minimum_time_has_passed(self) -> None:
+    sequencer = self.build()
+    first = await self.decide(sequencer)
+    self.assertEqual([action["device"] for action in first["actions"]], ["car"])
+    for tick, at, expected in ((1, 80, ["heater"]), (2, 85, []), (3, 300, ["car"])):
+      await sequencer.run(tick, float(self.QUARTER + at))
+      decision = sequencer.rules[-1].store.get("surplus_loads").value  # type: ignore[union-attr]
+      self.assertEqual([action["device"] for action in decision["actions"]], expected)
+
+  async def test_the_guard_decides_while_it_is_active_or_blocked(self) -> None:
+    self.hass.states["sensor.pow"] = {"state": "6"}
+    decision = await self.decide(self.build(), ticks=2)
+    self.assertEqual(decision["reason"], "peak_protect")
+    self.assertEqual([action["device"] for action in decision["actions"]], ["inv"])
+    self.setUp()
+    self.hass.states["input_select.mode"] = {"state": "manual_idle"}
+    decision = await self.decide(self.build())
+    self.assertEqual((decision["reason"], decision["actions"]), ("manual_idle", []))
+
+  async def test_without_loads_or_without_the_guard_result_nothing_is_decided(self) -> None:
+    plant = {**LOAD_PLANT, "home": {"total": LOAD_PLANT["home"]["total"]}}
+    self.assertEqual((await self.decide(self.build(plant)))["reason"], "no_loads")
+    self.hass = FakeHass()
+    sequencer = self.build()
+    await sequencer.run(0, float(self.QUARTER))
+    self.assertIsNone(sequencer.rules[-1].store.get("surplus_loads"))
+
+  def test_options_and_devices_are_checked(self) -> None:
+    sections = {
+      "calculators": {"measurements": {}, "solar_surplus": {"input": ["measurements"]}, "peak_limit": {"input": ["measurements"]}, "quarterpeak_grid": {"use": "quarterpeak_predict", "input": ["measurements"], "options": PEAK_OPTIONS}},
+      "arbitrators": {"peak_guard": {"input": ["measurements", "peak_limit", "quarterpeak_grid"]}},
+    }
+    cases = {
+      "input: peak_guard is needed": ({"input": ["measurements", "solar_surplus"]}, LOAD_PLANT),
+      "options.charge_min: must be a number of at least 0": ({"input": ["measurements", "solar_surplus", "peak_guard"], "options": {"charge_min": -1}}, LOAD_PLANT),
+      "load heater.settings.power_in_max: must be a number": ({"input": ["measurements", "solar_surplus", "peak_guard"]}, {**LOAD_PLANT, "home": {**LOAD_PLANT["home"], "heater": {"functions": ["consumer_ctrl", "consumer_surplus"], "settings": {}}}}),
+    }
+    for expected, (spec, plant) in cases.items():
+      with self.subTest(expected=expected), self.assertRaisesRegex(ValueError, expected):
+        calc_sequencer(FakeHass(), {**sections, "arbitrators": {**sections["arbitrators"], "surplus_loads": spec}}, plant)
+
+
+CHARGE_PLANT = {**PLANT, "grid": {"grid": {"datasource": {"power_in": "sensor.pow", "energy_in": "sensor.en", "tariff": "sensor.tar"}}}}
+
+
+class ChargeTests(unittest.IsolatedAsyncioTestCase):
+  """The grid_charge and plan_charge arbitrators behind the peak_guard and surplus_loads arbitrators."""
+
+  QUARTER = 900 * 1000
+
+  def setUp(self) -> None:
+    self.hass = FakeHass(
+      sensor__pow={"state": "1"},
+      sensor__en={"state": "10.0"},
+      sensor__inv={"state": "2.0"},
+      sensor__pv={"state": "6.0"},
+      sensor__bat={"state": "0.0"},
+      sensor__soc={"state": "50"},
+      sensor__home={"state": "1.0"},
+      sensor__tar={"state": "2"},
+      input_select__mode={"state": "quarter_peak_preset"},
+      input_select__policy={"state": "tariff_first"},
+      input_number__preset={"state": "2.5"},
+    )
+
+  def build(self, plan_target: dict[str, Any] | None = None, **options: Any) -> Sequencer:
+    measured = ["measurements", "peak_limit", "quarterpeak_grid"]
+    sections = {
+      "calculators": {
+        "measurements": {},
+        "solar_surplus": {"input": ["measurements"]},
+        "tariff": {"input": ["measurements"]},
+        "peak_limit": {"input": ["measurements"]},
+        "quarterpeak_grid": {"use": "quarterpeak_predict", "input": ["measurements"], "options": PEAK_OPTIONS},
+        "battery_plan": {"input": ["measurements", "home_profile", "solar_forecast", "tariff"]},
+        "home_profile": {"input": ["measurements"]},
+        "solar_forecast": {},
+      },
+      "arbitrators": {
+        "peak_guard": {"input": measured},
+        "surplus_loads": {"input": ["measurements", "solar_surplus", "peak_guard"]},
+        "grid_charge": {"input": [*measured, "solar_surplus", "tariff", "surplus_loads"], "options": options},
+        "plan_charge": {"input": [*measured, "battery_plan", "grid_charge"], "options": {"previous": "grid_charge"}},
+      },
+    }
+    sequencer = calc_sequencer(self.hass, sections, CHARGE_PLANT)
+    if plan_target is not None:
+      rule = next(rule for rule in sequencer.rules if rule.name == "battery_plan")
+      rule.on_tick = lambda data: rule.put({"plan": None, "target": plan_target})  # type: ignore[method-assign]
+    return sequencer
+
+  async def decide(self, sequencer: Sequencer, name: str = "plan_charge", ticks: int = 1) -> dict[str, Any]:
+    await sequencer.run(0, float(self.QUARTER))
+    self.hass.states["sensor.en"] = {"state": "10.1"}
+    for tick in range(1, ticks):
+      await sequencer.run(tick, float(self.QUARTER + 60 + 5 * tick))
+    return sequencer.rules[0].store.get(name).value  # type: ignore[union-attr,return-value]
+
+  async def test_the_solar_surplus_charges_the_battery(self) -> None:
+    decision = await self.decide(self.build())
+    self.assertEqual((decision["reason"], decision["actions"]), ("charge_solar", [{"device": "inv", "verb": "charge", "target": 3.0}]))
+
+  async def test_the_low_tariff_charges_only_in_the_night_boost_mode(self) -> None:
+    self.hass.states["sensor.tar"] = {"state": "1"}
+    self.assertEqual((await self.decide(self.build()))["reason"], "charge_solar")
+    self.setUp()
+    self.hass.states["sensor.tar"] = {"state": "1"}
+    self.hass.states["input_select.mode"] = {"state": "night_tariff_boost"}
+    self.assertEqual((await self.decide(self.build()))["reason"], "charge_tariff")
+    self.setUp()
+    self.hass.states["sensor.tar"] = {"state": "1"}
+    self.hass.states["input_select.mode"] = {"state": "night_tariff_boost"}
+    self.hass.states["input_select.policy"] = {"state": "solar_first"}
+    self.assertEqual((await self.decide(self.build()))["reason"], "charge_solar")
+
+  async def test_a_full_battery_that_still_charges_is_stopped(self) -> None:
+    self.hass.states["sensor.soc"] = {"state": "100"}
+    self.hass.states["sensor.bat"] = {"state": "-1.0"}
+    decision = await self.decide(self.build())
+    self.assertEqual((decision["reason"], decision["actions"]), ("stop_charge", [{"device": "inv", "verb": "idle", "target": 0.0}]))
+
+  async def test_the_plan_charges_when_nothing_else_does(self) -> None:
+    self.hass.states["sensor.pv"] = {"state": "0.0"}
+    self.assertEqual((await self.decide(self.build({"mode": "auto", "kw": 0.0})))["reason"], "no_loads")
+    self.setUp()
+    self.hass.states["sensor.pv"] = {"state": "0.0"}
+    decision = await self.decide(self.build({"mode": "charge", "kw": 0.5}))
+    self.assertEqual((decision["reason"], decision["actions"]), ("charge_plan", [{"device": "inv", "verb": "charge", "target": 0.5}]))
+
+  async def test_the_plan_leaves_a_device_that_already_has_an_action(self) -> None:
+    decision = await self.decide(self.build({"mode": "charge", "kw": 0.5}))
+    self.assertEqual((decision["reason"], decision["actions"]), ("charge_solar", [{"device": "inv", "verb": "charge", "target": 3.0}]))
+
+  async def test_protection_passes_through(self) -> None:
+    self.hass.states["sensor.pow"] = {"state": "6"}
+    decision = await self.decide(self.build({"mode": "charge", "kw": 0.5}), ticks=2)
+    self.assertEqual(decision["reason"], "peak_protect")
+    self.assertNotIn("charge", [action["verb"] for action in decision["actions"]])
+
+  def test_the_plan_target_is_the_slot_that_covers_now(self) -> None:
+    from energy.calculators.battery_plan.battery_plan import BatteryPlan
+    from energy.calculators.battery_plan.plan import Plan, PlannedSlot
+
+    plan = Plan((PlannedSlot(3600, 1.0, 1.0, 1.5), PlannedSlot(7200, 1.0, 1.0, 0.0)), None, (3600,))
+    self.assertEqual(BatteryPlan._target(plan, 3700), {"mode": "charge", "kw": 1.5})
+    self.assertEqual(BatteryPlan._target(plan, 7300), {"mode": "auto", "kw": 0.0})
+    self.assertIsNone(BatteryPlan._target(plan, 100))
+    self.assertIsNone(BatteryPlan._target(None, 3700))
+
+  def test_options_and_settings_are_checked(self) -> None:
+    for expected, options in (("options.policy: nope is not in the settings", {"policy": "nope"}), ("options.charge_min: must be a number of at least 0", {"charge_min": -1})):
+      with self.subTest(expected=expected), self.assertRaisesRegex(ValueError, expected):
+        self.build(None, **options)
 
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class CostTests(unittest.IsolatedAsyncioTestCase):
+  """The cost calculator and the cost_hass actor."""
+
+  AT = datetime.datetime(2024, 1, 3, 12, 0, tzinfo=datetime.UTC).timestamp()
+  TOPOLOGY = {
+    "grid": {"grid": {"datasource": {"power_in": "sensor.pow", "power_out": "sensor.out", "tariff": "sensor.tar"}}},
+    "solar": {"pv1": {"datasource": {"power_out": "sensor.pv1"}}},
+    "home": {"total": {"datasource": {"power_in": "sensor.home"}}},
+  }
+
+  def build(self, hass: FakeHass, **options: Any) -> Sequencer:
+    sections = {
+      "calculators": {"measurements": {}, "tariff": {"input": ["measurements"], "options": {"tariff": NIGHT}}, "cost": {"input": ["measurements", "tariff"], "options": options}},
+      "actors": {"cost_hass": {"input": ["cost"]}},
+    }
+    return calc_sequencer(hass, sections, self.TOPOLOGY)
+
+  async def test_the_import_cost_is_counted_and_published(self) -> None:
+    hass = FakeHass(sensor__pow={"state": "3.6"}, sensor__out={"state": "0"}, sensor__pv1={"state": "0"}, sensor__home={"state": "3.6"})
+    sequencer = self.build(hass)
+    await sequencer.run(0, self.AT)
+    await sequencer.run(1, self.AT + 60)
+    state, attributes = hass.written["sensor.ems_cost_day"]
+    self.assertEqual(state, 0.019)
+    self.assertEqual((attributes or {})["import_kwh"], 0.06)
+    self.assertEqual(hass.written["sensor.ems_cost_month"][0], 0.019)
+
+  async def test_a_gap_longer_than_max_gap_is_not_counted(self) -> None:
+    hass = FakeHass(sensor__pow={"state": "3.6"}, sensor__out={"state": "0"}, sensor__pv1={"state": "0"}, sensor__home={"state": "3.6"})
+    sequencer = self.build(hass)
+    await sequencer.run(0, self.AT)
+    await sequencer.run(1, self.AT + 3600)
+    self.assertEqual(hass.written["sensor.ems_cost_day"][0], 0.0)
+
+  def test_the_file_must_stay_inside_the_project_root(self) -> None:
+    with self.assertRaisesRegex(ValueError, "escapes the project root"):
+      self.build(FakeHass(), file="../outside.json")

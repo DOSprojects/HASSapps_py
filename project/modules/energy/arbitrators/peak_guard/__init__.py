@@ -1,0 +1,1 @@
+"""Rule `peak_guard`."""

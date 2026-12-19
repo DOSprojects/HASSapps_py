@@ -1,0 +1,1 @@
+"""Rule `grid_charge`."""

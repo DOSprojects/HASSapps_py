@@ -7,6 +7,7 @@ Runs a small asynchronous HTTP server that authenticates, rate-limits, parses, a
 # =============================================================================
 # IMPORTS
 # =============================================================================
+# STANDARD LIBRARY
 from __future__ import annotations
 
 import asyncio
@@ -19,13 +20,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from aiohttp import web
+
+# OWN MODULES
 from core.backoff import Backoff
 from core.engine import Engine
 from core.project_store import ProjectStore
 from core.triggers import TrigEvent
-
-
-@dataclass
 
 # =============================================================================
 # GLOBALS
@@ -34,6 +34,7 @@ from core.triggers import TrigEvent
 # =============================================================================
 # ENDPOINT MODEL
 # =============================================================================
+@dataclass
 class _Endpoint:
   """Configuration and rate-limit state for one HTTP route.
 
@@ -42,7 +43,7 @@ class _Endpoint:
     path: Normalized URL path without surrounding slashes.
     method: Upper-case HTTP method accepted by the route.
     token: Optional query-string token required by the endpoint.
-    interval: Minimum interval in seconds between accepted requests.
+    min_interval: Minimum seconds between accepted requests.
     expect_every: Expected request interval used for monitoring.
     next_allowed: Monotonic time at which the next request may be accepted.
     lock: Lock serializing rate-limit checks and event publication."""
@@ -51,7 +52,7 @@ class _Endpoint:
   path: str
   method: str
   token: str | None
-  interval: float
+  min_interval: float
   expect_every: float
   next_allowed: float = 0.0
   lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -101,7 +102,7 @@ class HttpListenServer:
     *,
     path: str,
     method: str = "POST",
-    interval: float = 0,
+    min_interval: float = 0,
     token: str | None = None,
     expect_every: float = 0,
   ) -> None:
@@ -111,16 +112,16 @@ class HttpListenServer:
       name: Endpoint name used in event names.
       path: URL path without surrounding slashes.
       method: HTTP method accepted by the route.
-      interval: Minimum seconds between accepted payloads.
+      min_interval: Minimum seconds between accepted payloads; 0 accepts every payload.
       token: Optional token required in the query string.
       expect_every: Expected interval used for endpoint monitoring.
 
     Raises:
       ValueError: When path or interval settings are invalid, or the route conflicts."""
     clean_path = path.strip("/")
-    if not clean_path or interval < 0 or expect_every < 0:
-      raise ValueError(f"HTTP endpoint {name} has invalid path or interval")
-    endpoint = _Endpoint(name, clean_path, method.upper(), token, interval, expect_every)
+    if not clean_path or min_interval < 0 or expect_every < 0:
+      raise ValueError(f"HTTP endpoint {name} has invalid path or min_interval")
+    endpoint = _Endpoint(name, clean_path, method.upper(), token, min_interval, expect_every)
     for existing in self.endpoints.values():
       if existing.name != name and existing.path == clean_path and existing.method == endpoint.method:
         raise ValueError(f"HTTP endpoint {name} uses an already registered route")
@@ -238,7 +239,7 @@ class HttpListenServer:
     self.engine.link_ok(f"http_listen:{endpoint.name}")
     async with endpoint.lock:
       if time.monotonic() >= endpoint.next_allowed:
-        endpoint.next_allowed = time.monotonic() + endpoint.interval
+        endpoint.next_allowed = time.monotonic() + endpoint.min_interval
         self.engine.fire_event(f"http_{endpoint.name}", payload)
     return 200, {"status": "accepted"}
 
@@ -257,7 +258,7 @@ class TrigHttpListen(TrigEvent):
     endpoint (str): Endpoint name used in health links and logs.
     path (str): URL path without surrounding slashes.
     method (str): HTTP method accepted by the route.
-    interval (float): Minimum seconds between accepted payloads.
+    min_interval (float): Minimum seconds between accepted payloads; unrelated to the repeat period ``interval`` of ``TrigEvery``.
     token (str | None): Optional token required in the query string.
     expect_every (float): Expected interval used for endpoint monitoring.
   """
@@ -266,7 +267,7 @@ class TrigHttpListen(TrigEvent):
   endpoint: str = ""
   path: str = ""
   method: str = "POST"
-  interval: float = 0
+  min_interval: float = 0
   token: str | None = None
   expect_every: float = 0
 
@@ -288,12 +289,12 @@ class TrigHttpListen(TrigEvent):
 
     Raises:
       RuntimeError: The HTTP listener is not configured.
-      ValueError: The route or interval is invalid.
+      ValueError: The route or minimum interval is invalid.
     """
     listener = app.ctx.engine.integrations.get("http_listen")
     if listener is None:
       raise RuntimeError("HTTP listener integration is not configured")
-    listener.add_endpoint(self.endpoint, path=self.path, method=self.method, interval=self.interval, token=self.token, expect_every=self.expect_every)
+    listener.add_endpoint(self.endpoint, path=self.path, method=self.method, min_interval=self.min_interval, token=self.token, expect_every=self.expect_every)
 
   def on_cancel(self, app: Any) -> None:
     """Remove the endpoint; ignored when the listener already stopped.

@@ -27,11 +27,20 @@ class MqttTests(unittest.IsolatedAsyncioTestCase):
     self.assertEqual(event.name, "mqtt_meter")
     self.assertEqual(event.data["payload"], "42")
 
-  async def test_accept_and_interval_gate(self) -> None:
+  async def test_stop_cancels_blocked_receive_loop(self) -> None:
+    """Verify stop returns promptly when the receive loop never ends by itself."""
+    engine = Engine(ProjectStore.default(Path(tempfile.mkdtemp())))
+    client = MqttClient(engine, "localhost")
+    client.running = True
+    client._task = asyncio.create_task(asyncio.sleep(3600))
+    await asyncio.wait_for(client.stop(), 1)
+    self.assertIsNone(client._task)
+
+  async def test_accept_and_min_interval_gate(self) -> None:
     """Verify rejected payloads and interval repeats do not create extra events."""
     engine = Engine(ProjectStore.default(Path(tempfile.mkdtemp())))
     client = MqttClient(engine, "localhost")
-    client.add_topic("meter", topic="home/#", interval=10, accept=lambda topic, payload: payload == b"ok")
+    client.add_topic("meter", topic="home/#", min_interval=10, accept=lambda topic, payload: payload == b"ok")
     await client._on_message("home/power", b"bad")
     await client._on_message("home/power", b"ok")
     await client._on_message("home/power", b"ok")

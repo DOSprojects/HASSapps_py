@@ -129,7 +129,7 @@ class EnovatesRegistrationTests(unittest.IsolatedAsyncioTestCase):
     """Verify initialize creates the command handle and one timer per register block."""
     engine = Engine(ProjectStore.default("."))
     app = await engine.register_app("enovates", enovates.AppEnovates)
-    self.assertEqual(set(app.ctx.handles), {"command", "version", "state", "power", "mode3", "current_set"})
+    self.assertEqual(set(app.ctx.handles), {"command", "energy_action", "version", "state", "power", "mode3", "current_set"})
     await engine.stop_engine()
 
 

@@ -44,12 +44,12 @@ class _Topic:
   Attributes:
     name (str): Event name suffix.
     topic (str): MQTT topic filter.
-    interval (float): Minimum seconds between accepted messages.
+    min_interval (float): Minimum seconds between accepted messages.
     accept (Accept | None): Optional predicate for the topic and raw payload."""
 
   name: str
   topic: str
-  interval: float
+  min_interval: float
   accept: Accept | None = None
   next_allowed: float = 0.0
   lock: asyncio.Lock | None = None
@@ -114,7 +114,7 @@ class MqttClient:
     name: str,
     *,
     topic: str,
-    interval: float = 0,
+    min_interval: float = 0,
     accept: Accept | None = None,
   ) -> None:
     """Register a named MQTT subscription with optional validation and rate limiting.
@@ -122,15 +122,15 @@ class MqttClient:
     Args:
       name: Unique device or subscription name.
       topic: MQTT topic or filter.
-      interval: Minimum interval in seconds.
+      min_interval: Minimum seconds between accepted messages; 0 accepts every message.
       accept: Optional predicate for the topic and raw payload; it runs in the receive loop, so keep it cheap.
     """
-    if not topic or interval < 0:
-      raise ValueError(f"MQTT topic {name} has invalid topic or interval")
+    if not topic or min_interval < 0:
+      raise ValueError(f"MQTT topic {name} has invalid topic or min_interval")
     if name in self.topics:
       raise ValueError(f"MQTT topic {name} already registered")
     subscribed = self._is_subscribed(topic)
-    self.topics[name] = _Topic(name, topic, interval, accept, lock=asyncio.Lock())
+    self.topics[name] = _Topic(name, topic, min_interval, accept, lock=asyncio.Lock())
     if self.connected and self._client is not None and not subscribed:
       asyncio.create_task(self._client.subscribe(topic))
 
@@ -162,9 +162,14 @@ class MqttClient:
   async def stop(self) -> None:
     """Stop the MQTT task and wait for completion."""
     self.running = False
-    if self._task is not None:
-      await self._task
-    self._task = None
+    task, self._task = self._task, None
+    if task is not None:
+      # The receive loop never ends by itself, so cancel it; leaving the context manager closes the connection.
+      task.cancel()
+      try:
+        await task
+      except asyncio.CancelledError:
+        pass
 
   async def _run(self) -> None:
     """Maintain the broker connection, subscriptions, health status, and reconnect backoff."""
@@ -198,7 +203,7 @@ class MqttClient:
         await backoff.wait(time.monotonic() - started)
 
   async def _on_message(self, topic: str, payload: bytes) -> None:
-    """Dispatch one MQTT message to matching subscriptions that accept it and whose interval has elapsed.
+    """Dispatch one MQTT message to matching subscriptions that accept it and whose minimum interval has elapsed.
 
     The validation runs before the interval check, so a rejected message does not use up the interval. The payload is decoded only for
     messages that pass.
@@ -219,7 +224,7 @@ class MqttClient:
           now = time.monotonic()
           if now < registered.next_allowed:
             continue
-          registered.next_allowed = now + registered.interval
+          registered.next_allowed = now + registered.min_interval
         if text is None:
           text = payload.decode("utf-8", errors="replace")
         self.engine.fire_event(f"mqtt_{registered.name}", {"topic": topic, "payload": text})
@@ -238,24 +243,24 @@ class TrigMqtt(TrigEvent):
   Attributes:
     name (str): Generated event name.
     topic (str): MQTT topic filter; ``+`` and a terminal ``#`` are allowed.
-    interval (float): Minimum seconds between two accepted messages.
+    min_interval (float): Minimum seconds between two accepted messages; unrelated to the repeat period ``interval`` of ``TrigEvery``.
     accept (Accept | None): Optional predicate for the topic and raw payload bytes; a message it rejects is dropped without using the
-      interval. It runs in the MQTT receive loop, so keep it cheap, for example a length check.
+      minimum interval. It runs in the MQTT receive loop, so keep it cheap, for example a length check.
   """
 
   name: str = field(init=False, default="")
   topic: str = ""
-  interval: float = 0
+  min_interval: float = 0
   accept: Accept | None = None
 
   def __post_init__(self) -> None:
-    """Generate the event name and validate the filter and interval.
+    """Generate the event name and validate the filter and minimum interval.
 
     Raises:
-      ValueError: The filter is empty or the interval is negative.
+      ValueError: The filter is empty or the minimum interval is negative.
     """
-    if not self.topic or self.interval < 0:
-      raise ValueError("TrigMqtt requires a topic and a non-negative interval")
+    if not self.topic or self.min_interval < 0:
+      raise ValueError("TrigMqtt requires a topic and a non-negative min_interval")
     object.__setattr__(self, "name", f"mqtt_trig{next(_TRIGGER_IDS)}")
 
   def _client(self, app: Any) -> MqttClient | None:
@@ -278,7 +283,7 @@ class TrigMqtt(TrigEvent):
     client = self._client(app)
     if client is None:
       raise RuntimeError("MQTT integration is not configured")
-    client.add_topic(self.name.removeprefix("mqtt_"), topic=self.topic, interval=self.interval, accept=self.accept)
+    client.add_topic(self.name.removeprefix("mqtt_"), topic=self.topic, min_interval=self.min_interval, accept=self.accept)
 
   def on_cancel(self, app: Any) -> None:
     """Remove the subscription; ignored when MQTT already stopped.

@@ -1,0 +1,5 @@
+# Energy prices package configuration for Home Assistant.
+package_name: energy_prices
+entities:
+  sensor:
+    ems_prices: {icon: mdi:cash-multiple}

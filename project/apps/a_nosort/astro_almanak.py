@@ -132,7 +132,8 @@ class AppAstroAlmanak(App):
     time = self._astro_time()
     observer = self.ctx.state["observer"]
     sun_times, moon_times = AppAstroAlmanak._astro_events(observer, time)
-    moon_events = (("rise", moon_times.rise), ("set", moon_times.set), ("culm", moon_times.culm))
+    rise, sett, culm = moon_times
+    moon_events = (("rise", rise), ("set", sett), ("culm", culm))
     attrs = {
       "pos": AppAstroAlmanak._astro_positions(observer, time),
       "sun_t": [{"event": name, "time": None if value is None else dt_to_timestr(value.d)} for name, value in sun_times.items()],
@@ -166,7 +167,7 @@ class AppAstroAlmanak(App):
       "dusk": (rad(96), True),
       "night_start": (rad(108), True),
     }
-    return almanak.sun_transit_times(observer, time, definitions), almanak.moon_rise_set_culm(observer, time)
+    return almanak.Sun.transit_times(observer, time, definitions), almanak.Moon.rise_set_culm(observer, time)
 
   @staticmethod
   def _astro_positions(observer: Any, time: Any) -> list[dict[str, Any]]:
@@ -180,24 +181,16 @@ class AppAstroAlmanak(App):
       list[dict[str, Any]]: Name, altitude, azimuth, distance to the Sun and distance to the Earth (AU; kilometers for the Moon) per body.
     """
     deg = math.degrees
-    earth = almanak.celestial_data("earth", time)
-    sun = almanak.calc_sun_all(observer, time, almanak.sun_celestial_data(earth), earth)
-    moon = almanak.calc_moon_all(observer, time)
+    earth = almanak.Earth(time)
+    sun_distance, sun_altitude, sun_azimuth = almanak.Sun(time).seen_from(observer)
+    moon_distance, moon_altitude, moon_azimuth = almanak.Moon(time).seen_from(observer)
     positions = [
-      {"name": "Zon", "altitude": deg(sun.horizontal.altitude), "azimuth": deg(sun.horizontal.azimuth), "sun_dist": "", "earth_dist": sun.distance},
-      {"name": "Maan", "altitude": deg(moon.horizontal.altitude), "azimuth": deg(moon.horizontal.azimuth), "sun_dist": "", "earth_dist": moon.distance},
+      {"name": "Zon", "altitude": deg(sun_altitude), "azimuth": deg(sun_azimuth), "sun_dist": "", "earth_dist": sun_distance},
+      {"name": "Maan", "altitude": deg(moon_altitude), "azimuth": deg(moon_azimuth), "sun_dist": "", "earth_dist": moon_distance},
     ]
     for name, planet in PLANETS:
-      result = almanak.calc_planet_all(observer, time, almanak.celestial_data(planet, time), earth)
-      positions.append(
-        {
-          "name": name,
-          "altitude": deg(result.horizontal.altitude),
-          "azimuth": deg(result.horizontal.azimuth),
-          "sun_dist": result.distance,
-          "earth_dist": result.distance,
-        }
-      )
+      distance, altitude, azimuth = almanak.Planet(planet, time).seen_from(observer, earth)
+      positions.append({"name": name, "altitude": deg(altitude), "azimuth": deg(azimuth), "sun_dist": distance, "earth_dist": distance})
     return positions
 
   @staticmethod
@@ -210,11 +203,11 @@ class AppAstroAlmanak(App):
     Returns:
       dict[str, Any]: ``age``, ``phase`` and ``list`` of phase names with their time; the name ends with ``0`` for the previous cycle and ``1``.
     """
-    phase = almanak.moon_phases(time)
+    age, phase = almanak.Moon(time).phase
     time0 = almanak.AstroTime.create(time.d - timedelta(days=27), time.tz)
     items = []
     for cycle, reference in enumerate((time0, time)):
       for name, target in zip(PHASE_NAMES, PHASE_TARGETS, strict=True):
-        found = almanak.moon_one_phase(reference, target)
+        found = almanak.Moon(reference).phase_time(target)
         items.append({"phase": f"{name}{cycle}", "time": None if found is None else dt_to_timestr(found.d)})
-    return {"age": phase.age, "phase": phase.phase, "list": items}
+    return {"age": age, "phase": phase, "list": items}

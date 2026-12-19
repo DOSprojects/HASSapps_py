@@ -1,31 +1,7 @@
-"""Energy project modules: photovoltaic power and shadow calculations."""
+"""Energy module: calculators, arbitrators and actors driven by one base tick. See ``analysis.md`` for the design.
 
-from .solar import (
-  Obstruction,
-  Shadow,
-  SolarSpec,
-  calc_day_panel_shadows,
-  calc_day_power,
-  calc_day_shadows,
-  calc_ometeo_clouds,
-  calc_panel_shadows,
-  calc_pv_power,
-  calc_real_power,
-  calc_real_power_shadow,
-  calc_shadows,
-)
+The price file of the ``energy_prices`` app is in ``prices.py``."""
 
-__all__ = [
-  "Obstruction",
-  "Shadow",
-  "SolarSpec",
-  "calc_day_panel_shadows",
-  "calc_day_power",
-  "calc_day_shadows",
-  "calc_ometeo_clouds",
-  "calc_panel_shadows",
-  "calc_pv_power",
-  "calc_real_power",
-  "calc_real_power_shadow",
-  "calc_shadows",
-]
+from .prices import PriceError, PriceStore, normalize_prices, validate_prices
+
+__all__ = ["PriceError", "PriceStore", "normalize_prices", "validate_prices"]

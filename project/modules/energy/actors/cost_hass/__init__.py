@@ -1,0 +1,1 @@
+"""Rule `cost_hass`."""

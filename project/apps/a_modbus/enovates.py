@@ -6,6 +6,10 @@ setpoint for commands in the input text ``input_text.enovates_cmd``, written as 
 - ``set_c_cur:16`` sets the charging current to 16 A.
 - ``set_c_pwr:3.7`` sets the charging power to 3.7 kW (at 230 V).
 
+The app also carries out the actions of the energy controller: the event ``<action_event>_<device>`` (settings ``energy``; an empty ``device``
+or ``action_event`` disables it) writes ``target_kw`` for the verbs ``on`` and ``set`` as the current per phase, ``target_kw / (voltage * phases)``,
+and 0 for ``off``.
+
 The write goes to register 400 in mA and the setpoint sensors are read again at once. The state of the connection is reported by the link health,
 not by sensors.
 """
@@ -20,7 +24,7 @@ import math
 from typing import Any
 
 # OWN MODULES
-from core import App, AppConfig, TrigEvery, TrigState
+from core import App, AppConfig, TrigEvent, TrigEvery, TrigState
 from integrations.hass.steps import set_sensor, set_timestamp
 from integrations.modbus import Connection
 from integrations.modbus import steps as modbus_steps
@@ -62,6 +66,7 @@ class AppEnovates(App):
       log_level="INFO",
       commands={"command_entity": "input_text.enovates_cmd"},
       settings={
+        "energy": {"device": "car", "action_event": "energy_action", "voltage": 230, "phases": 1},
         "modbus": {
           "host": "192.168.0.145",
           "port": 502,
@@ -110,6 +115,9 @@ class AppEnovates(App):
     polls = self.ctx.config.settings["polls"]
     self.ctx.engine.link_expect(f"modbus:{cfg['host']}:{cfg['port']}", 5 * min(poll["interval"] for poll in polls.values()))
     self.add_handle("command", TrigState(self.ctx.config.commands["command_entity"]), AppEnovates.on_command)
+    energy = self.ctx.config.settings["energy"]
+    if energy["device"] and energy["action_event"]:
+      self.add_handle("energy_action", TrigEvent(f"{energy['action_event']}_{energy['device']}"), AppEnovates.on_energy_action)
     handlers = (
       ("version", AppEnovates.on_version),
       ("state", AppEnovates.on_state),
@@ -247,10 +255,32 @@ class AppEnovates(App):
       self.logger.error("Enovates command %s: %s mA is out of range", command, milliamps)
       return
     self.logger.info("Enovates %s: write %s = %s mA", name, text, milliamps)
-    state = steps_base.PipelineState.init_pipeline(self, milliamps, trigger="enovates_command")
-    async with steps_base.asection(state, log=True):
-      await modbus_steps.write_data(conn=self._conn(), fc=6, addr=SETPOINT_REG, state=state)
-    await self.on_current_set({})
+    await self._write_setpoint(milliamps, "enovates_command")
+
+  async def on_energy_action(self, data: dict[str, Any]) -> None:
+    """Carry out an energy controller action.
+
+    The event is ``<action_event>_<device>`` with the payload ``{device, verb, target_kw, loop, reason, ts}``. ``on`` and ``set`` write
+    ``target_kw`` as the setpoint and ``off`` writes 0. Other verbs and targets outside the setpoint range are logged and ignored.
+
+    Args:
+      data (dict[str, Any]): Action payload of the energy controller.
+    """
+    verb = data.get("verb")
+    target = data.get("target_kw")
+    if verb == "off":
+      milliamps = 0
+    elif verb in ("on", "set") and isinstance(target, (int, float)) and math.isfinite(target):
+      energy = self.ctx.config.settings["energy"]
+      milliamps = math.floor(target * 1_000_000 / (energy["voltage"] * energy["phases"]))
+    else:
+      self.logger.error("Enovates ignores energy action; verb=%s target_kw=%s", verb, target)
+      return
+    if not 0 <= milliamps <= 0xFFFF:
+      self.logger.error("Enovates energy action %s: %s mA is out of range", verb, milliamps)
+      return
+    self.logger.info("Enovates energy action %s: write %s mA", verb, milliamps)
+    await self._write_setpoint(milliamps, "enovates_energy")
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Local steps
@@ -282,6 +312,22 @@ class AppEnovates(App):
       Connection: Connection created by ``initialize``.
     """
     return self.ctx.state["modbus"]
+
+  async def _write_setpoint(self, milliamps: int, trigger: str) -> bool:
+    """Write the current setpoint in mA and read the setpoint sensors again.
+
+    Args:
+      milliamps (int): Setpoint in mA, within the register range.
+      trigger (str): Name of the pipeline run for the log.
+
+    Returns:
+      bool: True when the write succeeded.
+    """
+    state = steps_base.PipelineState.init_pipeline(self, milliamps, trigger=trigger)
+    async with steps_base.asection(state, log=True):
+      await modbus_steps.write_data(conn=self._conn(), fc=6, addr=SETPOINT_REG, state=state)
+    await self.on_current_set({})
+    return state.stop == steps_base.StopType.OK
 
   def _publish_timestamp(self) -> None:
     """Publish the timestamp and refresh sensors."""

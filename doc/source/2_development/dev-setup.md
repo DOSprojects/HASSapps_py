@@ -41,7 +41,7 @@ The result is in `doc\build\html`. The API reference is generated from the docst
 
 ### Symptom
 
-Windows blocks a compiled library of a package, for example in `tests/test_oauth2.py`, which cannot be collected because `cryptography` cannot load its `_rust` extension.
+Windows blocks a compiled library of a package, for example in `tests/integrations/test_oauth2.py`, which cannot be collected because `cryptography` cannot load its `_rust` extension.
 
 ### Cause
 
@@ -51,7 +51,7 @@ Windows 11 **Smart App Control** or an Application Control policy blocks unsigne
 
 | Option | Consequence |
 |---|---|
-| Run the OAuth2 tests only in the container or on another machine | Reversible. The rest of the suite runs locally: `pytest --ignore=tests/test_oauth2.py`. |
+| Run the OAuth2 tests only in the container or on another machine | Reversible. The rest of the suite runs locally: `pytest --ignore=tests/integrations/test_oauth2.py`. |
 | Use WSL2 (Ubuntu) | The policy does not apply. Needs a Linux setup and the VS Code WSL extension. |
 | Turn Smart App Control off | Everything works. It cannot be turned on again without resetting Windows. |
 

@@ -1,0 +1,1 @@
+"""Rule `solar_forecast`."""

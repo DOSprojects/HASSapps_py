@@ -5,7 +5,10 @@ Use a recording application to verify event handling, triggers, and shutdown.
 
 import asyncio
 import datetime as dt
+import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 
 from core import App, AppConfig, Engine, ProjectStore, StopType, TrigDaily
 from modules.steps.steps_base import PipelineStop
@@ -144,6 +147,61 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
     await run_task
     self.assertLess(asyncio.get_running_loop().time() - started, 2)
     self.assertTrue(any("abandoned app hung" in line for line in logs.output))
+
+  async def test_app_yaml_merges_over_default_settings(self) -> None:
+    """Verify the sibling YAML overrides nested defaults key by key and replaces lists, and a typo is refused."""
+    class TunedApp(RecordingApp):
+      @classmethod
+      def app_config(cls) -> AppConfig:
+        return AppConfig(settings={"interval": 60, "loops": ["fast", "slow"], "limits": {"low": 1, "high": 2}})
+
+    with tempfile.TemporaryDirectory() as directory:
+      file = Path(directory) / "tuned.py"
+      file.with_suffix(".yaml").write_text("interval: 30\nloops: [fast]\nlimits: {high: 5}\n", encoding="utf-8")
+      engine = Engine(ProjectStore.default("."))
+      config = await engine._app_config(TunedApp, file)
+      self.assertEqual(config.settings, {"interval": 30, "loops": ["fast"], "limits": {"low": 1, "high": 5}})
+      file.with_suffix(".yaml").write_text("intervall: 30\n", encoding="utf-8")
+      with self.assertRaisesRegex(ValueError, "Unknown settings in tuned.yaml: intervall"):
+        await engine.register_app("tuned", TunedApp, file=file)
+      self.assertNotIn("tuned", engine.apps)
+      file.with_suffix(".yaml").write_text("limits: 3\n", encoding="utf-8")
+      with self.assertRaisesRegex(ValueError, "limits must be a mapping"):
+        await engine._app_config(TunedApp, file)
+
+  async def test_app_yaml_resolves_secret_references(self) -> None:
+    """Verify a secret reference in the sibling YAML is replaced, and a missing secret is named without a value."""
+    class KeyedApp(RecordingApp):
+      @classmethod
+      def app_config(cls) -> AppConfig:
+        return AppConfig(settings={"token": "", "api": {"key": None}})
+
+    with tempfile.TemporaryDirectory() as directory:
+      file = Path(directory) / "keyed.py"
+      file.with_suffix(".yaml").write_text("token: {secret: tok}\napi: {key: {secret: tok}}\n", encoding="utf-8")
+      store = replace(ProjectStore.default("."), secrets={"tok": "s3cret"})
+      config = await Engine(store)._app_config(KeyedApp, file)
+      self.assertEqual(config.settings, {"token": "s3cret", "api": {"key": "s3cret"}})
+      with self.assertRaisesRegex(ValueError, "keyed.yaml: Secret 'tok' is not configured"):
+        await Engine(replace(ProjectStore.default("."), secrets={}))._app_config(KeyedApp, file)
+
+  async def test_app_without_yaml_keeps_default_settings(self) -> None:
+    """Verify an app with no sibling YAML file and an app without a source file keep their code settings."""
+    engine = Engine(ProjectStore.default("."))
+    with tempfile.TemporaryDirectory() as directory:
+      self.assertEqual((await engine._app_config(RecordingApp, Path(directory) / "none.py")).settings, {"name": "recording"})
+    self.assertEqual((await engine._app_config(RecordingApp, None)).settings, {"name": "recording"})
+
+  def test_yaml_change_is_seen_by_the_watcher(self) -> None:
+    """Verify the modification record changes when the sibling YAML appears or is removed."""
+    engine = Engine(ProjectStore.default("."))
+    with tempfile.TemporaryDirectory() as directory:
+      file = Path(directory) / "watched.py"
+      file.write_text("", encoding="utf-8")
+      without = engine._app_modified(file)
+      file.with_suffix(".yaml").write_text("a: 1\n", encoding="utf-8")
+      self.assertNotEqual(engine._app_modified(file), without)
+      self.assertIsNone(without[1])
 
 
 if __name__ == "__main__":

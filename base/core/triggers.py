@@ -59,10 +59,23 @@ class TrigState(Trigger):
   Attributes:
     entity (str): Home Assistant entity identifier to monitor.
     new (Any): Optional expected new state; ``None`` accepts any new state.
+    min_interval (float): Minimum seconds between two accepted changes; the engine discards changes that arrive sooner, before a callback is
+      queued. A change that does not match ``new`` does not use up the interval. 0 accepts every change. It limits the rate of accepted events
+      and is unrelated to the repeat period ``interval`` of ``TrigEvery``.
   """
 
   entity: str
   new: Any = None
+  min_interval: float = 0
+
+  def __post_init__(self) -> None:
+    """Validate that the minimum interval is not negative.
+
+    Raises:
+      ValueError: The minimum interval is negative.
+    """
+    if self.min_interval < 0:
+      raise ValueError("TrigState min_interval must not be negative")
 
 
 @dataclass(frozen=True)

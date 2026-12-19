@@ -1,4 +1,4 @@
-# Project overview
+﻿# Project overview
 
 `project/` holds the user code that runs on the framework.
 
@@ -7,7 +7,7 @@
 | Package | App | Purpose |
 |---|---|---|
 | `a_demo` | `example1`, `example2`, `example_hass`, `example_oauth2` | Demonstrations of triggers, the simulator, the Home Assistant client and the OAuth2 device flow. |
-| `a_controller` | `energy_controller` | Energy control logic. |
+| `a_controller` | `energy_controller` | Energy control: peak prediction, telemetry and balance decisions (see [Energy](#energy)). |
 | `a_device` | `devices` | RF devices (pump, air, shutters) switched through Home Assistant with wind and day schedules. |
 | `a_http` | `openmeteo`, `pws` | Weather data from HTTP sources. |
 | `a_modbus` | `solis`, `enovates` | Solis inverter and Enovates charger, read and written over Modbus TCP. |
@@ -24,9 +24,24 @@ Systems behind Home Assistant (for example `rflink`) are not an app. List them u
 |---|---|---|
 | `sun` | `base/modules/sun` | Sun-based trigger (`TrigSun`, `sun_task`, `next_fire`, `sun_time`). |
 | `almanak` | `project/modules/almanak` | Astronomical calculations for the sun, moon and planets. |
-| `energy` | `project/modules/energy` | Solar position and production helpers (`solar`). |
+| `energy` | `project/modules/energy` | Home Assistant independent energy library: controller, settings, topology, quarter-peak prediction, balance strategy, solar forecast, tariff, consumption profile, battery plan and cost ledger. See [Energy module](../1_functional_description/modules/energy.md). |
 
 Add a package under `project/modules` and list it under `modules.project` in `project.yaml`. `project/integrations` is empty; shared code that belongs to the framework lives in `base/`.
+
+## Energy
+
+The library `project/modules/energy` decides; the app `energy_controller` talks to Home Assistant. Calculators, arbitrators and actors run on one base tick, configured by the YAML blocks `topology`, `calculators`, `arbitrators` and `actors` in `project/apps/a_controller/energy_controller.yaml`. The app does not start when that file is missing or empty.
+
+The full documentation is the chapter [Energy](../7_energy/index.md):
+
+| Topic | Page |
+|---|---|
+| Tick, phases, quantities, result store | [Concepts](../7_energy/concepts.md) |
+| Settings file, topology, device settings | [Configuration](../7_energy/configuration.md) |
+| Options and results of every rule | [Calculators](../7_energy/calculators.md), [Arbitrators](../7_energy/arbitrators.md), [Actors](../7_energy/actors.md) |
+| Device events, published entities, persistence, forecast, troubleshooting | [Actors](../7_energy/actors.md), [Operation](../7_energy/operation.md) |
+
+The module itself is listed in [Energy module](../1_functional_description/modules/energy.md).
 
 ## Home Assistant packages
 

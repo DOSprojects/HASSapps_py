@@ -1,0 +1,1 @@
+"""Rule `plan_charge`."""

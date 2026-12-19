@@ -1,0 +1,196 @@
+﻿# Settings of the energy_controller app. See project/modules/energy/analysis.md.
+#
+# settings.tick_seconds: base tick of the controller clock. Every rule takes part in every n_ticks-th tick (default 1).
+# calculators, arbitrators, actors: instance name to use (registered class, default the name), mode, n_ticks, input, provides and options.
+#   A calculator may have every_seconds instead of n_ticks to run free-timed.
+#   provides (required) names the quantity a rule makes; input names the quantities the rule reads.
+
+
+# global settings
+settings:
+  tick_seconds: 5
+  mode: input_select.energy_ms_balance_mode
+  policy: input_select.energy_ms_balance_policy
+  peak_preset: input_number.energy_ms_peak_preset_kw
+
+# 
+calculators:
+  measurements:
+    provides: measurements
+  tariff:
+    provides: tariff
+    input: [measurements]
+  solar_surplus:
+    provides: solar_surplus
+    input: [measurements]
+  solar_forecast:
+    provides: solar_forecast
+    options:
+      event: clouds_forecast
+  home_profile:
+    provides: home_profile
+    input: [measurements]
+    options:
+      file: db_persist/energy_profile.json
+  battery_plan:
+    provides: battery_plan
+    input: [measurements, home_profile, solar_forecast, tariff]
+  cost:
+    provides: cost
+    input: [measurements, tariff]
+    options:
+      file: db_persist/energy_cost.json
+  peak_limit:
+    provides: peak_limit
+    input: [measurements]
+  quarterpeak_grid:
+    use: quarterpeak_predict
+    provides: quarterpeak_grid
+    input: [measurements]
+    options:
+      devices:
+        grid:
+          tstamp: tstamp
+          energy: energy_in
+          power: power_in
+          run: sensor.ems_quart_grid_run
+          power_mean: sensor.ems_quart_grid_pwr_mean
+          predict: sensor.ems_quart_grid_predict
+          predict_prev: sensor.ems_quart_grid_predict_prev
+  quarterpeak_home:
+    use: quarterpeak_predict
+    provides: quarterpeak_home
+    input: [measurements]
+    options:
+      devices:
+        total:
+          run: sensor.ems_quart_home_run
+          power_mean: sensor.ems_quart_home_pwr_mean
+          predict: sensor.ems_quart_home_predict
+          predict_prev: sensor.ems_quart_home_predict_prev
+
+#
+arbitrators:
+  peak_guard:
+    provides: peak_guard
+    input: [measurements, peak_limit, quarterpeak_grid]
+  surplus_loads:
+    provides: surplus_loads
+    input: [measurements, solar_surplus, peak_guard]
+  grid_charge:
+    provides: grid_charge
+    input: [measurements, peak_limit, quarterpeak_grid, solar_surplus, tariff, surplus_loads]
+  plan_charge:
+    provides: plan_charge
+    input: [measurements, peak_limit, quarterpeak_grid, battery_plan, grid_charge]
+    options:
+      previous: grid_charge
+  quarterpeak_log:
+    provides: quarterpeak
+    input: [quarterpeak_grid, quarterpeak_home]
+    options:
+      log_every_ticks: 12
+
+#
+actors:
+  quarterpeak_hass:
+    provides: quarterpeak_hass
+    input: [quarterpeak]
+  cost_hass:
+    provides: cost_hass
+    input: [cost]
+    n_ticks: 6
+  device_commands:
+    provides: device_commands
+    input: [plan_charge]
+
+#
+topology:
+  grid:
+    grid:
+      datasource:
+        power_in: sensor.dsmr_power_cons
+        power_out: sensor.dsmr_power_prod
+        tstamp: sensor.dsmr_tstamp
+        energy_in: sensor.dsmr_elek_cons
+        energy_out: sensor.dsmr_elek_prod
+        tariff: sensor.dsmr_elek_sw_tariff
+  inverter:
+    solis:
+      datasource:
+        power_out: sensor.solis_power_out
+        power_in: sensor.solis_power_in
+      settings:
+        power_out_max: 3.68
+        power_in_max: 3.68
+  solar:
+    pv_achter:
+      inverter: solis
+      datasource:
+        power_out: sensor.pv1_power
+      settings:
+        panel_tilt: 47.0
+        panel_azimuth: 60.0
+        panel_power: 0.4
+        panel_width: 1.1
+        panel_height: 1.8
+        panels_n: 11
+        panel_temp_coefficient: -0.004
+        panel_noct: 45.0
+        panel_temp_rated: 25.0
+        panel_roof_effect_coeff: 0.01
+    pv_zij:
+      inverter: solis
+      datasource:
+        power_out: sensor.pv2_power
+      settings:
+        panel_tilt: 47.0
+        panel_azimuth: 60.0
+        panel_power: 0.4
+        panel_width: 1.1
+        panel_height: 1.8
+        panels_n: 8
+        panel_temp_coefficient: -0.004
+        panel_noct: 45.0
+        panel_temp_rated: 25.0
+        panel_roof_effect_coeff: 0.01
+  battery:
+    battery_1:
+      inverter: solis
+      datasource:
+        power_in_out: sensor.dsmr_power_bat_1
+        cap_pct: sensor.battery_soc_1
+      settings:
+        power_out_max: 3.68
+        power_in_max: 3.68
+        cap_pct_min: 20.0
+        cap_pct_max: 100.0
+        energy: 6.0
+    battery_2:
+      inverter: solis
+      datasource:
+        power_in_out: sensor.dsmr_power_bat_2
+        cap_pct: sensor.battery_soc_2
+      settings:
+        power_out_max: 3.68
+        power_in_max: 3.68
+        cap_pct_min: 20.0
+        cap_pct_max: 100.0
+  home:
+    total:
+      datasource:
+        power_in: sensor.solis_home_power
+        energy_in: sensor.solis_home_energy_d
+    car:
+      functions: [consumer, consumer_ctrl, consumer_surplus]
+      datasource:
+        power_out: sensor.enovates_power
+        active: binary_sensor.ev_connected
+      settings:
+        power_in_min: 1.5
+        power_in_max: 7.0
+    washer:
+      functions: [consumer, consumer_ctrl]
+      datasource:
+        power_out: sensor.washer_power
+        active: binary_sensor.washer_running

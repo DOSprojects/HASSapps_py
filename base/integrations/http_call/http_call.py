@@ -15,15 +15,19 @@ import time
 import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
+
+if TYPE_CHECKING:
+  from core import Engine, ProjectStore
 
 
 # =============================================================================
 # GLOBALS
 # =============================================================================
 MAX_RESPONSE_BYTES = 10_000_000
+_max_response_bytes = MAX_RESPONSE_BYTES
 _host_failures: dict[str, tuple[int, float]] = {}
 
 
@@ -45,6 +49,27 @@ class HttpResponse:
 
 
 # =============================================================================
+# CONFIGURATION
+# =============================================================================
+def start_from_config(engine: Engine, store: ProjectStore) -> None:
+  """Apply the ``integrations.http_call`` settings; the requests themselves keep no connection.
+
+  Args:
+    engine (Engine): Engine that starts the integration; not used.
+    store (ProjectStore): Project configuration with the optional ``max_response_bytes`` setting.
+
+  Raises:
+    ValueError: ``max_response_bytes`` is not positive.
+  """
+  global _max_response_bytes  # pylint: disable=global-statement
+  config = store.config.get("integrations", {}).get("http_call") or {}
+  limit = int(config.get("max_response_bytes", MAX_RESPONSE_BYTES))
+  if limit <= 0:
+    raise ValueError("max_response_bytes must be positive")
+  _max_response_bytes = limit
+
+
+# =============================================================================
 # HTTP REQUESTS
 # =============================================================================
 async def request(
@@ -60,7 +85,7 @@ async def request(
   fail_after: int = 3,
   retry: float = 5,
   retry_max: float = 120,
-  max_bytes: int = MAX_RESPONSE_BYTES,
+  max_bytes: int | None = None,
   attempts: list[int] | None = None,
 ) -> HttpResponse:
   """Send an HTTP request, decode its response, and retry transient GET failures.
@@ -77,7 +102,7 @@ async def request(
     fail_after: Failures before the host circuit breaker opens.
     retry: Initial host circuit-breaker delay in seconds.
     retry_max: Maximum host circuit-breaker delay in seconds.
-    max_bytes: Largest accepted response body.
+    max_bytes: Largest accepted response body; ``None`` uses ``integrations.http_call.max_response_bytes`` from the project configuration.
     attempts: Optional mutable list updated with the one-based attempt number.
 
   Returns:
@@ -88,6 +113,7 @@ async def request(
     OSError: When the host circuit breaker is open.
     httpx.HTTPError: When the request fails or the status is not a success."""
   verb = method.upper()
+  max_bytes = _max_response_bytes if max_bytes is None else max_bytes
   if verb not in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
     raise ValueError(f"Unsupported HTTP method: {method}")
   if timeout <= 0 or retries < 0 or fail_after < 0 or retry <= 0 or retry_max < retry or max_bytes <= 0:

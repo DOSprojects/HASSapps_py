@@ -34,6 +34,17 @@ class AppExample2(App):
 
 With both apps running, `example2` produces the `ping` and `state_changed` events that `example1` receives. Tests run `example1` against a fake Home Assistant client, so no live instance is needed.
 
+## example_database: month peaks in SQLite
+
+`example_database.py` shows the `database` integration with two timers:
+
+| Handle | Trigger | Callback |
+|---|---|---|
+| `store` | `TrigState("sensor.dsmr_elek_quart_month", min_interval=3600)` | On a sensor change, reads the `peaks` attribute from the new state and appends one record to the `peak_history` table: the newest month, its peak and the mean of the latest 12 months. `min_interval` lets through at most one change per hour. Records are never updated, so each one is a persistent entry. |
+| `report` | `TrigEvery(15, 3600)` | Reads the last two records and logs them. |
+
+It needs a `main` connection in `project.yaml`, for example `integrations.database.connections: {main: {backend: sqlite, path: db_sqlite/hassapps.db}}`, and the DSMR app (or any app that publishes the same attribute). The mean stays empty until the sensor holds 12 months. Tests run it against a temporary SQLite file and a fake Home Assistant client.
+
 ## Running the examples
 
 1. List `a_demo/example1.py` and `a_demo/example2.py` in `runtime.yaml`.

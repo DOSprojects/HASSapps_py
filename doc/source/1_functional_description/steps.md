@@ -137,6 +137,9 @@ Signal conditioning: `merge_signals`, `digital_filter`, `analog_threshold`, `tim
 | `integrations.http_call.steps` | `fetch_http` | Fetch a URL into `data`. |
 | `integrations.mqtt.steps` | `write_data` | Publish `data` to a topic. |
 | `integrations.modbus.steps` | `read_buffer`, `write_data`, `write_bool` | Async: read registers into the buffer; write `data` to a register or a coil. |
+| `integrations.database.steps` | `write_row`, `read_rows` | Async: run a parameterized statement; `data` supplies the parameters, `read_rows` replaces `data` with the rows. |
+| `integrations.timeseries.steps` | `write_point`, `query_rows` | `write_point` queues `data` (fields) as a point and does not wait for the write; `query_rows` is async and replaces `data` with the rows of a Flux query. |
+| `integrations.serial.steps` | `write_bytes`, `read_line` | Async: `write_bytes` sends `data` (a str is UTF-8 encoded); `read_line` replaces `data` with the next line, without its line ending. A serial error stops the pipeline. |
 
 The Modbus steps are coroutines: call them with `await`, inside `async with steps_base.asection(...)` when you want a section.
 

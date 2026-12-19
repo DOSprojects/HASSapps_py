@@ -14,6 +14,7 @@ template:
       else none }}'
     icon: mdi:counter
     device_class: energy
+    state_class: total_increasing
     unit_of_measurement: kWh
   - name: ems_quart_grid_predict
     unique_id: ems_quart_grid_predict
@@ -45,6 +46,7 @@ template:
       else none }}'
     icon: mdi:home-clock-outline
     device_class: energy
+    state_class: total_increasing
     unit_of_measurement: kWh
   - name: ems_quart_home_predict
     unique_id: ems_quart_home_predict
@@ -67,4 +69,32 @@ template:
     state: '{{ states("sensor.ems_balance_state") if has_value("sensor.ems_balance_state")
       else none }}'
     icon: mdi:scale-balance
-    state_class: measurement
+  - name: ems_surplus_state
+    unique_id: ems_surplus_state
+    state: '{{ states("sensor.ems_surplus_state") if has_value("sensor.ems_surplus_state")
+      else none }}'
+    icon: mdi:scale-balance
+  - name: ems_plan
+    unique_id: ems_plan
+    state: '{{ states("sensor.ems_plan") if has_value("sensor.ems_plan") else none
+      }}'
+    icon: mdi:battery-clock
+  - name: ems_cost_day
+    unique_id: ems_cost_day
+    state: '{{ states("sensor.ems_cost_day") if has_value("sensor.ems_cost_day") else
+      none }}'
+    icon: mdi:cash
+    device_class: monetary
+    unit_of_measurement: EUR
+  - name: ems_cost_month
+    unique_id: ems_cost_month
+    state: '{{ states("sensor.ems_cost_month") if has_value("sensor.ems_cost_month")
+      else none }}'
+    icon: mdi:cash
+    device_class: monetary
+    unit_of_measurement: EUR
+  - name: ems_telemetry
+    unique_id: ems_telemetry
+    state: '{{ states("sensor.ems_telemetry") if has_value("sensor.ems_telemetry")
+      else none }}'
+    icon: mdi:chip

@@ -1,7 +1,7 @@
 """HTTP call pipeline steps.
 
 Steps for pipelines that call a web service. A failed request or a rejected payload ends the run with the given stop type.
-The request blocks, so run these steps from a synchronous callback (worker pool) or through `asyncio.to_thread()`.
+The steps are coroutines: await them from an asynchronous callback or pipeline.
 """
 
 # =============================================================================

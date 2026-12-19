@@ -106,9 +106,9 @@ class AppDsmr(App):
         "calc_crc": False,
         "min_telegram_length": 1101,
         "topics": {
-          "p1": {"topic": "emon01/dev/p1_raw", "interval": 15},
-          "water": {"topic": "emon01/dev/water_cons", "interval": 60},
-          "uptime": {"topic": "emon01/info/up_time", "interval": 60},
+          "p1": {"topic": "emon01/dev/p1_raw", "min_interval": 15},
+          "water": {"topic": "emon01/dev/water_cons", "min_interval": 60},
+          "uptime": {"topic": "emon01/info/up_time", "min_interval": 60},
         },
         "tolerance": {
           "cons_t1": 5,

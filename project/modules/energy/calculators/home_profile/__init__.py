@@ -1,0 +1,1 @@
+"""Rule `home_profile`."""

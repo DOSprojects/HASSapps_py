@@ -50,7 +50,7 @@ def build_app_logger(store: ProjectStore, config: AppConfig, name: str, *, conso
   Returns:
     std_logging.Logger: Configured logger with one rotating UTF-8 file handler and optionally a console handler.
   """
-  logs = store.config.get("logs", {})
+  logs = store.logs
   default_size = _parse_size(logs.get("log_size", 1_048_576))
   default_generations = int(logs.get("log_generations", 1))
   filename = config.log_file or f"{name.lower()}.log"
@@ -87,7 +87,7 @@ def setup_main_logger(store: ProjectStore) -> std_logging.Logger:
   Returns:
     std_logging.Logger: Configured engine logger.
   """
-  logs = store.config.get("logs", {})
+  logs = store.logs
   config = AppConfig(
     log_file=str(logs.get("log_main", logs.get("log_file", "main.log"))),
     log_level=str(logs.get("log_level", "INFO")),
@@ -113,7 +113,7 @@ def integration_logger(store: ProjectStore, name: str) -> std_logging.Logger:
   entry = _integration_loggers.get(name)
   if entry is not None and entry[0] == log_dir and entry[1].handlers:
     return entry[1]
-  logs = store.config.get("logs", {})
+  logs = store.logs
   level = str(logs.get("log_integration_level", logs.get("log_level", "INFO")))
   logger = build_app_logger(store, AppConfig(log_file=f"integrations/{name}.log", log_level=level), f"integration.{name}")
   _integration_loggers[name] = (log_dir, logger)
@@ -121,24 +121,26 @@ def integration_logger(store: ProjectStore, name: str) -> std_logging.Logger:
 
 
 def read_log_levels(store: ProjectStore, section: Any = None) -> dict[str, Any]:
-  """Read the effective log levels: the ``logs`` settings of project.yaml, overridden by the ``log_levels`` section of runtime.yaml.
+  """Read the effective log levels: the ``engine.logs`` settings of project.yaml, overridden by the ``log_levels`` section of runtime.yaml.
 
   Args:
     store (ProjectStore): Project configuration and paths.
     section (Any): The ``log_levels`` section when the caller has read runtime.yaml already; ``None`` reads the file.
 
   Returns:
-    dict[str, Any]: ``engine`` (engine and health logs), ``integrations`` and ``libraries`` (name to level).
+    dict[str, Any]: ``engine`` (engine and health logs), ``integrations`` (default level of the integration logs), ``integration_levels``
+      (integration name to level) and ``libraries`` (name to level).
 
   Raises:
     ValueError: A level is unknown or a section is not a mapping.
   """
-  logs = store.config.get("logs", {})
+  logs = store.logs
   base = str(logs.get("log_level", "INFO"))
-  libraries = logs.get("libraries") or {}
+  libraries = logs.get("external_libraries") or {}
   levels: dict[str, Any] = {
     "engine": base,
     "integrations": str(logs.get("log_integration_level", base)),
+    "integration_levels": {},
     "libraries": {name: str(item.get("level", "WARNING")) for name, item in libraries.items() if isinstance(item, dict)},
   }
   if section is None and store.runtime_path.is_file():
@@ -146,14 +148,19 @@ def read_log_levels(store: ProjectStore, section: Any = None) -> dict[str, Any]:
   if section:
     if not isinstance(section, dict):
       raise ValueError("log_levels must be a mapping with engine, integrations and libraries")
-    for key in ("engine", "integrations"):
-      if key in section:
-        levels[key] = str(section[key])
+    if "engine" in section:
+      levels["engine"] = str(section["engine"])
+    integrations = section.get("integrations")
+    if isinstance(integrations, dict):
+      levels["integrations"] = str(integrations.get("default", levels["integrations"]))
+      levels["integration_levels"] = {str(name): str(level) for name, level in integrations.items() if name != "default"}
+    elif integrations is not None:
+      levels["integrations"] = str(integrations)
     overrides = section.get("libraries") or {}
     if not isinstance(overrides, dict):
       raise ValueError("log_levels.libraries must map library names to levels")
     levels["libraries"].update({str(name): str(level) for name, level in overrides.items()})
-  for level in (levels["engine"], levels["integrations"], *levels["libraries"].values()):
+  for level in (levels["engine"], levels["integrations"], *levels["integration_levels"].values(), *levels["libraries"].values()):
     parse_level(level)
   return levels
 
@@ -171,8 +178,8 @@ def apply_log_levels(levels: dict[str, Any]) -> None:
     std_logging.getLogger(name).setLevel(std_logging.WARNING)
   for name in ("engine", "health"):
     std_logging.getLogger(f"hassapps.{name}").setLevel(parse_level(levels["engine"]))
-  for _, logger in _integration_loggers.values():
-    logger.setLevel(parse_level(levels["integrations"]))
+  for name, (_, logger) in _integration_loggers.items():
+    logger.setLevel(parse_level(levels["integration_levels"].get(name, levels["integrations"])))
   for name, level in levels["libraries"].items():
     std_logging.getLogger(name).setLevel(parse_level(level))
 
@@ -239,7 +246,7 @@ def _configured_level(name: str, configured: str | int) -> str | int:
   if name in ("engine", "health"):
     return _levels["engine"]
   if name.startswith("integration."):
-    return _levels["integrations"]
+    return _levels["integration_levels"].get(name.removeprefix("integration."), _levels["integrations"])
   return configured
 
 
@@ -277,10 +284,10 @@ def parse_level(level: str | int) -> int:
 
 
 def _configure_library_loggers(logs: dict[str, Any], store: ProjectStore) -> None:
-  """Apply ``logs.libraries``: per third-party logger a ``level`` (default WARNING) and an optional ``integration`` log to route to."""
-  libraries = logs.get("libraries") or {}
+  """Apply ``engine.logs.external_libraries``: per third-party logger a ``level`` (default WARNING) and an optional ``integration`` log to route to."""
+  libraries = logs.get("external_libraries") or {}
   if not isinstance(libraries, dict) or not all(isinstance(item, dict) for item in libraries.values()):
-    raise ValueError("logs.libraries must map each library name to a mapping with 'level' and 'integration'")
+    raise ValueError("engine.logs.external_libraries must map each library name to a mapping with 'level' and 'integration'")
   for name, setting in libraries.items():
     logger = std_logging.getLogger(name)
     logger.setLevel(parse_level(_levels.get("libraries", {}).get(name, setting.get("level", "WARNING"))))

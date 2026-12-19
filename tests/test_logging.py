@@ -25,8 +25,7 @@ class LoggingTests(unittest.TestCase):
       store = ProjectStore.from_config(
         root,
         {
-          "engine": {"app_dir": "apps", "integration_dir": "integrations", "module_dir": "modules"},
-          "logs": {"log_dir": "logs"},
+          "engine": {"app_dir": "apps", "integration_dir": "integrations", "module_dir": "modules", "logs": {"log_dir": "logs"}},
         },
         {},
       )
@@ -60,8 +59,12 @@ class LoggingTests(unittest.TestCase):
       store = ProjectStore.from_config(
         root,
         {
-          "engine": {"app_dir": "apps", "integration_dir": "integrations", "module_dir": "modules"},
-          "logs": {"log_dir": "logs", "log_main": "runtime.log", "libraries": {"pymodbus": {"integration": "modbus"}}},
+          "engine": {
+            "app_dir": "apps",
+            "integration_dir": "integrations",
+            "module_dir": "modules",
+            "logs": {"log_dir": "logs", "log_main": "runtime.log", "external_libraries": {"pymodbus": {"integration": "modbus"}}},
+          },
         },
         {},
       )
@@ -91,8 +94,12 @@ class LoggingTests(unittest.TestCase):
       store = ProjectStore.from_config(
         root,
         {
-          "engine": {"app_dir": "apps", "integration_dir": "integrations", "module_dir": "modules"},
-          "logs": {"libraries": {"httpx": {"level": "ERROR"}, "pymodbus": {"level": "DEBUG"}, "httpcore": {}}},
+          "engine": {
+            "app_dir": "apps",
+            "integration_dir": "integrations",
+            "module_dir": "modules",
+            "logs": {"external_libraries": {"httpx": {"level": "ERROR"}, "pymodbus": {"level": "DEBUG"}, "httpcore": {}}},
+          },
         },
         {},
       )
@@ -118,7 +125,7 @@ class LoggingTests(unittest.TestCase):
       root = Path(directory)
       store = ProjectStore.from_config(
         root,
-        {"engine": {"app_dir": "apps", "integration_dir": "integrations", "module_dir": "modules"}, "logs": {"log_level": "INFO"}},
+        {"engine": {"app_dir": "apps", "integration_dir": "integrations", "module_dir": "modules", "logs": {"log_level": "INFO"}}},
         {},
       )
       logger = setup_main_logger(store)
@@ -131,6 +138,11 @@ class LoggingTests(unittest.TestCase):
         apply_log_levels(read_log_levels(store, {}))
         self.assertEqual(logger.level, logging.INFO)
         self.assertEqual(logging.getLogger("pymodbus").level, logging.WARNING)
+        apply_log_levels(read_log_levels(store, {"integrations": {"default": "WARNING", "mqtt": "DEBUG"}}))
+        self.assertEqual(integration_logger(store, "mqtt").level, logging.DEBUG)
+        self.assertEqual(integration_logger(store, "hass").level, logging.WARNING)
+        apply_log_levels(read_log_levels(store, {"integrations": "ERROR"}))
+        self.assertEqual(integration_logger(store, "mqtt").level, logging.ERROR)
       finally:
         close_logger(logger)
         close_integration_loggers()

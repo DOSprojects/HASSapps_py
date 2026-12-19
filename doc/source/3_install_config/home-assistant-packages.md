@@ -38,4 +38,4 @@ Copy the generated files to the `packages/` folder of the Home Assistant configu
 
 ## Keeping apps and packages aligned
 
-Entity names in the apps must match the packages. When an app gains or renames an entity, change its source file, run the packager and update the Home Assistant copy. A test of the app that checks its entity names against the source file catches drift early (see `tests/test_devices_app.py`).
+Entity names in the apps must match the packages. When an app gains or renames an entity, change its source file, run the packager and update the Home Assistant copy. A test of the app that checks its entity names against the source file catches drift early (see `tests/apps/test_devices_app.py`).
