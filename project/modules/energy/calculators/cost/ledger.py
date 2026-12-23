@@ -10,10 +10,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from datetime import datetime
-from typing import Any
-
-FIELDS = ("import_kwh", "export_kwh", "home_kwh", "pv_kwh", "unpriced_kwh", "cost", "savings_pv", "savings_battery")
-
+from typing import Any, ClassVar
 
 
 # =============================================================================
@@ -21,17 +18,20 @@ FIELDS = ("import_kwh", "export_kwh", "home_kwh", "pv_kwh", "unpriced_kwh", "cos
 # =============================================================================
 @dataclass
 class Totals:
-  """Sums over a day or a month.
+  """Sums of grid energy and costs for one calendar day or month.
 
   Attributes:
-    import_kwh: Energy taken from the grid.
-    export_kwh: Energy fed to the grid.
-    home_kwh: Energy used by the home.
-    pv_kwh: Energy produced by PV.
-    unpriced_kwh: Grid energy of readings without a price; it is not in the cost or the savings.
-    cost: Import cost minus export income.
-    savings_pv: Cost saved by the PV: the cost without PV and battery minus the cost without battery.
-    savings_battery: Cost saved by the battery: the cost without battery minus the actual cost."""
+    FIELDS: ClassVar. Dataclass field names accepted when restoring totals.
+    import_kwh: Energy imported from the grid, in kWh.
+    export_kwh: Energy exported to the grid, in kWh.
+    home_kwh: Household energy consumption, in kWh.
+    pv_kwh: PV energy production, in kWh.
+    unpriced_kwh: Grid energy whose price was unavailable, in kWh.
+    cost: Import cost minus export income, in the configured currency.
+    savings_pv: Savings attributable to PV compared with no PV or battery.
+    savings_battery: Savings attributable to the battery compared with no battery."""
+
+  FIELDS: ClassVar[tuple[str, ...]] = ("import_kwh", "export_kwh", "home_kwh", "pv_kwh", "unpriced_kwh", "cost", "savings_pv", "savings_battery")
 
   import_kwh: float = 0.0
   export_kwh: float = 0.0
@@ -48,19 +48,33 @@ class Totals:
 
   @classmethod
   def from_state(cls, state: Any) -> Totals:
-    """Return sums from a stored mapping; an unusable value gives zeros for that field."""
+    """Restore totals from a mapping, using zero for missing or non-finite fields.
+
+    Args:
+      state: Previously serialized totals mapping.
+
+    Returns:
+      A totals instance populated with valid numeric fields."""
     values = state if isinstance(state, Mapping) else {}
-    return cls(**{name: float(values[name]) if _is_number(values.get(name)) else 0.0 for name in FIELDS})
+    return cls(**{name: float(values[name]) if _is_number(values.get(name)) else 0.0 for name in cls.FIELDS})
 
 
 class CostLedger:
-  """Running totals of the current day and month."""
+  """Accumulate power readings into current-day and current-month energy and cost totals.
+
+  Attributes:
+    max_gap: Maximum interval counted between readings, in seconds.
+    day: Totals for the current local calendar day.
+    month: Totals for the current local calendar month.
+    _day_key: Internal. Calendar-day key currently represented by ``day``.
+    _month_key: Internal. Calendar-month key currently represented by ``month``.
+    _last: Internal. Timestamp of the previous reading."""
 
   def __init__(self, max_gap: int = 300) -> None:
-    """Create an empty ledger.
+    """Create an empty daily and monthly ledger.
 
     Args:
-      max_gap (int): Longest span in seconds that one reading stands for; a longer gap, for example a restart, is not counted."""
+      max_gap: Longest interval in seconds that a reading may represent; longer gaps are ignored."""
     self.max_gap = max_gap
     self.day = Totals()
     self.month = Totals()
@@ -78,21 +92,21 @@ class CostLedger:
     import_price: float | None,
     export_price: float | None,
   ) -> bool:
-    """Count one reading over the time since the previous one.
+    """Integrate one power reading over the interval since the previous reading.
 
-    A day or month change starts new totals first. A reading with a missing or non-finite power only moves the clock.
+    A calendar change resets the affected totals before integration. Missing or non-finite power only advances the reading clock.
 
     Args:
-      moment (datetime): Local time of the reading.
-      grid_in (float | None): Power taken from the grid.
-      grid_out (float | None): Power fed to the grid.
-      home (float | None): Home power.
-      pv (float | None): PV power.
-      import_price (float | None): Import price now, None when unknown.
-      export_price (float | None): Export price now, None when unknown.
+      moment: Local timestamp of the reading.
+      grid_in: Power imported from the grid, in kW.
+      grid_out: Power exported to the grid, in kW.
+      home: Household consumption power, in kW.
+      pv: PV production power, in kW.
+      import_price: Import price per kWh, or None when unavailable.
+      export_price: Export price per kWh, or None when unavailable.
 
     Returns:
-      bool: True when a day or month change reset totals."""
+      True when a calendar-day or calendar-month rollover reset totals."""
     rolled = self._roll(moment)
     previous, self._last = self._last, moment
     values = (grid_in, grid_out, home, pv)
@@ -121,7 +135,13 @@ class CostLedger:
     return rolled
 
   def _roll(self, moment: datetime) -> bool:
-    """Start new totals when the day or month of the moment differs from the stored one."""
+    """Reset day and month totals when the timestamp enters a new calendar period.
+
+    Args:
+      moment: Local timestamp used to determine the calendar keys.
+
+    Returns:
+      True when an existing day or month total was rolled over."""
     day, month = moment.strftime("%Y-%m-%d"), moment.strftime("%Y-%m")
     rolled = False
     if month != self._month_key:
@@ -139,14 +159,14 @@ class CostLedger:
     return {"day_key": self._day_key, "month_key": self._month_key, "day": self.day.to_state(), "month": self.month.to_state()}
 
   def load_state(self, state: Any, moment: datetime) -> bool:
-    """Restore totals from a stored mapping, keeping only those of the current day and month.
+    """Restore serialized totals that belong to the supplied current day and month.
 
     Args:
-      state (Any): Mapping from ``to_state``.
-      moment (datetime): Local time now.
+      state: Mapping previously returned by ``to_state``.
+      moment: Current local timestamp.
 
     Returns:
-      bool: True when the state was usable; an unusable one leaves the ledger empty."""
+      True when the stored structure is usable; invalid structure leaves the ledger empty."""
     if not isinstance(state, Mapping) or not isinstance(state.get("day_key"), str) or not isinstance(state.get("month_key"), str):
       return False
     if state["month_key"] == moment.strftime("%Y-%m"):
@@ -157,5 +177,11 @@ class CostLedger:
 
 
 def _is_number(value: Any) -> bool:
-  """Tell whether a value is a finite number and not a bool."""
+  """Return whether a value is a finite integer or float, excluding booleans.
+
+  Args:
+    value: Candidate numeric value.
+
+  Returns:
+    True for finite non-boolean numbers."""
   return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)

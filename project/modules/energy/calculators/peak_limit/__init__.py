@@ -1,1 +1,1 @@
-"""Rule `peak_limit`."""
+﻿"""Rule `peak_limit`."""

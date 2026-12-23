@@ -1,1 +1,1 @@
-"""Rule `plan_charge`."""
+﻿"""Rule `plan_charge`."""

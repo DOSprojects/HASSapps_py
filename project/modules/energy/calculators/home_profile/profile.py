@@ -1,4 +1,4 @@
-"""Household consumption profile: the expected home power for each hour of the week.
+﻿"""Household consumption profile: the expected home power for each hour of the week.
 
 ``ConsumptionProfile`` collects power samples, and when an hour ends it folds the hour mean into the slot of its weekday and hour. A slot
 is a running mean over at most ``weeks`` weeks, so the profile follows changes in the household slowly. An hour with fewer than
@@ -15,18 +15,22 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from datetime import date, datetime
-from typing import Any
-
-SLOTS = 7 * 24
-STATE_VERSION = 1
+from typing import Any, ClassVar
 
 
 class ConsumptionProfile:
   """Expected power per weekday and hour.
 
   Attributes:
-    weeks: Most weeks a slot averages over.
-    min_samples: Fewest samples an hour needs to be counted."""
+    _SLOTS: Number of weekday-hour slots in the profile.
+    _STATE_VERSION: Serialized profile schema version.
+    weeks: Maximum number of weekly observations averaged per slot.
+    min_samples: Minimum samples required to commit a completed hour.
+    values: Running mean power in kW for each weekday-hour slot.
+    counts: Number of committed weeks represented by each slot.
+    _hour: Internal. Date and hour currently collecting samples.
+    _sum: Internal. Sum of samples in the current hour, in kW.
+    _samples: Internal. Number of samples collected in the current hour."""
 
   def __init__(self, weeks: int = 8, min_samples: int = 30) -> None:
     """Create an empty profile.
@@ -36,11 +40,14 @@ class ConsumptionProfile:
       min_samples (int): Fewest samples an hour needs to be counted."""
     self.weeks = weeks
     self.min_samples = min_samples
-    self.values = [0.0] * SLOTS
-    self.counts = [0] * SLOTS
+    self.values = [0.0] * self._SLOTS
+    self.counts = [0] * self._SLOTS
     self._hour: tuple[date, int] | None = None
     self._sum = 0.0
     self._samples = 0
+
+  _SLOTS: ClassVar[int] = 7 * 24
+  _STATE_VERSION: ClassVar[int] = 1
 
   def add(self, moment: datetime, power: float | None) -> bool:
     """Add one power sample; a sample that is None or not finite is skipped.
@@ -62,7 +69,10 @@ class ConsumptionProfile:
     return committed
 
   def _commit(self) -> bool:
-    """Fold the finished hour into its slot; False when there is no hour or it has too few samples."""
+    """Fold the finished hour into its slot; False when there is no hour or it has too few samples.
+
+    Returns:
+      bool: True when a completed hour was committed to the profile."""
     if self._hour is None or self._samples < self.min_samples:
       return False
     slot = self._hour[0].weekday() * 24 + self._hour[1]
@@ -72,13 +82,17 @@ class ConsumptionProfile:
     return True
 
   def expected(self, moment: datetime) -> float | None:
-    """Return the expected power in kW for the weekday and hour of the moment, None when that slot has no data."""
+    """Return the expected power in kW for the weekday and hour of the moment, None when that slot has no data.
+
+    Args:
+      moment: Local date and time whose weekday-hour slot is queried."""
     slot = moment.weekday() * 24 + moment.hour
     return self.values[slot] if self.counts[slot] else None
 
   def to_state(self) -> dict[str, Any]:
     """Return the profile as a JSON-compatible mapping."""
-    return {"version": STATE_VERSION, "weeks": self.weeks, "slots": [[round(value, 4), count] for value, count in zip(self.values, self.counts, strict=True)]}
+    slots = [[round(value, 4), count] for value, count in zip(self.values, self.counts, strict=True)]
+    return {"version": self._STATE_VERSION, "weeks": self.weeks, "slots": slots}
 
   def load_state(self, state: Any) -> bool:
     """Restore the profile from ``to_state`` output.
@@ -88,8 +102,8 @@ class ConsumptionProfile:
 
     Returns:
       bool: True when restored; False when the mapping is not valid, in which case the profile is left as it was."""
-    slots = state.get("slots") if isinstance(state, Mapping) and state.get("version") == STATE_VERSION else None
-    if not isinstance(slots, list) or len(slots) != SLOTS:
+    slots = state.get("slots") if isinstance(state, Mapping) and state.get("version") == self._STATE_VERSION else None
+    if not isinstance(slots, list) or len(slots) != self._SLOTS:
       return False
     values: list[float] = []
     counts: list[int] = []

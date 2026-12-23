@@ -1,1 +1,1 @@
-"""Rule `solar_surplus`."""
+﻿"""Rule `solar_surplus`."""

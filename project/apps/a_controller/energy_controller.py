@@ -15,7 +15,7 @@ from typing import Any
 from core import App, AppConfig, TrigEvent, TrigEvery
 from energy.config import Config
 from energy.model import EnergyModel
-from energy.registry import REGISTRY
+from energy.registry import COMMANDING, REGISTRY
 from energy.rule import Rule
 from energy.sequencer import Sequencer
 
@@ -50,13 +50,15 @@ class AppEnergyController(App):
 
     Raises:
       ValueError: The settings, the topology or a rule is invalid."""
-    config = Config.parse(self.ctx.config.settings, {role: set(rules) for role, rules in REGISTRY.items()})
+    config = Config.parse(self.ctx.config.settings, {role: set(rules) for role, rules in REGISTRY.items()}, COMMANDING)
     model = EnergyModel(config.topology, config.settings)
     self.ctx.state["sequencer"] = Sequencer.build(config, REGISTRY, self.ctx, model, self.logger)
     model.validate()
     self.ctx.state["tick"] = 0
+    # Register event callbacks for each rule that listens to an event.
     for event, rules in self.ctx.state["sequencer"].event_rules().items():
       self.add_handle(f"event_{event}", TrigEvent(event), self._event_callback(rules))
+    # Register the base tick callback.
     self.add_handle("tick", TrigEvery(1, config.tick_seconds), AppEnergyController.on_energy_tick)
 
   @staticmethod

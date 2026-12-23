@@ -15,7 +15,6 @@ import datetime
 import json
 import logging
 import re
-import time
 import urllib.parse
 from collections.abc import Coroutine, Mapping
 from typing import Any
@@ -25,6 +24,7 @@ import websockets
 from core.backoff import Backoff
 from core.engine import Engine
 
+from .values import StateReaders, entity_age
 # =============================================================================
 # GLOBALS
 # =============================================================================
@@ -52,8 +52,10 @@ class HassError(RuntimeError):
 # =============================================================================
 # HOME ASSISTANT CLIENT
 # =============================================================================
-class HomeAssistantClient:
+class HomeAssistantClient(StateReaders):
   """Reconnecting Home Assistant client owned by an engine.
+
+  Besides ``get_state`` it offers the typed readers of ``StateReaders`` (``get_float``, ``get_bool`` and so on) on the cached states.
 
   Attributes:
     connected: Whether an authenticated WebSocket is active.
@@ -231,7 +233,7 @@ class HomeAssistantClient:
         engine.link_fail(name, f"state is {state.get('state')}")
       else:
         expected = float(link["expect_every"])
-        age = _entity_age(state) if expected > 0 else None
+        age = entity_age(state) if expected > 0 else None
         if age is not None and age > expected:
           engine.link_fail(name, f"no update for {round(age)} s")
         else:
@@ -804,26 +806,6 @@ def _check_entity(entity_id: str) -> None:
     ValueError: When entity_id does not match the required format."""
   if not re.match(r"^[a-z0-9_]+\.[a-z0-9_]+$", entity_id):
     raise ValueError(f"Invalid entity id: {entity_id}")
-
-
-def _entity_age(state: dict[str, Any]) -> float | None:
-  """Calculate the age of a Home Assistant entity update.
-
-  Args:
-    state: Entity state containing an ISO ``last_updated`` value.
-
-  Returns:
-    float | None: Age in seconds, or None when the timestamp is absent or invalid."""
-  raw = state.get("last_updated")
-  if not raw:
-    return None
-  try:
-    updated = datetime.datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-  except ValueError:
-    return None
-  if updated.tzinfo is None:
-    updated = updated.replace(tzinfo=datetime.UTC)
-  return max(0.0, time.time() - updated.timestamp())
 
 
 # =============================================================================

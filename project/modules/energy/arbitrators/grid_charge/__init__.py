@@ -1,1 +1,1 @@
-"""Rule `grid_charge`."""
+﻿"""Rule `grid_charge`."""

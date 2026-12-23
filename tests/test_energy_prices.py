@@ -197,7 +197,7 @@ class EnergyPricesAppTests(unittest.IsolatedAsyncioTestCase):
       hass = FakeHass()
       app = await self._app(hass, Path(directory))
       await app.on_prices_save({"request_id": "r1", **document(electricity=[version("2026-03-01"), version("2026-01-01")], gas=[]), "metadata": {}})
-      written = json.loads((Path(directory) / "db_persist" / "energy_prices.json").read_text(encoding="utf-8"))
+      written = json.loads((Path(directory) / "db_persistent" / "energy_prices.json").read_text(encoding="utf-8"))
       self.assertEqual([item["from"] for item in written["electricity"]], ["2026-01-01", "2026-03-01"])
       state, attributes = hass.states["sensor.ems_prices"]
       self.assertEqual(state, 2)
@@ -211,7 +211,7 @@ class EnergyPricesAppTests(unittest.IsolatedAsyncioTestCase):
       hass = FakeHass()
       app = await self._app(hass, Path(directory))
       await app.on_prices_save({"request_id": "r1", **document()})
-      path = Path(directory) / "db_persist" / "energy_prices.json"
+      path = Path(directory) / "db_persistent" / "energy_prices.json"
       before = path.read_text(encoding="utf-8")
       broken = version("2026-02-01")
       broken["supplier"]["import_day"] = "six"
@@ -238,7 +238,7 @@ class EnergyPricesAppTests(unittest.IsolatedAsyncioTestCase):
       app = await self._app(hass, Path(directory))
       await app.on_prices_publish({})
       self.assertEqual(hass.states["sensor.ems_prices"][0], 0)
-      path = Path(directory) / "db_persist" / "energy_prices.json"
+      path = Path(directory) / "db_persistent" / "energy_prices.json"
       path.parent.mkdir()
       path.write_text(json.dumps({"schema": 1, "versions": [{"from": "nope"}], "calendar": calendar()}), encoding="utf-8")
       await app.on_prices_publish({})

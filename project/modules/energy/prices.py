@@ -1,16 +1,16 @@
-"""Energy price file: the contract prices of electricity and gas as dated versions, the low tariff calendar and the usage inputs.
+﻿"""Energy price file: the contract prices of electricity and gas as dated versions, the low tariff calendar and the usage inputs.
 
 One version holds the prices that apply from its ``from`` date (``YYYY-MM-DD``, normally the first of a month); a month without a
 version uses the latest earlier one. Electricity and gas each have their own versions. Prices are in euro cents per kWh unless the field name
 says otherwise (``_year`` is EUR per year, ``_month`` EUR per month, ``capacity_tariff`` EUR per kW per year). The ``calendar`` holds, per
 weekday, four low tariff windows; a window with empty ``start`` and ``end`` is not used. A window stays within one day: ``end`` is after ``start``
-and may be ``24:00``. ``usage`` holds the undated inputs: meter readings, injection, capacity, gas volume and inverter size. The VAT in percent is a levy of each dated version.
+and may be ``24:00``. ``usage`` holds undated meter readings, injection, capacity, gas volume and inverter size. The VAT is a percentage on each dated version.
 The document is plain JSON::
 
   {"schema": 2,
    "electricity": [{"from": "2026-01-01", "supplier": {...}, "network": {...}, "levies": {...}}],
    "gas": [{"from": "2026-01-01", "supplier": {...}, "network": {...}, "levies": {...}}],
-   "calendar": {"mon": [{"start": "01:00", "end": "07:00"}, {"start": "22:00", "end": "24:00"}, {"start": "", "end": ""}, {"start": "", "end": ""}], "sat": [{"start": "", "end": ""}, ...], ...},
+   "calendar": {"mon": [{"start": "01:00", "end": "07:00"}, {"start": "22:00", "end": "24:00"}, ...], "sat": [{"start": "", "end": ""}, ...], ...},
    "usage": {"consumption_day": 0, ..., "inverter_kva": 0}}
 
 ``validate_prices`` lists every problem of a document, and ``PriceStore`` reads and writes it through any ``Storage`` (for example
@@ -30,11 +30,17 @@ class Storage(Protocol):
   """Keeps one JSON value, for example ``modules.persist.Persist``."""
 
   def load(self, default: Any = None) -> Any:
-    """Return the stored value, ``default`` when there is none."""
+    """Return the stored value, ``default`` when there is none.
+
+    Args:
+      default: Value returned when nothing is stored."""
     ...
 
   def save(self, value: Any) -> bool:
-    """Store the value and return whether it succeeded."""
+    """Store the value and return whether it succeeded.
+
+    Args:
+      value: Value to store."""
     ...
 
 SCHEMA = 2
@@ -67,22 +73,17 @@ DEFAULT_VAT = 6
 VERSION_KEYS = {"from", *SECTIONS["electricity"]}
 WINDOWS = 4
 
-
 def empty_calendar() -> dict[str, list[dict[str, str]]]:
   """Return a calendar without any low tariff window."""
   return {day: [{"start": "", "end": ""} for _ in range(WINDOWS)] for day in DAY_NAMES}
-
 
 def empty_usage() -> dict[str, float]:
   """Return usage inputs of zero."""
   return dict.fromkeys(USAGE_KEYS, 0)
 
-
 def empty_document() -> dict[str, Any]:
   """Return a document without versions."""
   return {"schema": SCHEMA, "electricity": [], "gas": [], "calendar": empty_calendar(), "usage": empty_usage()}
-
-
 
 # =============================================================================
 # VALIDATION
@@ -94,18 +95,31 @@ class PriceError(ValueError):
     problems: Every problem found, one text each."""
 
   def __init__(self, problems: list[str]) -> None:
-    """Keep the problems and summarize the first ones in the message."""
+    """Keep the problems and summarize the first ones in the message.
+
+    Args:
+      problems: The problems to keep."""
     super().__init__("; ".join(problems[:5]))
     self.problems = problems
 
-
 def _is_number(value: Any) -> bool:
-  """Tell whether a value is a finite number between 0 and ``MAX_VALUE`` and not a bool."""
+  """Tell whether a value is a finite number between 0 and ``MAX_VALUE`` and not a bool.
+
+  Args:
+    value: Value to test.
+
+  Returns:
+    Whether the value is valid."""
   return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and 0 <= value <= MAX_VALUE
 
-
 def _is_date(value: Any) -> bool:
-  """Tell whether a value is a date text ``YYYY-MM-DD``."""
+  """Tell whether a value is a date text ``YYYY-MM-DD``.
+
+  Args:
+    value: Value to test.
+
+  Returns:
+    Whether the value is a valid date."""
   if not isinstance(value, str) or len(value) != 10:
     return False
   try:
@@ -114,9 +128,17 @@ def _is_date(value: Any) -> bool:
     return False
   return True
 
-
 def _check_time(where: str, value: Any, problems: list[str], allow_midnight: bool = False) -> bool:
-  """Append a problem unless the value is a time ``HH:MM``; ``24:00`` is accepted when ``allow_midnight``. Return whether it is valid."""
+  """Append a problem unless the value is a time ``HH:MM``; ``24:00`` is accepted when ``allow_midnight``. Return whether it is valid.
+
+  Args:
+    where: Path of the value used in problem messages.
+    value: Time value to check.
+    problems: List to which problems are appended.
+    allow_midnight: Whether ``24:00`` is accepted.
+
+  Returns:
+    Whether the time is valid."""
   if allow_midnight and value == "24:00":
     return True
   parts = value.split(":") if isinstance(value, str) else []
@@ -125,9 +147,12 @@ def _check_time(where: str, value: Any, problems: list[str], allow_midnight: boo
     return False
   return True
 
-
 def _check_calendar(raw: Any, problems: list[str]) -> None:
-  """Check the low tariff calendar: every weekday has ``WINDOWS`` windows, each with a ``start`` and ``end`` that are both a time or both empty."""
+  """Check the low tariff calendar: every weekday has ``WINDOWS`` windows, each with a ``start`` and ``end`` that are both a time or both empty.
+
+  Args:
+    raw: The unvalidated value.
+    problems: List to which problems are appended."""
   if not isinstance(raw, dict):
     problems.append("calendar: must be an object")
     return
@@ -156,9 +181,17 @@ def _check_calendar(raw: Any, problems: list[str]) -> None:
       if valid_start and valid_end and str(end) <= str(start):
         problems.append(f"{where}: end must be after start")
 
-
 def _check_version(where: str, raw: Any, sections: dict[str, tuple[str, ...]], problems: list[str]) -> str | None:
-  """Check one version against the sections of its kind and return its ``from`` date text, None when that is invalid."""
+  """Check one version against the sections of its kind and return its ``from`` date text, None when that is invalid.
+
+  Args:
+    where: Path of the value used in problem messages.
+    raw: The unvalidated version.
+    sections: Section names and their required fields for the version kind.
+    problems: List to which problems are appended.
+
+  Returns:
+    The ``from`` date, or None when invalid."""
   if not isinstance(raw, dict):
     problems.append(f"{where}: must be an object")
     return None
@@ -182,9 +215,13 @@ def _check_version(where: str, raw: Any, sections: dict[str, tuple[str, ...]], p
         problems.append(f"{where}.{section}.vat: must be a percentage from 0 to {MAX_VAT:g}, for example 6 (= 6%)")
   return start
 
-
 def _check_versions(name: str, raw: Any, problems: list[str]) -> None:
-  """Check the list of dated versions of ``electricity`` or ``gas``: a list, within the limit, without a date twice."""
+  """Check the list of dated versions of ``electricity`` or ``gas``: a list, within the limit, without a date twice.
+
+  Args:
+    name: Name of the result.
+    raw: The unvalidated value.
+    problems: List to which problems are appended."""
   if not isinstance(raw, list):
     problems.append(f"{name}: must be a list")
     return
@@ -200,9 +237,12 @@ def _check_versions(name: str, raw: Any, problems: list[str]) -> None:
       problems.append(f"{name}[{index}].from: {start} occurs twice")
     seen.add(start)
 
-
 def _check_usage(raw: Any, problems: list[str]) -> None:
-  """Check the usage inputs: every key is a number."""
+  """Check the usage inputs: every key is a number.
+
+  Args:
+    raw: The unvalidated value.
+    problems: List to which problems are appended."""
   if not isinstance(raw, dict):
     problems.append("usage: must be an object")
     return
@@ -211,7 +251,6 @@ def _check_usage(raw: Any, problems: list[str]) -> None:
   for key in USAGE_KEYS:
     if not _is_number(raw.get(key)):
       problems.append(f"usage.{key}: must be a number from 0 to {MAX_VALUE:g}")
-
 
 def validate_prices(document: Any) -> list[str]:
   """Validate a price document and list every problem.
@@ -234,9 +273,11 @@ def validate_prices(document: Any) -> list[str]:
     _check_versions(name, document.get(name), problems)
   return problems
 
-
 def normalize_prices(document: dict[str, Any]) -> dict[str, Any]:
-  """Return the document with its versions sorted by start date; the document must be valid."""
+  """Return the document with its versions sorted by start date; the document must be valid.
+
+  Args:
+    document: The price document."""
   return {
     "schema": SCHEMA,
     "electricity": sorted(document["electricity"], key=lambda version: version["from"]),
@@ -245,15 +286,26 @@ def normalize_prices(document: dict[str, Any]) -> dict[str, Any]:
     "usage": {key: document["usage"][key] for key in USAGE_KEYS},
   }
 
-
 # =============================================================================
 # SCHEMA 1 CONVERSION
 # =============================================================================
 def _convert_version(old: dict[str, Any]) -> dict[str, Any]:
-  """Convert one schema 1 version (EUR per kWh, capacity per month) to an electricity version (euro cents per kWh, capacity per year)."""
+  """Convert one schema 1 version (EUR per kWh, capacity per month) to an electricity version (euro cents per kWh, capacity per year).
+
+  Args:
+    old: The schema 1 version.
+
+  Returns:
+    The electricity version."""
   supplier, network, levies = old["supplier"], old["network"], old["levies"]
   def cents(value: float) -> float:
-    """Convert EUR to euro cents."""
+    """Convert EUR to euro cents.
+
+    Args:
+      value: Amount in euro.
+
+    Returns:
+      The amount in euro cents."""
     return round(value * 100, 6)
 
   return {
@@ -284,12 +336,20 @@ def _convert_version(old: dict[str, Any]) -> dict[str, Any]:
     },
   }
 
-
 def convert_schema1(document: Any) -> Any:
   """Convert a schema 1 document to schema 2, or return anything else unchanged (validation then reports it).
 
   The old versions become electricity versions with their own VAT, and gas and the usage inputs start empty.
-  Imbalance costs have no place in the new schema and are dropped; the single export price becomes ``export_single``."""
+  Imbalance costs have no place in the new schema and are dropped; the single export price becomes ``export_single``.
+
+  Args:
+    document: The price document.
+
+  Returns:
+    The schema 2 document, or the unchanged value.
+
+  Raises:
+    PriceError: A schema 1 file could not be converted."""
   if not isinstance(document, dict) or document.get("schema") != 1:
     return document
   versions = document.get("versions")
@@ -301,12 +361,17 @@ def convert_schema1(document: Any) -> Any:
     raise PriceError([f"schema 1 file could not be converted: {error!r}"]) from error
   return {**empty_document(), "electricity": electricity, "calendar": document.get("calendar")}
 
-
 def _upgrade_stored(document: Any) -> Any:
   """Bring a document stored by an earlier build up to date.
 
   Weekdays with fewer than ``WINDOWS`` windows get unused windows, retired usage keys are dropped, and a version without VAT takes the
-  document-wide ``usage.vat`` (or the default) that earlier builds kept."""
+  document-wide ``usage.vat`` (or the default) that earlier builds kept.
+
+  Args:
+    document: The price document.
+
+  Returns:
+    The upgraded document."""
   if not isinstance(document, dict):
     return document
   usage = document.get("usage")
@@ -317,15 +382,22 @@ def _upgrade_stored(document: Any) -> Any:
       versions = document.get(kind)
       if isinstance(versions, list):
         document[kind] = [
-          {**item, "levies": {**item["levies"], "vat": item["levies"].get("vat", old_vat)}} if isinstance(item, dict) and isinstance(item.get("levies"), dict) else item
+          (
+            {**item, "levies": {**item["levies"], "vat": item["levies"].get("vat", old_vat)}}
+            if isinstance(item, dict) and isinstance(item.get("levies"), dict)
+            else item
+          )
           for item in versions
         ]
   calendar = document.get("calendar")
   if not isinstance(calendar, dict):
     return document
-  padded = {day: windows + [{"start": "", "end": ""} for _ in range(WINDOWS - len(windows))] if isinstance(windows, list) else windows for day, windows in calendar.items()}
+  padded = {
+    day: windows + [{"start": "", "end": ""} for _ in range(WINDOWS - len(windows))]
+    if isinstance(windows, list) else windows
+    for day, windows in calendar.items()
+  }
   return {**document, "calendar": padded}
-
 
 # =============================================================================
 # STORE
@@ -334,7 +406,10 @@ class PriceStore:
   """Read and write the price document through a ``Storage``; only valid documents are stored."""
 
   def __init__(self, storage: Storage) -> None:
-    """Keep the storage; the file is created on the first save."""
+    """Keep the storage; the file is created on the first save.
+
+    Args:
+      storage: Storage that keeps the document."""
     self._storage = storage
 
   def load(self) -> dict[str, Any]:
@@ -353,6 +428,12 @@ class PriceStore:
 
   def save(self, document: Any) -> dict[str, Any]:
     """Validate and store a document and return the stored form.
+
+    Args:
+      document: The price document to validate and store.
+
+    Returns:
+      The stored document.
 
     Raises:
       PriceError: The document is invalid; nothing is written.

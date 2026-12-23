@@ -1,6 +1,6 @@
-"""Arbitrator ``grid_charge``: charge the batteries from the solar surplus and, in the night tariff boost mode, from the grid.
+﻿"""Arbitrator ``grid_charge``: charge the batteries from the solar surplus and, in the night tariff boost mode, from the grid.
 
-Extends the result of the earlier arbitrator, see ``charging.py``. Extra inputs: ``surplus`` (default ``solar_surplus``) and ``tariff`` (default
+Extends the result of the earlier arbitrator, see ``charge_arbitrator.py``. Extra inputs: ``surplus`` (default ``solar_surplus``) and ``tariff`` (default
 ``tariff``); extra options: ``mode`` (default ``mode``) and ``policy`` (default ``policy``), the settings that hold the balance mode and the
 charge policy. The policy ``solar_first`` serves the solar surplus before the grid; any other policy prefers the grid during the low tariff.
 
@@ -15,31 +15,50 @@ stays."""
 from __future__ import annotations
 
 from math import inf
-from typing import Any
+from typing import Any, ClassVar
 
 # OWN MODULES
-from ...charging import ChargeArbitrator
+from ..charge_arbitrator import ChargeArbitrator
 
 
 # =============================================================================
 # GRID CHARGE ARBITRATOR CLASS
 # =============================================================================
 class GridCharge(ChargeArbitrator):
-  """Charge the batteries from the solar surplus or in the low tariff."""
+  """Charge the batteries from the solar surplus or in the low tariff.
 
-  EXTRA_NAMES = {"surplus": "solar_surplus", "tariff": "tariff", "mode": "mode", "policy": "policy"}
-  NOT_INPUT = ("grid", "mode", "policy")
-  OPTIONS = frozenset({"charge_min", "min_remaining_s", "previous", "measurements", "limit", "peak", "grid", *EXTRA_NAMES})
+  Attributes:
+    EXTRA_NAMES: Additional input and setting names.
+    NOT_INPUT: Named options that are not inputs.
+    _OPTIONS: Option keys the rule accepts.
+
+  """
+
+  EXTRA_NAMES: ClassVar[dict[str, str]] = {"surplus": "solar_surplus", "tariff": "tariff", "mode": "mode", "policy": "policy"}
+  NOT_INPUT: ClassVar[tuple[str, ...]] = ("grid", "mode", "policy")
+  _OPTIONS: ClassVar[frozenset[str]] = frozenset({"charge_min", "min_remaining_s", "previous", "measurements", "limit", "peak", "grid", *EXTRA_NAMES})
 
   def check(self, where: str, problems: list[str]) -> None:
-    """Record a missing setting."""
+    """Record a missing setting.
+
+    Args:
+      where: Configuration path used in error messages.
+      problems: List to which validation problems are appended."""
     for key in ("mode", "policy"):
-      if self.names[key] not in self.model.settings:
+      if self.names[key] not in self._model.settings:
         problems.append(f"{where}.options.{key}: {self.names[key]} is not in the settings")
 
   def decide(self, measured: dict[str, Any], room: float, now: int) -> tuple[list[dict[str, Any]], str | None]:
-    """Return the charge actions for the surplus and the low tariff."""
-    surplus, tariff = self.read(self.names["surplus"]), self.read(self.names["tariff"])
+    """Return the charge actions for the surplus and the low tariff.
+
+    Args:
+      measured: The ``measurements`` result.
+      room: The grid power in kW that may be added under the guard.
+      now: Current timestamp in seconds.
+
+    Returns:
+      Charge actions and their reason, or no actions and no reason."""
+    surplus, tariff = self._read_input(self.names["surplus"]), self._read_input(self.names["tariff"])
     if surplus is None or tariff is None:
       return [], None
     solar = max(0.0, surplus["surplus"])

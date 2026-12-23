@@ -1,1 +1,1 @@
-"""Calculators of the energy controller."""
+﻿"""Calculators of the energy controller."""

@@ -1,4 +1,4 @@
-﻿# Settings of the energy_controller app. See project/modules/energy/analysis.md.
+# Settings of the energy_controller app. See doc/source/4_energy.
 #
 # settings.tick_seconds: base tick of the controller clock. Every rule takes part in every n_ticks-th tick (default 1).
 # calculators, arbitrators, actors: instance name to use (registered class, default the name), mode, n_ticks, input, provides and options.
@@ -31,7 +31,7 @@ calculators:
     provides: home_profile
     input: [measurements]
     options:
-      file: db_persist/energy_profile.json
+      file: db_persistent/energy_profile.json
   battery_plan:
     provides: battery_plan
     input: [measurements, home_profile, solar_forecast, tariff]
@@ -39,7 +39,7 @@ calculators:
     provides: cost
     input: [measurements, tariff]
     options:
-      file: db_persist/energy_cost.json
+      file: db_persistent/energy_cost.json
   peak_limit:
     provides: peak_limit
     input: [measurements]

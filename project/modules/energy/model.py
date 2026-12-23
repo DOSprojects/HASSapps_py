@@ -1,4 +1,4 @@
-"""Energy topology model.
+﻿"""Energy topology model.
 
 A topology maps a kind (grid, inverter, solar, battery, home) to named devices. A device has a ``datasource`` of field name to sensor entity.
 The model keeps only that. Every other key of a device (``settings``, ``inverter``, ``functions``) belongs to the rule that uses it and is
@@ -9,19 +9,47 @@ Assistant."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 
+# Value type of every datasource field in use: ``float`` (the default for a field not listed), ``bool`` (a switch) or ``timestamp`` (Unix time).
 
 class EnergyModel:
   """Register the devices of a topology.
 
   Attributes:
+    _FIELD_TYPES: Value type defaults for datasource fields.
     problems: Configuration problems found while building the model; ``validate`` raises them.
     devices: Per device id: ``kind``, ``data`` (field name to sensor entity) and the full ``config``.
-    settings: Runtime setting name to Home Assistant helper entity."""
+    settings: Runtime setting name to Home Assistant helper entity.
+    """
+
+  _FIELD_TYPES: ClassVar[dict[str, str]] = {
+    "power_in": "float",
+    "power_out": "float",
+    "power_in_out": "float",
+    "energy_in": "float",
+    "energy_out": "float",
+    "cap_pct": "float",
+    "tariff": "float",
+    "year_mean": "float",
+    "tstamp": "timestamp",
+    "active": "bool",
+  }
+
+  @staticmethod
+  def field_type(field: str) -> str:
+    """Return the value type of a datasource field: ``float``, ``bool`` or ``timestamp``; a field that is not in ``_FIELD_TYPES`` is a ``float``.
+
+    Args:
+      field: Datasource field name."""
+    return EnergyModel._FIELD_TYPES.get(field, "float")
 
   def __init__(self, topology: dict[str, Any], settings: dict[str, Any] | None = None) -> None:
-    """Register the devices of a topology and the runtime settings; a faulty device is skipped and recorded in ``problems``."""
+    """Register the devices of a topology and the runtime settings; a faulty device is skipped and recorded in ``problems``.
+
+    Args:
+      topology: The raw topology.
+      settings: The settings."""
     self.devices: dict[str, dict[str, Any]] = {}
     self.problems: list[str] = []
     self.settings = self._entities("settings", settings or {})
@@ -41,7 +69,12 @@ class EnergyModel:
       raise ValueError("Invalid energy topology: " + "; ".join(self.problems))
 
   def _add_device(self, kind: str, owner: str, config: Any) -> None:
-    """Register one device and its datasource, or record why it is invalid."""
+    """Register one device and its datasource, or record why it is invalid.
+
+    Args:
+      kind: Device kind.
+      owner: Device name.
+      config: The unvalidated device configuration."""
     where = f"{kind}.{owner}"
     if owner in self.devices:
       self.problems.append(f"{where}: duplicate device name")
@@ -57,7 +90,11 @@ class EnergyModel:
     self.devices[owner] = {"kind": kind, "data": data, "config": config}
 
   def _entities(self, where: str, raw: dict[str, Any]) -> dict[str, str]:
-    """Return a mapping of name to entity; a value that is not a sensor entity is recorded in ``problems`` and left out."""
+    """Return a mapping of name to entity; a value that is not a sensor entity is recorded in ``problems`` and left out.
+
+    Args:
+      where: Path of the value used in problem messages.
+      raw: Mapping of name to entity."""
     entities: dict[str, str] = {}
     for name, entity in raw.items():
       if not isinstance(entity, str) or not entity.strip() or entity.strip().startswith("="):

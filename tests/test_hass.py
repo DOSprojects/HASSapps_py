@@ -13,7 +13,52 @@ from typing import Any
 
 import websockets
 from core import Engine, ProjectStore
-from integrations.hass import HassError, HomeAssistantClient
+from integrations.hass import HassError, HomeAssistantClient, StateReaders
+
+
+class CachedStates(StateReaders):
+  """Serve fixed states to the typed readers."""
+
+  def __init__(self, states: dict[str, dict[str, Any]]) -> None:
+    self.states = states
+
+  def get_state(self, entity_id: str) -> dict[str, Any] | None:
+    return self.states.get(entity_id)
+
+
+class StateReaderTests(unittest.TestCase):
+  """Verify the typed readers of cached states."""
+
+  def test_each_reader_converts_its_type_and_rejects_the_rest(self) -> None:
+    """Verify numbers, whole numbers, switches, texts and times, and that unusable states give None."""
+    readers = CachedStates({
+      "sensor.f": {"state": " 2.5 "}, "sensor.i": {"state": "3.0"}, "sensor.nan": {"state": "nan"}, "sensor.on": {"state": "On"}, "sensor.off": {"state": "false"},
+      "sensor.t": {"state": "2024-01-01T00:00:00Z"}, "sensor.naive": {"state": "2024-01-01T00:00:00"}, "sensor.gone": {"state": "unavailable"}, "sensor.text": {"state": "Boost"},
+    })
+    self.assertEqual(readers.get_float("sensor.f"), 2.5)
+    self.assertEqual(readers.get_int("sensor.i"), 3)
+    self.assertIsNone(readers.get_int("sensor.f"))
+    self.assertIsNone(readers.get_float("sensor.nan"))
+    self.assertIsNone(readers.get_float("sensor.text"))
+    self.assertIs(readers.get_bool("sensor.on"), True)
+    self.assertIs(readers.get_bool("sensor.off"), False)
+    self.assertIsNone(readers.get_bool("sensor.text"))
+    self.assertEqual(readers.get_string("sensor.text", lower=True), "boost")
+    self.assertEqual(readers.get_timestamp("sensor.t"), 1704067200.0)
+    self.assertEqual(readers.get_timestamp("sensor.naive"), 1704067200.0)
+    self.assertEqual(readers.get_time("sensor.t").utcoffset().total_seconds(), 0)  # type: ignore[union-attr]
+    for name in ("sensor.gone", "sensor.unknown"):
+      self.assertIsNone(readers.get_string(name))
+      self.assertIsNone(readers.get_float(name))
+
+  def test_max_age_is_measured_from_last_updated_and_now(self) -> None:
+    """Verify an old state or one without last_updated is too old, measured against the given time."""
+    readers = CachedStates({"sensor.a": {"state": "1", "last_updated": "2024-01-01T00:00:00+00:00"}, "sensor.b": {"state": "1"}})
+    start = 1704067200.0
+    self.assertEqual(readers.get_float("sensor.a", max_age=60, now=start + 30), 1.0)
+    self.assertIsNone(readers.get_float("sensor.a", max_age=60, now=start + 90))
+    self.assertIsNone(readers.get_float("sensor.b", max_age=60, now=start))
+    self.assertEqual(readers.get_float("sensor.b"), 1.0)
 
 
 class HomeAssistantClientTests(unittest.TestCase):

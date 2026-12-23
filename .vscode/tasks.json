@@ -51,7 +51,7 @@
     {
       "label": "Local: Rebuild docs",
       "type": "shell",
-      "command": "Remove-Item -Recurse -Force -ErrorAction SilentlyContinue doc/build/html, doc/source/5_api_reference/generated, doc/source/6_project/generated; .venv\\Scripts\\python.exe -m sphinx -E -b html doc/source doc/build/html",
+      "command": "Remove-Item -Recurse -Force -ErrorAction SilentlyContinue doc/build/html, doc/source/5_reference/generated, doc/source/4_energy/generated; .venv\\Scripts\\python.exe -m sphinx -E -b html doc/source doc/build/html",
       "options": {
         "cwd": "${workspaceFolder}",
         "shell": { "executable": "powershell.exe", "args": ["-NoProfile", "-Command"] }

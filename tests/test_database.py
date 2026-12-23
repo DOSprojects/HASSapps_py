@@ -9,9 +9,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import MagicMock
 
-from integrations.database import DatabaseError, DatabaseManager, read_data, write_data
+from core import ProjectStore
+from integrations.database import Database, DatabaseError, DatabaseManager, read_data, write_data
 from integrations.database import start_from_config as start_database
 from integrations.database_sqlite import start_from_config as start_sqlite
 from modules.steps.steps_base import PipelineState, PipelineStop
@@ -42,9 +44,9 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
     self.root = Path(self._temp.name)
     (self.root / "data").mkdir()
     self.engine = MagicMock(integrations={})
-    self.store = SimpleNamespace(config={"integrations": {"database": {"connections": {
+    self.store = cast(ProjectStore, SimpleNamespace(config={"integrations": {"database": {"connections": {
       "main": {"backend": "sqlite", "path": "data/test.db", "busy_timeout": 1},
-    }}}}, project_root=self.root)
+    }}}}, project_root=self.root))
     start_sqlite(self.engine, self.store)
     start_database(self.engine, self.store)
     self.manager: DatabaseManager = self.engine.integrations["database"]
@@ -67,7 +69,7 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
     self.assertTrue((self.root / "data" / "test.db").is_file())
 
   async def test_unknown_backend_names_the_connection(self):
-    store = SimpleNamespace(config={"integrations": {"database": {"connections": {"bad": {"backend": "postgres"}}}}}, project_root=self.root)
+    store = cast(ProjectStore, SimpleNamespace(config={"integrations": {"database": {"connections": {"bad": {"backend": "postgres"}}}}}, project_root=self.root))
     with self.assertRaisesRegex(ValueError, "database connection bad uses backend 'postgres'"):
       start_database(MagicMock(integrations={}), store)
 
@@ -94,7 +96,7 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
   async def test_slow_statement_times_out_as_pipeline_stop(self):
     state = PipelineState.from_data(None)
     with self.assertRaisesRegex(PipelineStop, "timed out"):
-      await read_data(database=SlowDatabase(), sql="SELECT 1", state=state, timeout=0.05)
+      await read_data(database=cast(Database, SlowDatabase()), sql="SELECT 1", state=state, timeout=0.05)
 
 
 if __name__ == "__main__":

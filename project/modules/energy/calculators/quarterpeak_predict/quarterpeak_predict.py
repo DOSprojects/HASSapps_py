@@ -4,61 +4,144 @@ Options: ``devices``, a mapping of device id to ``run``, ``predict`` and ``predi
 ``power_mean`` (output entity), and optionally ``energy`` and ``power`` (datasource fields, default ``energy_in`` and ``power_in``) and ``tstamp`` (a
 datasource field, default ``time`` for the current time). Its one input is the ``measurements`` calculator.
 
-The result is ``{"peaks": {device id: {"result", "duration_left", "fresh", "run", "predict", "predict_prev"}}}``. A device appears after its first good
-reading; ``fresh`` is False when the latest tick had no usable reading and the values are the previous ones."""
+The result is ``{"peaks": {device id: {"result", "duration_left", "updated", "run", "predict", "predict_prev"}}}``. A device appears after its first good
+reading; ``updated`` is False when the latest tick had no usable reading and the values are the previous ones."""
 
+# =============================================================================
+# IMPORTS
+# =============================================================================
+# STANDARD LIBRARY
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, ClassVar
 
-from ...rule import Rule
+# OWN MODULES
+from core import AppContext
+
+from ...config import RuleConfig
+from ...model import EnergyModel
+from ...rule import PipelineState, Rule
+from ...store import ResultStore
 from .quarterpeak import QuarterPeak
 
-OUTPUTS = ("run", "predict", "predict_prev")
-SOURCES = {"energy": "energy_in", "power": "power_in", "tstamp": "time"}
+
+# =============================================================================
+# DEVICE RECORD
+# =============================================================================
+@dataclass
+class _Device:
+  """The tracker, output entities and data state of one device.
+
+  Attributes:
+    peak: The quarter-peak tracker of the device.
+    outputs: The output entities by key.
+    has_data: True once the device has had a good reading."""
+
+  peak: QuarterPeak
+  outputs: dict[str, str]
+  has_data: bool = False
 
 
+# =============================================================================
+# PEAK PREDICT CALCULATOR CLASS
+# =============================================================================
 class QuarterpeakPredict(Rule):
-  """Predict the quarter peak per device from the measurements."""
+  """Predict the quarter peak per device from the measurements.
 
-  OPTIONS = frozenset({"devices"})
+  Attributes:
+    _OPTIONS: Option keys the rule accepts.
+    _OUTPUTS: Keys of the output entities that every device must configure.
+    _SOURCES: Source keys of a device, with the default datasource field of each; ``time`` is the current time.
+    _devices: Internal. The tracker, outputs and data state of each device, by device id."""
 
-  def __init__(self, *args: Any, **kwargs: Any) -> None:
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Class-level constants
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  _OPTIONS: ClassVar[frozenset[str]] = frozenset({"devices"})
+  _OUTPUTS: ClassVar[tuple[str, ...]] = ("run", "predict", "predict_prev")
+  _SOURCES: ClassVar[dict[str, str]] = {"energy": "energy_in", "power": "power_in", "tstamp": "time"}
+
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the rule and one ``QuarterPeak`` per device.
+
+    Args:
+      config: The configuration of this rule.
+      tick_seconds: Period of the base tick.
+      model: The shared topology model.
+      ctx: Context of the controller app.
+      store: The shared result store.
 
     Raises:
       ValueError: An option is missing or invalid."""
-    super().__init__(*args, **kwargs)
+    super().__init__(config, tick_seconds, model, ctx, store)
     where = f"calculators.{self.name}"
     problems: list[str] = []
-    if len(self.spec.input) != 1:
+    if len(self.config.input) != 1:
       problems.append(f"{where}.input: needs exactly one input, the measurements")
-    devices = self.options.get("devices")
+    devices = self._options.get("devices")
     if not isinstance(devices, dict) or not devices:
       raise ValueError("; ".join([*problems, f"{where}.options.devices: required mapping of device id to settings"]))
-    self.peaks: dict[str, QuarterPeak] = {}
-    self.outputs: dict[str, dict[str, str]] = {}
-    self.seen: set[str] = set()
+    self._devices: dict[str, _Device] = {}
     for device, raw in devices.items():
       device = str(device)
       try:
-        self.peaks[device], self.outputs[device] = self._build(device, raw)
+        self._devices[device] = self._make_device(device, raw)
       except ValueError as error:
         problems.append(f"{where}.options.devices.{device}: {error}")
     if problems:
       raise ValueError("; ".join(problems))
 
-  def _build(self, device: str, raw: Any) -> tuple[QuarterPeak, dict[str, str]]:
-    """Return the tracker and the output entities of one device."""
-    if device not in self.model.devices:
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Main execution
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  def _run(self, state: PipelineState) -> None:
+    """Update every tracker from the measurements and store the results.
+
+    Args:
+      state: Run state of the tick, shared with the other rules.
+
+    Raises:
+      PipelineStop: The measurements have no current result."""
+    # One input, so the list holds one value; the call stops the tick silently when it is missing.
+    (measured,) = self._read_inputs_or_stop(self.config.input[0])
+    now = int(self._at)
+    peaks = {}
+    for device, item in self._devices.items():
+      updated = item.peak.update(now, measured["values"].get(device, {}))
+      item.has_data = item.has_data or updated
+      if item.has_data:
+        peaks[device] = {"result": item.peak.result(), "duration_left": item.peak.duration_left, "updated": updated, **item.outputs}
+    if peaks:
+      self._store_result({"peaks": peaks})
+
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Local helpers
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  def _make_device(self, device: str, raw: Any) -> _Device:
+    """Return the tracker and the output entities of one device.
+
+    Args:
+      device: Device id of the topology.
+      raw: The settings of the device from the options.
+
+    Returns:
+      The device record with its tracker and output entities.
+
+    Raises:
+      ValueError: The device or one of its settings is not valid."""
+    if device not in self._model.devices:
       raise ValueError("not a device of the topology")
     if not isinstance(raw, dict):
       raise ValueError("must be a mapping")
-    unknown = sorted(str(key) for key in raw if key not in (*OUTPUTS, "power_mean", *SOURCES))
+    unknown = sorted(str(key) for key in raw if key not in (*self._OUTPUTS, "power_mean", *self._SOURCES))
     if unknown:
       raise ValueError(f"unknown keys {', '.join(unknown)}")
     outputs: dict[str, str] = {}
-    for key in OUTPUTS:
+    for key in self._OUTPUTS:
       value = raw.get(key)
       if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{key}: required entity")
@@ -67,29 +150,11 @@ class QuarterpeakPredict(Rule):
       if not isinstance(raw["power_mean"], str) or not raw["power_mean"].strip():
         raise ValueError("power_mean: must be an entity")
       outputs["power_mean"] = raw["power_mean"].strip()
-    keys = {name: self._source(device, name, raw.get(name, default)) for name, default in SOURCES.items()}
-    return QuarterPeak(keys["power"], keys["energy"], keys["tstamp"], outputs["run"], outputs["predict"], outputs["predict_prev"]), outputs
-
-  def _source(self, device: str, name: str, value: Any) -> str:
-    """Return a source: ``time`` for the timestamp, otherwise a datasource field of the device."""
-    text = str(value).strip()
-    if name == "tstamp" and text == "time":
-      return "time"
-    if text not in self.model.devices[device]["data"]:
-      raise ValueError(f"{name}: {text} is not in the datasource")
-    return text
-
-  def on_tick(self, data: dict[str, Any]) -> None:
-    """Update every tracker from the measurements and store the results."""
-    measured = self.read(self.spec.input[0])
-    if measured is None:
-      return
-    now = int(data["at"])
-    fresh = {device: peak.update(now, measured["values"].get(device, {})) for device, peak in self.peaks.items()}
-    self.seen.update(device for device, ok in fresh.items() if ok)
-    peaks = {}
-    for device in self.seen:
-      peak = self.peaks[device]
-      peaks[device] = {"result": peak.result(), "duration_left": peak.duration_left, "fresh": fresh[device], **self.outputs[device]}
-    if peaks:
-      self.put({"peaks": peaks})
+    keys: dict[str, str] = {}
+    for name, default in self._SOURCES.items():
+      text = str(raw.get(name, default)).strip()
+      if not (name == "tstamp" and text == "time") and text not in self._model.devices[device]["data"]:
+        raise ValueError(f"{name}: {text} is not in the datasource")
+      keys[name] = text
+    peak = QuarterPeak(keys["power"], keys["energy"], keys["tstamp"], outputs["run"], outputs["predict"], outputs["predict_prev"])
+    return _Device(peak, outputs)

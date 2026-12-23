@@ -198,7 +198,7 @@ class HttpListenServer:
     Raises:
       RuntimeError: When the listener is not bound."""
     server = self._site._server if self._site is not None else None
-    if server is None or not server.sockets:
+    if not isinstance(server, asyncio.Server) or not server.sockets:
       raise RuntimeError("HTTP listener is not bound")
     return server.sockets[0].getsockname()[1]
 

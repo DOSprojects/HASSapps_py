@@ -6,9 +6,10 @@ through a mock transport.
 
 import asyncio
 import unittest
+from typing import cast
 
 import httpx
-from integrations.timeseries import Point, Timeseries, TimeseriesError, write_data
+from integrations.timeseries import Point, Timeseries, TimeseriesBackend, TimeseriesError, write_data
 from integrations.timeseries_influxdb.influxdb import InfluxDbBackend
 from modules.steps.steps_base import PipelineState, PipelineStop
 
@@ -37,7 +38,7 @@ class FakeBackend:
 
 
 def make_connection(backend: FakeBackend, *, batch_size: int = 2, flush_interval: float = 10, queue_size: int = 10) -> Timeseries:
-  return Timeseries("fake", backend, batch_size=batch_size, flush_interval=flush_interval, queue_size=queue_size)
+  return Timeseries("fake", cast(TimeseriesBackend, backend), batch_size=batch_size, flush_interval=flush_interval, queue_size=queue_size)
 
 
 def point(value: float = 1.0) -> Point:

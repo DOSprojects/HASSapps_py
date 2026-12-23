@@ -11,11 +11,12 @@ from unittest.mock import patch
 
 from core import Engine, ProjectStore
 from core.time_util import LocalTime
+from integrations.hass import StateReaders
 
 from project.apps.a_controller.energy_controller import AppEnergyController
 
 
-class FakeHass:
+class FakeHass(StateReaders):
   """Hold entity states and record state writes without Home Assistant."""
 
   def __init__(self, states: dict[str, str]) -> None:

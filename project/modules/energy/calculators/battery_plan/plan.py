@@ -1,4 +1,4 @@
-"""Battery projection and grid-charge planning over the next hours.
+﻿"""Battery projection and grid-charge planning over the next hours.
 
 ``plan`` steps through time slots with the expected home power and PV power, follows the battery level, and picks the slots where
 charging from the grid lowers the total cost. It is a pure calculation: it reads no sensors and executes nothing.
@@ -28,11 +28,11 @@ class Pack:
   """All batteries together.
 
   Attributes:
-    min_kwh: Lowest allowed stored energy.
-    max_kwh: Highest allowed stored energy.
-    power_in: Maximum charge power in kW.
-    power_out: Maximum discharge power in kW.
-    efficiency: Share of the charged energy that is stored, between 0 (excluded) and 1."""
+    min_kwh: Lowest allowed stored energy, in kWh.
+    max_kwh: Highest allowed stored energy, in kWh.
+    power_in: Maximum charge power, in kW.
+    power_out: Maximum discharge power, in kW.
+    efficiency: Fraction of input energy stored after charging losses."""
 
   min_kwh: float
   max_kwh: float
@@ -41,7 +41,10 @@ class Pack:
   efficiency: float = 0.9
 
   def __post_init__(self) -> None:
-    """Reject a pack that cannot be simulated."""
+    """Reject a pack that cannot be simulated.
+
+    Raises:
+      ValueError: The efficiency is outside (0, 1] or a limit is negative or inconsistent.peration cannot complete."""
     if not 0 < self.efficiency <= 1:
       raise ValueError("efficiency must be in (0, 1]")
     if self.min_kwh < 0 or self.max_kwh < self.min_kwh or self.power_in < 0 or self.power_out < 0:
@@ -82,12 +85,12 @@ class Slot:
   """Expected situation in one time span.
 
   Attributes:
-    start: Unix timestamp in seconds of the span start.
-    hours: Length of the span in hours.
-    home: Expected home power in kW.
-    solar: Expected PV power in kW.
-    import_price: Price of energy taken from the grid, None when unknown.
-    export_price: Price of energy fed to the grid, None counts as zero."""
+    start: Unix timestamp in seconds at the start of the span.
+    hours: Duration of the span, in hours.
+    home: Expected household power, in kW.
+    solar: Expected photovoltaic power, in kW.
+    import_price: Price per kWh imported from the grid, or ``None``.
+    export_price: Price per kWh exported to the grid, or ``None``."""
 
   start: int
   hours: float
@@ -102,10 +105,10 @@ class PlannedSlot:
   """Result for one slot.
 
   Attributes:
-    start: Unix timestamp in seconds of the span start.
-    soc: Stored energy at the end of the span.
-    grid: Net energy taken from the grid, negative when fed in.
-    charge: Energy taken from the grid to charge the battery."""
+    start: Unix timestamp in seconds at the start of the span.
+    soc: Stored energy at the end of the span, in kWh.
+    grid: Net grid energy, in kWh; negative means export.
+    charge: Grid energy used to charge the battery, in kWh."""
 
   start: int
   soc: float
@@ -118,9 +121,9 @@ class Plan:
   """Projection of the battery over the slots.
 
   Attributes:
-    slots: Result per slot.
-    cost: Total cost, None when a price is missing.
-    charge_hours: Start of every slot in which charging from the grid is planned."""
+    slots: Projected result for each time slot.
+    cost: Total energy cost, or ``None`` when a price is missing.
+    charge_hours: Start timestamps of slots with planned grid charging."""
 
   slots: tuple[PlannedSlot, ...]
   cost: float | None
@@ -130,7 +133,8 @@ class Plan:
 def project(soc: float, pack: Pack, slots: Sequence[Slot], grid_charge: Mapping[int, float] | None = None) -> tuple[PlannedSlot, ...]:
   """Follow the battery through the slots.
 
-  The battery takes PV above the home power and covers the home power above PV. In a slot with a grid charge it does not discharge.
+      The battery takes PV above the home power and covers the home power above PV. In a slot with a grid charge it does not discharge.
+
 
   Args:
     soc (float): Stored energy now.
@@ -178,7 +182,7 @@ def cost(slots: Sequence[Slot], planned: Sequence[PlannedSlot]) -> float | None:
   Returns:
     float | None: Cost in the price unit."""
   total = 0.0
-  for slot, result in zip(slots, planned):
+  for slot, result in zip(slots, planned, strict=True):
     if result.grid > 0:
       if slot.import_price is None:
         return None
@@ -191,8 +195,9 @@ def cost(slots: Sequence[Slot], planned: Sequence[PlannedSlot]) -> float | None:
 def plan(soc: float, pack: Pack, slots: Sequence[Slot]) -> Plan:
   """Project the battery and add the grid charging that lowers the cost.
 
-  Slots are tried from the cheapest import price up. A charge, at full, half or quarter of the battery power, is kept when the
-  total cost drops. Without an import price in every slot nothing is charged from the grid.
+      Slots are tried from the cheapest import price up. A charge, at full, half or quarter of the battery power, is kept when the
+      total cost drops. Without an import price in every slot nothing is charged from the grid.
+
 
   Args:
     soc (float): Stored energy now.
@@ -226,7 +231,8 @@ def build_slots(
 ) -> list[Slot]:
   """Build hourly slots from the current hour on, from the profile, the PV forecast and the tariff schedule.
 
-  The first slot ends at the next full hour. The list stops at the first slot without an expected home or PV power.
+      The first slot ends at the next full hour. The list stops at the first slot without an expected home or PV power.
+
 
   Args:
     now (int): Current Unix timestamp in seconds.

@@ -8,8 +8,10 @@ from __future__ import annotations
 import asyncio
 import unittest
 from types import SimpleNamespace
+from typing import cast
 from unittest import mock
 
+from core import Engine, ProjectStore
 from integrations.serial import SerialConnection, SerialError, read_line, write_bytes
 from integrations.serial import serial as serial_module
 from integrations.serial import start_from_config as start_serial
@@ -47,8 +49,8 @@ def _reader(data: bytes) -> asyncio.StreamReader:
   return reader
 
 
-def _engine() -> SimpleNamespace:
-  return SimpleNamespace(integrations={})
+def _engine() -> Engine:
+  return cast(Engine, SimpleNamespace(integrations={}))
 
 
 # =============================================================================
@@ -90,4 +92,4 @@ class SerialTests(unittest.IsolatedAsyncioTestCase):
 
   def test_config_without_port_is_rejected(self):
     with self.assertRaises(ValueError):
-      start_serial(_engine(), SimpleNamespace(config={"integrations": {"serial": {"connections": {"bad": {"baudrate": 9600}}}}}))
+      start_serial(_engine(), cast(ProjectStore, SimpleNamespace(config={"integrations": {"serial": {"connections": {"bad": {"baudrate": 9600}}}}})))

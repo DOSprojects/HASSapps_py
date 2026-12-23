@@ -16,81 +16,103 @@ from __future__ import annotations
 import asyncio
 import math
 from pathlib import Path
-from typing import Any
+from typing import ClassVar
+
+from core import AppContext
 
 # OWN MODULES
 from modules.persist import Persist
 
-from ...rule import Rule
+from ...config import RuleConfig
+from ...model import EnergyModel
+from ...rule import PipelineState, Rule
+from ...store import ResultStore
 from .ledger import CostLedger
-
-# =============================================================================
-# GLOBALS
-# =============================================================================
-NUMBERS = {"save_every": 300, "max_gap": 300}
 
 
 # =============================================================================
 # COST CALCULATOR CLASS
 # =============================================================================
 class Cost(Rule):
-  """Count the grid cost and the savings."""
+  """Count grid energy costs and savings for the configured devices.
 
-  OPTIONS = frozenset({"grid", "home", "file", *NUMBERS})
+  Attributes:
+    _NUMBERS: ClassVar. Default positive intervals in seconds for persistence and ledger integration.
+    _OPTIONS: ClassVar. Supported option names.
+    _grid: Internal. Device whose import and export powers represent grid exchange.
+    _home: Internal. Device whose import power represents household consumption.
+    _numbers: Internal. Validated numeric timing options, in seconds.
+    _persist: Internal. Optional project-relative persistence backend.
+    _solar: Internal. Solar device identifiers whose exported power contributes to PV production.
+    _ledger: Internal. Running daily and monthly cost totals.
+    _saved: Internal. Unix timestamp of the last persisted ledger snapshot."""
 
-  def __init__(self, *args: Any, **kwargs: Any) -> None:
-    """Create the ledger and restore it from its file.
+  _NUMBERS: ClassVar[dict[str, int]] = {"save_every": 300, "max_gap": 300}
+  _OPTIONS: ClassVar[frozenset[str]] = frozenset({"grid", "home", "file", *_NUMBERS})
+
+  def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
+    """Create the cost ledger, validate device and timing options, and restore persisted totals when configured.
+
+    Args:
+      config: The configuration of this rule.
+      tick_seconds: Period of the base tick.
+      model: The shared topology model.
+      ctx: Context of the controller app.
+      store: The shared result store.
 
     Raises:
-      ValueError: An input or an option is invalid."""
-    super().__init__(*args, **kwargs)
+      ValueError: An input, option, device, or persistence path is invalid."""
+    super().__init__(config, tick_seconds, model, ctx, store)
     where = f"calculators.{self.name}"
     problems: list[str] = []
-    if len(self.spec.input) != 2:
+    if len(self.config.input) != 2:
       problems.append(f"{where}.input: needs two inputs, the measurements and the tariff")
-    self.grid, self.home = str(self.options.get("grid", "grid")), str(self.options.get("home", "total"))
-    for key, device in (("grid", self.grid), ("home", self.home)):
-      if device not in self.model.devices:
+    self._grid, self._home = str(self._options.get("grid", "grid")), str(self._options.get("home", "total"))
+    for key, device in (("grid", self._grid), ("home", self._home)):
+      if device not in self._model.devices:
         problems.append(f"{where}.options.{key}: {device} is not a device of the topology")
-    self.numbers: dict[str, float] = {}
-    for key, default in NUMBERS.items():
-      value = self.options.get(key, default)
+    self._numbers: dict[str, float] = {}
+    for key, default in self._NUMBERS.items():
+      value = self._options.get(key, default)
       if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
         problems.append(f"{where}.options.{key}: must be a number above 0")
         value = default
-      self.numbers[key] = float(value)
-    self.persist: Persist | None = None
-    name = self.options.get("file", "")
+      self._numbers[key] = float(value)
+    self._persist: Persist | None = None
+    name = self._options.get("file", "")
     if not isinstance(name, str):
       problems.append(f"{where}.options.file: must be text")
     elif name:
       root = Path(self.ctx.store.project_root).resolve()
       path = (root / name).resolve()
       if path.is_relative_to(root):
-        self.persist = Persist(path, logger=self.logger)
+        self._persist = Persist(path, logger=self._logger)
       else:
         problems.append(f"{where}.options.file: {name} escapes the project root")
     if problems:
       raise ValueError("; ".join(problems))
-    self.solar = [device for device, info in self.model.devices.items() if info["kind"] == "solar"]
-    self.ledger = CostLedger(int(self.numbers["max_gap"]))
-    self.saved = 0.0
-    if self.persist is not None and not self.ledger.load_state(self.persist.load(None), self.ctx.store.local_time.now()):
-      self.logger.info("%s starts empty; no valid stored totals", self.name)
+    self._solar = [device for device, info in self._model.devices.items() if info["kind"] == "solar"]
+    self._ledger = CostLedger(int(self._numbers["max_gap"]))
+    self._saved = 0.0
+    if self._persist is not None and not self._ledger.load_state(self._persist.load(None), self.ctx.store.local_time.now()):
+      self._logger.info("%s starts empty; no valid stored totals", self.name)
 
-  async def on_tick(self, data: dict[str, Any]) -> None:
-    """Count one reading and store the totals."""
-    measured, tariff = (self.read(name) for name in self.spec.input)
-    if measured is None or tariff is None:
-      return
-    at = int(data["at"])
+  async def _run(self, state: PipelineState) -> None:
+    """Integrate one measurement with the ledger, persist it when due, and publish daily and monthly totals.
+
+    Args:
+      state: Run state of the current pipeline tick."""
+    measured, tariff = self._read_inputs_or_stop(*self.config.input)
+    at = int(self._at)
     values = measured["values"]
-    grid = values.get(self.grid, {})
-    pv = sum(max(0.0, values[device]["power_out"]) for device in self.solar if "power_out" in values.get(device, {}))
-    self.ledger.add(
-      self.ctx.store.local_time.tstamp_to_dt(at), grid.get("power_in"), grid.get("power_out"), values.get(self.home, {}).get("power_in"), pv, tariff["import_price"], tariff["export_price"]
+    grid = values.get(self._grid, {})
+    pv = sum(max(0.0, values[device]["power_out"]) for device in self._solar if "power_out" in values.get(device, {}))
+    self._ledger.add(
+      self.ctx.store.local_time.tstamp_to_dt(at),
+      grid.get("power_in"), grid.get("power_out"), values.get(self._home, {}).get("power_in"), pv,
+      tariff["import_price"], tariff["export_price"],
     )
-    if self.persist is not None and at - self.saved >= self.numbers["save_every"]:
-      self.saved = at
-      await asyncio.to_thread(self.persist.save, self.ledger.to_state())
-    self.put({"day": self.ledger.day.to_state(), "month": self.ledger.month.to_state()})
+    if self._persist is not None and at - self._saved >= self._numbers["save_every"]:
+      self._saved = at
+      await asyncio.to_thread(self._persist.save, self._ledger.to_state())
+    self._store_result({"day": self._ledger.day.to_state(), "month": self._ledger.month.to_state()})

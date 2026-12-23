@@ -1,1 +1,1 @@
-"""Rule `peak_guard`."""
+﻿"""Rule `peak_guard`."""

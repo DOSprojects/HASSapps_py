@@ -1,4 +1,4 @@
-"""Battery charging limits of the inverters, shared by the arbitrators that charge: ``surplus_loads``, ``grid_charge`` and ``plan_charge``.
+﻿"""Battery charging limits of the inverters, shared by the arbitrators that charge: ``surplus_loads``, ``grid_charge`` and ``plan_charge``.
 
 A battery and a solar device belong to the inverter named in their ``inverter`` key. The inverter needs ``power_in_max``, the battery ``power_in_max``
 and ``cap_pct_max``. Readings are the ``values`` of the ``measurements`` result."""
@@ -19,7 +19,12 @@ class ChargePlant:
     batteries: Per battery: its inverter, its maximum charge power in kW and its maximum level in percent."""
 
   def __init__(self, model: EnergyModel, where: str, problems: list[str]) -> None:
-    """Read the limits of the topology; a missing or invalid limit is recorded in ``problems``."""
+    """Read the limits of the topology; a missing or invalid limit is recorded in ``problems``.
+
+    Args:
+      model: The topology model.
+      where: Path of the value used in problem messages.
+      problems: The problems to keep."""
     self.in_max: dict[str, float] = {}
     self.batteries: dict[str, tuple[str, float, float]] = {}
     for device, info in model.devices.items():
@@ -32,11 +37,19 @@ class ChargePlant:
       if owner not in self.in_max:
         problems.append(f"{where}: battery {device}: inverter {owner!r} is not an inverter of the topology")
         continue
-      self.batteries[device] = (owner, self.limit(f"{where}: battery {device}", info, "power_in_max", problems), self.limit(f"{where}: battery {device}", info, "cap_pct_max", problems))
+      power_max = self.limit(f"{where}: battery {device}", info, "power_in_max", problems)
+      cap_max = self.limit(f"{where}: battery {device}", info, "cap_pct_max", problems)
+      self.batteries[device] = (owner, power_max, cap_max)
 
   @staticmethod
   def limit(where: str, info: dict[str, Any], key: str, problems: list[str]) -> float:
-    """Return a numeric limit of the device ``settings``, 0 and a problem when it is missing."""
+    """Return a numeric limit of the device ``settings``, 0 and a problem when it is missing.
+
+    Args:
+      where: Path of the value used in problem messages.
+      info: Device information of the topology model.
+      key: Setting name.
+      problems: List to which problems are appended."""
     value = (info["config"].get("settings") or {}).get(key)
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
       problems.append(f"{where}.settings.{key}: must be a number")
@@ -44,11 +57,23 @@ class ChargePlant:
     return float(value)
 
   def charging(self, values: dict[str, dict[str, float]], inverter: str) -> float:
-    """Return the total charge of the batteries of one inverter in kW."""
+    """Return the total charge of the batteries of one inverter in kW.
+
+    Args:
+      values: Readings per device name.
+      inverter: Inverter name."""
     return sum(self._battery_in(values, battery) for battery, (owner, _, _) in self.batteries.items() if owner == inverter)
 
   def charge_cap(self, values: dict[str, dict[str, float]], inverter: str, requested: float) -> float:
-    """Limit a requested total charge of one inverter by its batteries and its input headroom."""
+    """Limit a requested total charge of one inverter by its batteries and its input headroom.
+
+    Args:
+      values: Readings per device name.
+      inverter: Inverter name.
+      requested: Requested charge in kW.
+
+    Returns:
+      The charge limited by the batteries and the input headroom, in kW."""
     charging = self.charging(values, inverter)
     available = 0.0
     for battery, (owner, power_max, soc_max) in self.batteries.items():
@@ -61,6 +86,10 @@ class ChargePlant:
 
   @staticmethod
   def _battery_in(values: dict[str, dict[str, float]], battery: str) -> float:
-    """Return the charge of a battery in kW."""
+    """Return the charge of a battery in kW.
+
+    Args:
+      values: Readings per device name.
+      battery: Battery name."""
     reading = values.get(battery, {})
     return max(0.0, -reading["power_in_out"]) if "power_in_out" in reading else reading.get("power_in", 0.0)

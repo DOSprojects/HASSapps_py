@@ -73,7 +73,7 @@ Fill in the root `secrets.yaml` first (`docker_host`, `docker_user`, `docker_roo
 4. "HASSapps_PY Container: Fix ownership" repairs file ownership of the project on the Docker host.
 5. "HASSapps_PY Container: Delete base, project and logs" empties those folders for a clean redeploy.
 
-Changes in `base/` or `project.yaml` need a rebuild or restart. Changes in `project/apps/` and `runtime.yaml` apply by hot reload. Details are in the *Install and configuration* and *Development* chapters of the documentation (`doc/source/3_install_config/`, `doc/source/2_development/remote-deployment.md`).
+Changes in `base/` or `project.yaml` need a rebuild or restart. Changes in `project/apps/` and `runtime.yaml` apply by hot reload. Details are in the *Install and configuration* and *Development* chapters of the documentation (`doc/source/3_user_project/`, `doc/source/2_install_dev/remote-deployment.md`).
 
 ## Home Assistant scrape
 

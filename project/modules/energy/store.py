@@ -1,4 +1,4 @@
-"""Result store: the latest result of every rule, shared by the rules of one controller."""
+﻿"""Result store: the latest result of every rule, shared by the rules of one controller."""
 
 # =============================================================================
 # IMPORTS
@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from typing import Any
 
 # OWN MODULES
-
 
 # =============================================================================
 # RESULT CLASS
@@ -30,7 +29,6 @@ class Result:
   at: float
   ttl: int
 
-
 # =============================================================================
 # RESULT STORE CLASS
 # =============================================================================
@@ -42,9 +40,19 @@ class ResultStore:
     self._results: dict[str, Result] = {}
 
   def put(self, name: str, value: dict[str, Any], tick: int, at: float, ttl: int) -> None:
-    """Replace the result of a rule."""
+    """Replace the result of a rule.
+
+    Args:
+      name: Name of the rule result.
+      value: The result.
+      tick: Counter of the tick.
+      at: Timestamp of the tick.
+      ttl: Age in ticks above which the result counts as missing."""
     self._results[name] = Result(value, tick, at, ttl)
 
   def get(self, name: str) -> Result | None:
-    """Return the latest result of a rule, or None when it has not produced one."""
+    """Return the latest result of a rule, or None when it has not produced one.
+
+    Args:
+      name: Name of the rule result."""
     return self._results.get(name)

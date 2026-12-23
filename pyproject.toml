@@ -36,7 +36,7 @@ include = ["core*", "integrations*", "modules*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["project/modules"]
+pythonpath = [".", "project/modules"]
 asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]

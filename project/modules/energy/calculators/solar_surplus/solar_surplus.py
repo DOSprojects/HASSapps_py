@@ -11,42 +11,60 @@ The result is ``{"surplus": kW}``, never below zero."""
 # STANDARD LIBRARY
 from __future__ import annotations
 
-from typing import Any
+from typing import ClassVar
 
 # OWN MODULES
-from ...rule import Rule
+from core import AppContext
+
+from ...config import RuleConfig
+from ...model import EnergyModel
+from ...rule import PipelineState, Rule
+from ...store import ResultStore
 
 
 # =============================================================================
 # SOLAR SURPLUS CALCULATOR CLASS
 # =============================================================================
 class SolarSurplus(Rule):
-  """Give the PV production above the home consumption."""
+  """Calculate PV production that exceeds household consumption.
 
-  OPTIONS = frozenset({"home"})
+  Attributes:
+    _OPTIONS: ClassVar. Supported option names.
+    _home: Internal. Device whose ``power_in`` field is household consumption.
+    _solar: Internal. Solar device identifiers contributing non-negative ``power_out``."""
 
-  def __init__(self, *args: Any, **kwargs: Any) -> None:
-    """Create the rule.
+  _OPTIONS: ClassVar[frozenset[str]] = frozenset({"home"})
+
+  def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
+    """Create the rule and validate its measurements input and household device.
+
+    Args:
+      config: The configuration of this rule.
+      tick_seconds: Period of the base tick.
+      model: The shared topology model.
+      ctx: Context of the controller app.
+      store: The shared result store.
 
     Raises:
-      ValueError: The input or an option is invalid."""
-    super().__init__(*args, **kwargs)
+      ValueError: The input or household device option is invalid."""
+    super().__init__(config, tick_seconds, model, ctx, store)
     where = f"calculators.{self.name}"
     problems: list[str] = []
-    if len(self.spec.input) != 1:
+    if len(self.config.input) != 1:
       problems.append(f"{where}.input: needs exactly one input, the measurements")
-    self.home = str(self.options.get("home", "total"))
-    if self.home not in self.model.devices:
-      problems.append(f"{where}.options.home: {self.home} is not a device of the topology")
+    self._home = str(self._options.get("home", "total"))
+    if self._home not in self._model.devices:
+      problems.append(f"{where}.options.home: {self._home} is not a device of the topology")
     if problems:
       raise ValueError("; ".join(problems))
-    self.solar = [device for device, info in self.model.devices.items() if info["kind"] == "solar"]
+    self._solar = [device for device, info in self._model.devices.items() if info["kind"] == "solar"]
 
-  def on_tick(self, data: dict[str, Any]) -> None:
-    """Store the surplus of this tick."""
-    measured = self.read(self.spec.input[0])
-    if measured is None:
-      return
+  def _run(self, state: PipelineState) -> None:
+    """Store PV production minus household consumption, clamped to zero.
+
+    Args:
+      state: Run state of the current pipeline tick."""
+    (measured,) = self._read_inputs_or_stop(self.config.input[0])
     values = measured["values"]
-    production = sum(max(0.0, values.get(device, {}).get("power_out", 0.0)) for device in self.solar)
-    self.put({"surplus": max(0.0, production - values.get(self.home, {}).get("power_in", 0.0))})
+    production = sum(max(0.0, values.get(device, {}).get("power_out", 0.0)) for device in self._solar)
+    self._store_result({"surplus": max(0.0, production - values.get(self._home, {}).get("power_in", 0.0))})

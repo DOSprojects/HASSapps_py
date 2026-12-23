@@ -6,6 +6,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from unittest.mock import patch
 
 _path = Path(__file__).parents[1] / "project" / "apps" / "a_nosort" / "server_stats.py"
 _spec = spec_from_file_location("server_stats_docker", _path)
@@ -56,13 +57,9 @@ class DockerGetTests(unittest.TestCase):
     """Verify a non-200 status and an oversized answer raise ValueError."""
     with self.assertRaises(ValueError):
       server_stats.AppServerStats.docker_get(self.url, "/missing")
-    original = server_stats.MAX_RESPONSE
-    server_stats.MAX_RESPONSE = 100
-    try:
+    with patch.object(server_stats, "MAX_RESPONSE", 100):
       with self.assertRaises(ValueError):
         server_stats.AppServerStats.docker_get(self.url, "/big")
-    finally:
-      server_stats.MAX_RESPONSE = original
 
   def test_unreachable_host_raises_os_error_and_bad_scheme_value_error(self) -> None:
     """Verify a refused connection raises OSError and an unknown scheme raises ValueError."""

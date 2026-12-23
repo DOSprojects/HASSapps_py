@@ -1,1 +1,1 @@
-"""Rule `cost`."""
+﻿"""Rule `cost`."""

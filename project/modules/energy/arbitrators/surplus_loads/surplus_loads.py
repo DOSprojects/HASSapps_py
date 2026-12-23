@@ -1,4 +1,4 @@
-"""Arbitrator ``surplus_loads``: use the solar surplus to switch loads.
+﻿"""Arbitrator ``surplus_loads``: use the solar surplus to switch loads.
 
 It reads the arbitrator ``peak_guard`` and comes after it, so it is the last arbitrator that an actor reads. While the guard is active, blocked
 or in its tactical hold, the guard decides: this rule passes the guard result on (with the reason ``tactical_hold`` in the hold) and switches
@@ -27,128 +27,193 @@ the actions of this rule are ``on`` and ``set`` (a load, ``target`` in kW). The 
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, ClassVar
+
+from core import AppContext
+
+from ...config import RuleConfig
+from ...model import EnergyModel
 
 # OWN MODULES
 from ...plant import ChargePlant
-from ...rule import Rule
+from ...rule import PipelineState, Rule
+from ...store import ResultStore
 
 # =============================================================================
-# GLOBALS
-# =============================================================================
-EPS = 0.05
-NUMBERS = {"charge_min": 0.1, "surplus_on_margin": 0.1, "surplus_min_off_s": 300}
-NAMES = {"measurements": "measurements", "surplus": "solar_surplus", "guard": "peak_guard"}
-
 
 # =============================================================================
 # SURPLUS LOADS ARBITRATOR CLASS
 # =============================================================================
 class SurplusLoads(Rule):
-  """Decide which loads use the solar surplus."""
 
-  OPTIONS = frozenset({*NUMBERS, *NAMES})
+  """Decide which loads use the solar surplus.
 
-  def __init__(self, *args: Any, **kwargs: Any) -> None:
+  Attributes:
+    _EPS: Smallest meaningful power difference.
+    _NUMBERS: Default numeric options.
+    _NAMES: Default input names.
+    _OPTIONS: Option keys the rule accepts.
+    _names: Resolved input names.
+    _numbers: Resolved numeric options.
+    _plant: Battery and inverter topology helper.
+    _loads: Participating loads in priority order.
+    _switch_ts: Timestamps when loads were switched on.
+
+  """
+
+  _EPS: ClassVar[float] = 0.05
+  _NUMBERS: ClassVar[dict[str, float]] = {"charge_min": 0.1, "surplus_on_margin": 0.1, "surplus_min_off_s": 300}
+  _NAMES: ClassVar[dict[str, str]] = {"measurements": "measurements", "surplus": "solar_surplus", "guard": "peak_guard"}
+
+  _OPTIONS: ClassVar[frozenset[str]] = frozenset({*_NUMBERS, *_NAMES})
+
+  def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the rule with no switch history.
+
+    Args:
+      config: The configuration of this rule.
+      tick_seconds: Period of the base tick.
+      model: The shared topology model.
+      ctx: Context of the controller app.
+      store: The shared result store.
 
     Raises:
       ValueError: An input, an option or a device setting is invalid."""
-    super().__init__(*args, **kwargs)
+    super().__init__(config, tick_seconds, model, ctx, store)
     where = f"arbitrators.{self.name}"
     problems: list[str] = []
-    self.names = {key: str(self.options.get(key, default)) for key, default in NAMES.items()}
-    for key, name in self.names.items():
-      if name not in self.spec.input:
+    self._names = {key: str(self._options.get(key, default)) for key, default in self._NAMES.items()}
+    for key, name in self._names.items():
+      if name not in self.config.input:
         problems.append(f"{where}.input: {name} is needed ({key})")
-    self.numbers: dict[str, float] = {}
-    for key, default in NUMBERS.items():
-      value = self.options.get(key, default)
+    self._numbers: dict[str, float] = {}
+    for key, default in self._NUMBERS.items():
+      value = self._options.get(key, default)
       if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
         problems.append(f"{where}.options.{key}: must be a number of at least 0")
         value = default
-      self.numbers[key] = float(value)
-    self.plant = ChargePlant(self.model, where, problems)
-    self.loads: list[tuple[float, str, dict[str, Any]]] = []
+      self._numbers[key] = float(value)
+    self._plant = ChargePlant(self._model, where, problems)
+    self._loads: list[tuple[float, str, dict[str, Any]]] = []
     self._read_loads(where, problems)
     if problems:
       raise ValueError("; ".join(problems))
-    self.loads.sort(key=lambda item: item[:2])
-    self.switch_ts: dict[str, int] = {}
+    self._loads.sort(key=lambda item: item[:2])
+    self._switch_ts: dict[str, int] = {}
 
   def _read_loads(self, where: str, problems: list[str]) -> None:
-    """Collect the loads that take part."""
-    for device, info in self.model.devices.items():
+    """Collect the loads that take part.
+
+    Args:
+      where: Configuration path used in error messages.
+      problems: List to which validation problems are appended."""
+    for device, info in self._model.devices.items():
       config = info["config"]
       settings = config.get("settings") or {}
       if info["kind"] == "home" and {"consumer_ctrl", "consumer_surplus"} <= set(config.get("functions") or []):
         nominal = ChargePlant.limit(f"{where}: load {device}", info, "power_in_max", problems)
         limits = {key: settings[key] for key in ("power_in_min", "priority", "min_off_s") if key in settings}
-        self.loads.append((float(limits.get("priority", 0.0)), device, {"nominal": nominal, **limits}))
+        self._loads.append((float(limits.get("priority", 0.0)), device, {"nominal": nominal, **limits}))
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Trigger handlers
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  def on_tick(self, data: dict[str, Any]) -> None:
-    """Decide the load actions of this tick."""
-    measured, surplus, guard = (self.read(self.names[key]) for key in ("measurements", "surplus", "guard"))
-    if measured is None or surplus is None or guard is None:
-      return
-    now = int(data["at"])
+  def _run(self, state: PipelineState) -> None:
+    """Decide the load actions of this tick.
+
+    Args:
+      state: Run state of the tick, shared with the other rules.
+
+    Raises:
+      PipelineStop: An input has no current result."""
+    measured, surplus, guard = self._read_inputs_or_stop(*(self._names[key] for key in ("measurements", "surplus", "guard")))
+    now = int(self._at)
     if guard["active"] or guard["reason"] == "manual_idle":
-      self.put(guard)
+      self._store_result(guard)
       return
     if now < guard["hold_until"]:
-      self.put({**guard, "reason": "tactical_hold"})
+      self._store_result({**guard, "reason": "tactical_hold"})
       return
     actions, reason = self._decide(measured["values"], surplus["surplus"], guard, now)
-    self.put({**guard, "reason": reason, "actions": actions})
+    self._store_result({**guard, "reason": reason, "actions": actions})
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Local helper methods
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def _decide(self, values: dict[str, dict[str, float]], surplus: float, guard: dict[str, Any], now: int) -> tuple[list[dict[str, Any]], str]:
-    """Return the actions for the surplus that is left after the batteries and their reason."""
-    if not self.loads:
+    """Return the actions for the surplus that is left after the batteries and their reason.
+
+    Args:
+      values: Device measurements by device.
+      surplus: Available solar surplus in kW.
+      guard: Peak guard decision.
+      now: Current timestamp in seconds.
+
+    Returns:
+      Load actions and their reason."""
+    if not self._loads:
       return [], "no_loads"
     budget = surplus - self._battery_take(values, surplus)
     actions: list[dict[str, Any]] = []
-    for _, load, limits in self.loads:
+    for _, load, limits in self._loads:
       power = self._load_power(values, load)
-      if power > EPS:
+      if power > self._EPS:
         target = min(limits["nominal"], power + budget)
-        if "power_in_min" in limits and target - power >= self.numbers["charge_min"]:
+        if "power_in_min" in limits and target - power >= self._numbers["charge_min"]:
           actions.append({"device": load, "verb": "set", "target": target})
           budget -= target - power
         continue
       if not self._switch_allowed(load, limits, guard, now):
         continue
       need = limits.get("power_in_min", limits["nominal"])
-      free = budget - self.numbers["surplus_on_margin"]
+      free = budget - self._numbers["surplus_on_margin"]
       if free >= need:
         target = min(limits["nominal"], free) if "power_in_min" in limits else need
         actions.append({"device": load, "verb": "on", "target": target})
-        self.switch_ts[load] = now
+        self._switch_ts[load] = now
         budget -= target
     return actions, ("surplus_on" if any(action["verb"] == "on" for action in actions) else "surplus_set") if actions else "no_change"
 
   def _switch_allowed(self, load: str, limits: dict[str, Any], guard: dict[str, Any], now: int) -> bool:
-    """Tell whether the minimum off time of a load has passed since this rule switched it on or the guard switched it off."""
-    last = max(self.switch_ts.get(load, -1), guard["load_off_ts"].get(load, -1))
+    """Tell whether the minimum off time of a load has passed since this rule switched it on or the guard switched it off.
+
+    Args:
+      load: Load id.
+      limits: Load limits and settings.
+      guard: Peak guard decision.
+      now: Current timestamp in seconds.
+
+    Returns:
+      Whether the load may be switched on."""
+    last = max(self._switch_ts.get(load, -1), guard["load_off_ts"].get(load, -1))
     if last < 0:
       return True
-    minimum = limits.get("min_off_s", self.numbers["surplus_min_off_s"])
+    minimum = limits.get("min_off_s", self._numbers["surplus_min_off_s"])
     return now - last >= minimum
 
   def _battery_take(self, values: dict[str, dict[str, float]], surplus: float) -> float:
-    """Return the power the batteries take from the surplus: per inverter limited by its batteries and its input headroom."""
+    """Return the power the batteries take from the surplus: per inverter limited by its batteries and its input headroom.
+
+    Args:
+      values: Device measurements by device.
+      surplus: Available solar surplus in kW.
+
+    Returns:
+      Power taken by batteries in kW."""
     take = 0.0
-    for inverter in self.plant.in_max:
-      take += self.plant.charge_cap(values, inverter, max(0.0, surplus - take))
+    for inverter in self._plant.in_max:
+      take += self._plant.charge_cap(values, inverter, max(0.0, surplus - take))
     return take
 
   @staticmethod
   def _load_power(values: dict[str, dict[str, float]], load: str) -> float:
-    """Return the consumption of a load in kW; a load declares it as ``power_in`` or ``power_out``."""
+    """Return the consumption of a load in kW; a load declares it as ``power_in`` or ``power_out``.
+
+    Args:
+      values: Device measurements by device.
+      load: Load id.
+
+    Returns:
+      Load consumption in kW."""
     reading = values.get(load, {})
     return max(0.0, reading.get("power_in", reading.get("power_out", 0.0)))

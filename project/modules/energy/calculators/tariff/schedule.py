@@ -1,4 +1,4 @@
-"""Time-of-use tariff schedule.
+﻿"""Time-of-use tariff schedule.
 
 A schedule gives the tariff in force at a local time: its name, whether it is a low tariff, and the import and export price per kWh. It is
 configured as a default tariff plus periods; the first period that matches wins and the default applies outside all periods::
@@ -39,10 +39,10 @@ class Tariff:
   """Tariff in force at one moment.
 
   Attributes:
-    name: Tariff name.
-    low: True for a low tariff.
-    import_price: Price per kWh taken from the grid, None when not configured.
-    export_price: Price per kWh fed to the grid, None when not configured."""
+    name: Display name of the tariff.
+    low: Whether this tariff is the low-rate period.
+    import_price: Price per kWh imported from the grid, or ``None``.
+    export_price: Price per kWh exported to the grid, or ``None``."""
 
   name: str
   low: bool = False
@@ -52,7 +52,13 @@ class Tariff:
 
 @dataclass(frozen=True)
 class Period:
-  """Tariff valid on some days between two times of day."""
+  """Tariff valid on some days between two times of day.
+
+  Attributes:
+    tariff: Tariff applying during this period.
+    days: Weekday numbers on which this period starts.
+    start: Inclusive local time at which the period starts.
+    end: Exclusive local time at which the period ends."""
 
   tariff: Tariff
   days: frozenset[int]
@@ -60,7 +66,13 @@ class Period:
   end: time
 
   def matches(self, moment: datetime) -> bool:
-    """Tell whether the moment falls in the period; a period past midnight also covers the early hours of the next day."""
+    """Tell whether the moment falls in the period; a period past midnight also covers the early hours of the next day.
+
+    Args:
+      moment: Local date and time to evaluate.
+
+    Returns:
+      bool: True when the moment is inside this period."""
     now, weekday = moment.time(), moment.weekday()
     if self.start < self.end:
       return weekday in self.days and self.start <= now < self.end
@@ -71,7 +83,12 @@ class Period:
 
 @dataclass(frozen=True)
 class Version:
-  """Schedule valid from a date: a default tariff and the periods that override it."""
+  """Schedule valid from a date: a default tariff and the periods that override it.
+
+  Attributes:
+    start: Date from which this version applies.
+    default: Tariff used outside matching periods.
+    periods: Ordered periods overriding the default tariff."""
 
   start: date
   default: Tariff
@@ -82,11 +99,17 @@ class Version:
 # TARIFF SCHEDULE CLASS
 # =============================================================================
 class TariffSchedule:
-  """Tariff lookup over one or more dated versions."""
+  """Tariff lookup over one or more dated versions.
+
+  Attributes:
+    _versions: Ordered schedule versions, earliest first."""
 
   def __init__(self, versions: list[Version]) -> None:
-    """Store the versions ordered by start date."""
-    self.versions = sorted(versions, key=lambda version: version.start)
+    """Store the versions ordered by start date.
+
+    Args:
+      versions: Schedule versions; they are copied and sorted by start date."""
+    self._versions = sorted(versions, key=lambda version: version.start)
 
   @classmethod
   def from_config(cls, config: Mapping[str, Any]) -> TariffSchedule:
@@ -114,8 +137,11 @@ class TariffSchedule:
     return cls(versions)
 
   def at(self, moment: datetime) -> Tariff | None:
-    """Return the tariff in force at a local time: the first matching period, else the default of the version in force, None before the first version."""
-    version = next((item for item in reversed(self.versions) if item.start <= moment.date()), None)
+    """Return the tariff in force at a local time: the first matching period, else the default of the version in force, None before the first version.
+
+    Args:
+      moment: Local date and time for which the tariff is requested."""
+    version = next((item for item in reversed(self._versions) if item.start <= moment.date()), None)
     if version is None:
       return None
     return next((period.tariff for period in version.periods if period.matches(moment)), version.default)
@@ -125,7 +151,15 @@ class TariffSchedule:
 # PARSING HELPERS
 # =============================================================================
 def _version(where: str, raw: Any, problems: list[str]) -> Version | None:
-  """Parse one schedule, appending every problem to ``problems``; None when it has any."""
+  """Parse one schedule, appending every problem to ``problems``; None when it has any.
+
+  Args:
+    where: Configuration path used in validation messages.
+    raw: Untrusted configuration mapping being parsed.
+    problems: List receiving validation messages.
+
+  Returns:
+    Parsed value, or ``None`` when validation fails."""
   if not isinstance(raw, Mapping):
     problems.append(f"{where}: must be a mapping")
     return None
@@ -145,7 +179,15 @@ def _version(where: str, raw: Any, problems: list[str]) -> Version | None:
 
 
 def _period(where: str, raw: Any, problems: list[str]) -> Period | None:
-  """Parse one period; None when it has a problem."""
+  """Parse one period; None when it has a problem.
+
+  Args:
+    where: Configuration path used in validation messages.
+    raw: Untrusted configuration mapping being parsed.
+    problems: List receiving validation messages.
+
+  Returns:
+    Parsed value, or ``None`` when validation fails."""
   if not isinstance(raw, Mapping):
     problems.append(f"{where}: must be a mapping")
     return None
@@ -162,7 +204,15 @@ def _period(where: str, raw: Any, problems: list[str]) -> Period | None:
 
 
 def _days(where: str, raw: Any, problems: list[str]) -> frozenset[int]:
-  """Parse a day group, a day name or a list of them into weekday numbers, Monday being 0."""
+  """Parse a day group, a day name or a list of them into weekday numbers, Monday being 0.
+
+  Args:
+    where: Configuration path used in validation messages.
+    raw: Untrusted configuration mapping being parsed.
+    problems: List receiving validation messages.
+
+  Returns:
+    Parsed value, or ``None`` when validation fails."""
   days: set[int] = set()
   for item in raw if isinstance(raw, list) else [raw]:
     name = str(item).strip().lower()
@@ -176,7 +226,15 @@ def _days(where: str, raw: Any, problems: list[str]) -> frozenset[int]:
 
 
 def _tariff(where: str, raw: Any, problems: list[str]) -> Tariff:
-  """Parse the name, low flag and prices of a tariff."""
+  """Parse the name, low flag and prices of a tariff.
+
+  Args:
+    where: Configuration path used in validation messages.
+    raw: Untrusted configuration mapping being parsed.
+    problems: List receiving validation messages.
+
+  Returns:
+    Parsed value, or ``None`` when validation fails."""
   if not isinstance(raw, Mapping):
     problems.append(f"{where}: must be a mapping")
     return Tariff("")
@@ -194,5 +252,11 @@ def _tariff(where: str, raw: Any, problems: list[str]) -> Tariff:
 
 
 def _is_number(value: Any) -> bool:
-  """Tell whether a value is a finite number and not a bool."""
+  """Tell whether a value is a finite number and not a bool.
+
+  Args:
+    value: Value to validate as a finite non-boolean number.
+
+  Returns:
+    Parsed value, or ``None`` when validation fails."""
   return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)

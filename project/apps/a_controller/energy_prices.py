@@ -44,7 +44,7 @@ class AppEnergyPrices(App):
       log_level="INFO",
       commands={"prices": "sensor.ems_prices"},
       settings={
-        "prices_file": "db_persist/energy_prices.json",
+        "prices_file": "db_persistent/energy_prices.json",
         "save_event": "energy_prices_save",
         "result_event": "energy_prices_result",
         "publish_interval": 600,

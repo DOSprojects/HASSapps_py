@@ -13,6 +13,8 @@ import random
 from collections.abc import Callable
 from typing import Any
 
+from integrations.hass.values import StateReaders
+
 OnChange = Callable[[str, Any, Any, dict[str, Any]], Any]
 OnConnection = Callable[[bool], Any]
 
@@ -20,8 +22,10 @@ OnConnection = Callable[[bool], Any]
 # =============================================================================
 # SIMULATOR
 # =============================================================================
-class LibHassSim:
+class LibHassSim(StateReaders):
   """In-memory Home Assistant entity store with connection and change callbacks.
+
+  It has the same typed readers as the client. The simulated states carry no ``last_updated``, so a ``max_age`` reads as too old.
 
   Attributes:
     entities: Configured entity IDs mapped to normalized domains.

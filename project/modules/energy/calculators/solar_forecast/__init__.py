@@ -1,1 +1,1 @@
-"""Rule `solar_forecast`."""
+﻿"""Rule `solar_forecast`."""

@@ -1,4 +1,4 @@
-"""The rule classes of the energy controller, per section and name."""
+﻿"""The rule classes of the energy controller, per section and name."""
 
 # =============================================================================
 # IMPORTS
@@ -38,6 +38,10 @@ REGISTRY: dict[str, dict[str, type[Rule]]] = {
     "solar_surplus": SolarSurplus,
     "tariff": Tariff,
   },
-  "arbitrators": {"grid_charge": GridCharge, "peak_guard": PeakGuard, "plan_charge": PlanCharge, "quarterpeak_log": QuarterpeakLog, "surplus_loads": SurplusLoads},
+  "arbitrators": {
+    "grid_charge": GridCharge, "peak_guard": PeakGuard, "plan_charge": PlanCharge,
+    "quarterpeak_log": QuarterpeakLog, "surplus_loads": SurplusLoads,
+  },
   "actors": {"cost_hass": CostHass, "device_commands": DeviceCommands, "quarterpeak_hass": QuarterpeakHass},
 }
+COMMANDING = frozenset(name for name, rule_class in REGISTRY["actors"].items() if rule_class.commands)

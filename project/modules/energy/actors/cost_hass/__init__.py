@@ -1,1 +1,1 @@
-"""Rule `cost_hass`."""
+﻿"""Rule `cost_hass`."""
