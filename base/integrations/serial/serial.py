@@ -1,7 +1,35 @@
-"""Open named serial ports and give applications asynchronous byte and line I/O.
+"""Serial: open named serial ports and give applications asynchronous byte and line I/O.
 
 The integration creates the connections under ``integrations.serial.connections``. A port opens on first use, not
 at startup, so a missing device does not stop the runtime. A failed operation closes the port; the next call opens it again.
+
+Public API:
+
+  - ``SerialError``: a port could not be opened, written or read.
+  - ``SerialConnection``: one serial port with lazy opening and one operation at a time.
+
+    - ``write(data, *, timeout)``: write bytes and wait until they are handed to the port
+    - ``read_line(*, timeout)``: read up to and including the next newline
+    - ``close()``: close the port if it is open
+  - ``SerialManager``: holds the configured connections by name.
+
+    - ``get_serial(app, name)``: the configured connection for an application
+    - ``stop()``: close every open port
+  - ``start_from_config(engine, store)``: create the connections under ``integrations.serial.connections``.
+
+Settings:
+
+  - ``port``: the device, required.
+  - ``baudrate``: the speed (default 9600).
+  - ``bytesize``: 5, 6, 7 or 8 (default 8).
+  - ``parity``: ``N``, ``E``, ``O``, ``M`` or ``S`` (default ``N``).
+  - ``stopbits``: 1, 1.5 or 2 (default 1).
+  - ``open_timeout``: seconds allowed to open the port (default 5.0).
+
+Behavior:
+
+  - A port opens on first use, so a missing device does not stop the runtime.
+  - A failed operation closes the port; the next call opens it again.
 """
 
 # =============================================================================
@@ -63,7 +91,16 @@ class SerialConnection:
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
   def __init__(
-    self, name: str, port: str, baudrate: int, open_timeout: float, *, bytesize: int = DEFAULT_BYTESIZE, parity: str = DEFAULT_PARITY, stopbits: float = DEFAULT_STOPBITS
+    self,
+    name: str,
+    port: str,
+    baudrate: int,
+    open_timeout: float,
+    *,
+    bytesize: int = DEFAULT_BYTESIZE,
+    parity: str = DEFAULT_PARITY,
+    stopbits: float = DEFAULT_STOPBITS,
+    engine: Engine | None = None,
   ) -> None:
     """Create a serial connection without opening the port.
 
@@ -75,8 +112,10 @@ class SerialConnection:
       bytesize (int): Data bits per character, 5 to 8.
       parity (str): ``N``, ``E``, ``O``, ``M`` or ``S``.
       stopbits (float): 1, 1.5 or 2.
+      engine (Engine | None): Engine that receives the health of the link `serial:<name>`; no reporting when omitted.
     """
     self.name = name
+    self._engine = engine
     self.port = port
     self.baudrate = baudrate
     self.open_timeout = open_timeout
@@ -106,8 +145,10 @@ class SerialConnection:
         _, writer = await self._ensure_open(timeout)
         writer.write(data)
         await asyncio.wait_for(writer.drain(), timeout)
+        self._report("ok")
       except (OSError, TimeoutError) as error:
         await self._close_port()
+        self._report("fail", str(error) or type(error).__name__)
         raise SerialError(f"write to {self.name} failed: {error or type(error).__name__}") from error
 
   async def read_line(self, *, timeout: float) -> bytes:  # noqa: ASYNC109
@@ -125,9 +166,12 @@ class SerialConnection:
     async with self._lock:
       try:
         reader, _ = await self._ensure_open(timeout)
-        return await asyncio.wait_for(reader.readuntil(b"\n"), timeout)
+        line = await asyncio.wait_for(reader.readuntil(b"\n"), timeout)
+        self._report("ok")
+        return line
       except (OSError, TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError) as error:
         await self._close_port()
+        self._report("fail", str(error) or type(error).__name__)
         raise SerialError(f"read from {self.name} failed: {error or type(error).__name__}") from error
 
   async def close(self) -> None:
@@ -157,6 +201,11 @@ class SerialConnection:
       )
       _LOGGER.info("serial connection %s opened on %s", self.name, self.port)
     return self._reader, self._writer
+
+  def _report(self, event: str, message: str = "") -> None:
+    """Report `ok` or `fail` for the health link `serial:<name>`."""
+    if self._engine is not None:
+      self._engine.link_event(f"serial:{self.name}", event, message[:300])
 
   async def _close_port(self) -> None:
     """Close the writer and forget the streams; errors while closing are logged, not raised."""
@@ -252,5 +301,6 @@ def start_from_config(engine: Engine, store: ProjectStore) -> None:
     stopbits = float(options.get("stopbits", DEFAULT_STOPBITS))
     if bytesize not in BYTESIZES or parity not in PARITIES or stopbits not in STOPBITS:
       raise ValueError(f"serial connection {name} needs bytesize 5-8, parity N/E/O/M/S and stopbits 1, 1.5 or 2")
-    opened[name] = SerialConnection(name, str(port), baudrate, open_timeout, bytesize=bytesize, parity=parity, stopbits=stopbits)
+    opened[name] = SerialConnection(name, str(port), baudrate, open_timeout, bytesize=bytesize, parity=parity, stopbits=stopbits, engine=engine)
+    engine.link_expect(f"serial:{name}")
   engine.integrations["serial"] = SerialManager(opened)

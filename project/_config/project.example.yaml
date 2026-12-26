@@ -64,6 +64,7 @@ location:
 integrations:
   core:
     - hass
+    - mem
     - database_sqlite
     - database
     - timeseries_influxdb

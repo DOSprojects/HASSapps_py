@@ -1,11 +1,39 @@
 """Calculator ``measurements``: one snapshot of every datasource field of the topology per tick.
 
-The values come from the Home Assistant state cache, so a read costs no network call, and every rule of the tick sees the same values. With the
-option ``max_age_seconds`` a value whose ``last_updated`` is older than that counts as missing. Each field is read with the reader of its type in the model
-(``EnergyModel.field_type``): a number, a switch (1 or 0) or a timestamp (Unix time). The result is
-``{"values": {device id: {field: number}}, "settings": {name: text}}``; a field without a usable value is left out, never set to zero, and a device
-without any value is left out. ``settings`` holds the runtime setting helpers of the topology settings as lower-case text, so every rule of the tick
-sees the same mode and presets."""
+The values come from the Home Assistant state cache, so a read costs no network call, and every rule of the tick sees the same values.
+
+Public API:
+
+  - ``Measurements``: the ``Rule`` that takes the snapshot. Its result is:
+
+    ::
+
+      {
+        "values": {device id: {field: number}},
+        "settings": {name: text},
+      }
+
+    - ``values``: for each topology device the numbers of its datasource fields,
+      for example ``values["grid"]["power_in"]`` in kW.
+      A field that is unavailable or older than ``max_age_seconds`` is absent,
+      so a reader must treat a missing field as unknown.
+    - ``settings``: for each entity of ``entities`` its state as lower-case text,
+      for example ``{"mode": "manual_idle"}``.
+      A rule reads the snapshot of the tick,
+      so every rule sees the same mode and presets and a change shows on the next tick.
+
+Settings:
+
+  - ``max_age_seconds``: a value whose ``last_updated`` is older than that counts as missing.
+
+Behavior:
+
+  - It has no inputs.
+  - Each field is read with the reader of its type in the model (``EnergyModel.field_type``):
+    a number, a switch (1 or 0) or a timestamp (Unix time).
+  - A field without a usable value is left out, never set to zero,
+    and a device without any value is left out.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -17,6 +45,8 @@ from typing import Any, ClassVar
 
 # OWN MODULES
 from core import AppContext
+from core.entities import Entities
+from core.utils import is_number
 
 from ...config import RuleConfig
 from ...model import EnergyModel
@@ -31,14 +61,14 @@ class Measurements(Rule):
   """Snapshot every available datasource field and runtime setting for the current tick.
 
   Attributes:
-    _OPTIONS: ClassVar. Supported age-filter option names.
+    _SETTINGS: ClassVar. Supported age-filter setting names.
     _READERS: ClassVar. Mapping from model field types to Home Assistant reader methods.
     _max_seconds: Internal. Maximum datasource age accepted, in seconds, or None for no age limit."""
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Class-level constants
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  _OPTIONS: ClassVar[frozenset[str]] = frozenset({"max_age_seconds"})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"max_age_seconds"})
   _READERS: ClassVar[dict[str, str]] = {"float": "get_float", "bool": "get_bool", "timestamp": "get_timestamp"}
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -57,9 +87,9 @@ class Measurements(Rule):
     Raises:
       ValueError: ``max_age_seconds`` is not a positive number."""
     super().__init__(config, tick_seconds, model, ctx, store)
-    age = self._options.get("max_age_seconds")
-    if age is not None and (isinstance(age, bool) or not isinstance(age, (int, float)) or age <= 0):
-      raise ValueError(f"calculators.{self.name}.options.max_age_seconds: must be a number above 0")
+    age = self._settings.get("max_age_seconds")
+    if age is not None and not is_number(age, above=0):
+      raise ValueError(f"calculators.{self.name}.settings.max_age_seconds: must be a number above 0")
     self._max_seconds = None if age is None else float(age)
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -70,7 +100,7 @@ class Measurements(Rule):
 
     Args:
       state: Run state of the current pipeline tick."""
-    client = self.ctx.state["hass"]
+    client = Entities(self.ctx.state)
     values: dict[str, dict[str, float]] = {}
     for device, info in self._model.devices.items():
       fields = {}

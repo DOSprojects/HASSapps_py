@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from core.time_util import LocalTime
+from core.utils_time import LocalTime
 from modules.steps.steps_stat import rolling_average
 
 
@@ -44,9 +44,10 @@ class WeatherAppTests(unittest.TestCase):
     states: dict[str, object] = {}
 
     class Hass:
+      entity_domains = "*"
       """Record Home Assistant state updates in an in-memory mapping."""
 
-      def set_state(self, entity: str, value: object) -> None:
+      def set_state(self, entity: str, value: object, attributes: dict[str, object] | None = None, replace: bool = False) -> None:
         """Record one entity state value.
 
         Args:
@@ -92,9 +93,10 @@ class WeatherAppTests(unittest.TestCase):
     attrs: dict[str, object] = {}
 
     class Hass:
+      entity_domains = "*"
       """Record Home Assistant state updates and attributes in memory."""
 
-      def set_state(self, entity: str, value: object, attributes: dict[str, object] | None = None) -> None:
+      def set_state(self, entity: str, value: object, attributes: dict[str, object] | None = None, replace: bool = False) -> None:
         """Record one entity state and optional attributes.
 
         Args:
@@ -116,10 +118,10 @@ class WeatherAppTests(unittest.TestCase):
       state.data = answer
 
     openmeteo.fetch_http = fake_fetch
-    fired: list[tuple[str, dict[str, Any]]] = []
-    engine = SimpleNamespace(fire_event=lambda name, payload: fired.append((name, payload)))
-    config = SimpleNamespace(settings={"http": {}, "cloud_event": "clouds_forecast"})
-    ctx = SimpleNamespace(state={"hass": Hass(), "weather_query": {}}, logger=LOG, engine=engine, config=config, store=SimpleNamespace(local_time=LocalTime(ZoneInfo("Europe/Brussels"))))
+    stored: list[tuple[str, dict[str, Any]]] = []
+    mem = SimpleNamespace(entity_domains=("mem",), set_state=lambda tag, payload, **_: stored.append((tag, payload)))
+    config = SimpleNamespace(settings={"http": {}, "cloud_tag": "mem.clouds_forecast"})
+    ctx = SimpleNamespace(state={"hass": Hass(), "weather_query": {}, "mem": mem}, logger=LOG, config=config, store=SimpleNamespace(local_time=LocalTime(ZoneInfo("Europe/Brussels"))))
     app = openmeteo.AppOpenMeteo.__new__(openmeteo.AppOpenMeteo)
     app.ctx = ctx
     asyncio.run(app.on_weather({}))
@@ -129,7 +131,7 @@ class WeatherAppTests(unittest.TestCase):
     cloud: dict[str, list[int | None]] = attrs["sensor.ometeo_clouds"]  # type: ignore[assignment]
     self.assertEqual(states["sensor.ometeo_clouds"], 40)
     self.assertEqual((cloud["today"][:3], cloud["tomorrow"][:2]), ([10, 20, None], [30, None]))
-    self.assertEqual(fired, [("clouds_forecast", {"start": 1704067200 - 3600, "step": 3600, "clouds": [10, 20]})])
+    self.assertEqual(stored, [("mem.clouds_forecast", {"start": 1704067200 - 3600, "step": 3600, "clouds": [10, 20]})])
 
   def test_weather_modules_import(self) -> None:
     """Verify the OpenMeteo and PWS modules expose their application classes."""

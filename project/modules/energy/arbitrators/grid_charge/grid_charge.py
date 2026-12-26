@@ -1,12 +1,34 @@
 ﻿"""Arbitrator ``grid_charge``: charge the batteries from the solar surplus and, in the night tariff boost mode, from the grid.
 
-Extends the result of the earlier arbitrator, see ``charge_arbitrator.py``. Extra inputs: ``surplus`` (default ``solar_surplus``) and ``tariff`` (default
-``tariff``); extra options: ``mode`` (default ``mode``) and ``policy`` (default ``policy``), the settings that hold the balance mode and the
-charge policy. The policy ``solar_first`` serves the solar surplus before the grid; any other policy prefers the grid during the low tariff.
+Extends the result of the earlier arbitrator; see ``charge_arbitrator.py`` for the shared inputs, settings and rules.
 
-The charge wanted is the solar surplus plus, only in the mode ``night_tariff_boost`` during the low tariff, as much grid power as fits under the guard.
-Reasons: ``charge_solar``, ``charge_tariff`` and ``stop_charge`` (batteries charge but nothing is wanted); without any of them the earlier result
-stays."""
+Public API:
+
+  - ``GridCharge``: a ``ChargeArbitrator``:
+
+    - ``check(where, problems)``: record a missing setting
+    - ``decide(measured, room, now)``: the charge actions for the surplus and the low tariff
+
+Settings:
+
+  - ``surplus``: the surplus calculator, an extra input (default ``solar_surplus``).
+  - ``tariff``: the tariff calculator, an extra input (default ``tariff``).
+  - ``mode``: the setting that holds the balance mode (default ``mode``).
+  - ``policy``: the setting that holds the charge policy (default ``policy``).
+    ``solar_first`` serves the solar surplus before the grid;
+    any other policy prefers the grid during the low tariff.
+
+Behavior:
+
+  - The charge wanted is the solar surplus plus, only in the mode ``night_tariff_boost`` during the low tariff,
+    as much grid power as fits under the guard.
+  - The reasons are:
+
+    - ``charge_solar``
+    - ``charge_tariff``
+    - ``stop_charge`` (batteries charge but nothing is wanted)
+  - Without any of them the earlier result stays.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -29,14 +51,14 @@ class GridCharge(ChargeArbitrator):
 
   Attributes:
     EXTRA_NAMES: Additional input and setting names.
-    NOT_INPUT: Named options that are not inputs.
-    _OPTIONS: Option keys the rule accepts.
+    NOT_INPUT: Named settings that are not inputs.
+    _SETTINGS: Setting keys the rule accepts.
 
   """
 
   EXTRA_NAMES: ClassVar[dict[str, str]] = {"surplus": "solar_surplus", "tariff": "tariff", "mode": "mode", "policy": "policy"}
   NOT_INPUT: ClassVar[tuple[str, ...]] = ("grid", "mode", "policy")
-  _OPTIONS: ClassVar[frozenset[str]] = frozenset({"charge_min", "min_remaining_s", "previous", "measurements", "limit", "peak", "grid", *EXTRA_NAMES})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"charge_min", "min_remaining_s", "previous", "measurements", "limit", "peak", "grid", *EXTRA_NAMES})
 
   def check(self, where: str, problems: list[str]) -> None:
     """Record a missing setting.
@@ -46,7 +68,7 @@ class GridCharge(ChargeArbitrator):
       problems: List to which validation problems are appended."""
     for key in ("mode", "policy"):
       if self.names[key] not in self._model.settings:
-        problems.append(f"{where}.options.{key}: {self.names[key]} is not in the settings")
+        problems.append(f"{where}.settings.{key}: {self.names[key]} is not in the settings")
 
   def decide(self, measured: dict[str, Any], room: float, now: int) -> tuple[list[dict[str, Any]], str | None]:
     """Return the charge actions for the surplus and the low tariff.

@@ -1,16 +1,35 @@
-﻿"""Battery charging limits of the inverters, shared by the arbitrators that charge: ``surplus_loads``, ``grid_charge`` and ``plan_charge``.
+"""Plant: battery charging limits of the inverters, shared by the arbitrators that charge: ``surplus_loads``, ``grid_charge`` and ``plan_charge``.
 
-A battery and a solar device belong to the inverter named in their ``inverter`` key. The inverter needs ``power_in_max``, the battery ``power_in_max``
-and ``cap_pct_max``. Readings are the ``values`` of the ``measurements`` result."""
+Public API:
 
+  - ``ChargePlant``: the charging limits:
+
+    - ``limit(where, info, key, problems)``: a numeric limit of the device ``settings``, 0 and a problem when it is missing
+    - ``charging(values, inverter)``: the total charge of the batteries of one inverter in kW
+    - ``charge_cap(values, inverter, requested)``: a requested total charge of one inverter, limited by its batteries and its input headroom
+
+Behavior:
+
+  - A battery and a solar device belong to the inverter named in their ``inverter`` key.
+    The inverter needs ``power_in_max``, the battery ``power_in_max`` and ``cap_pct_max``.
+  - Readings are the ``values`` of the ``measurements`` result.
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
-import math
 from typing import Any
+
+from core.utils import is_number
 
 from .model import EnergyModel
 
 
+# =============================================================================
+# CLASSES
+# =============================================================================
 class ChargePlant:
   """The inverters and their batteries, with what they can charge now.
 
@@ -51,7 +70,7 @@ class ChargePlant:
       key: Setting name.
       problems: List to which problems are appended."""
     value = (info["config"].get("settings") or {}).get(key)
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if not is_number(value):
       problems.append(f"{where}.settings.{key}: must be a number")
       return 0.0
     return float(value)

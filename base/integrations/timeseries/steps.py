@@ -1,7 +1,12 @@
-"""Pipeline steps for timeseries connections.
+"""Timeseries steps: pipeline steps for timeseries connections.
 
 ``write_data`` queues the pipeline data as the fields of one point and leaves the data unchanged. ``read_data`` runs a query and replaces the data
 with the rows.
+
+Public API:
+
+  - ``write_data(*, timeseries, measurement, state, tags=None, stop_type=StopType.ERROR)``: queue the pipeline data, a dict of field values, as one point
+  - ``read_data(*, timeseries, query, state, timeout=5, limit=1000, stop_type=StopType.ERROR)``: run a query and replace the pipeline data with the rows
 """
 
 # =============================================================================

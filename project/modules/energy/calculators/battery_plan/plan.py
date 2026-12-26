@@ -1,10 +1,25 @@
-﻿"""Battery projection and grid-charge planning over the next hours.
+"""Plan: battery projection and grid-charge planning over the next hours.
 
 ``plan`` steps through time slots with the expected home power and PV power, follows the battery level, and picks the slots where
 charging from the grid lowers the total cost. It is a pure calculation: it reads no sensors and executes nothing.
 
-Powers are in kW, energies in kWh and prices per kWh. A slot is a span of ``hours`` hours; a positive grid energy is taken from the
-grid and a negative one is fed into it.
+Public API:
+
+  - ``Pack``: all batteries together:
+
+    - ``from_batteries(devices, values, efficiency)``: combine the enabled batteries that have an ``energy`` capacity and a state of charge into one pack
+  - ``Slot``: the expected situation in one time span.
+  - ``PlannedSlot``: the result for one slot.
+  - ``Plan``: the projection of the battery over the slots.
+  - ``project(soc, pack, slots, grid_charge=None)``: follow the battery through the slots.
+  - ``cost(slots, planned)``: the total cost of the grid energy, None when an import price is missing for a slot that imports.
+  - ``plan(soc, pack, slots)``: project the battery and add the grid charging that lowers the cost.
+  - ``build_slots(now, hours, profile, forecast, schedule, local_time)``: hourly slots from the current hour on, from the profile, the PV forecast and the tariff schedule.
+
+Behavior:
+
+  - Powers are in kW, energies in kWh and prices per kWh.
+  - A slot is a span of ``hours`` hours; a positive grid energy is taken from the grid and a negative one is fed into it.
 """
 
 # =============================================================================
@@ -17,7 +32,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from core.time_util import LocalTime
+from core.utils import clamp
+from core.utils_time import LocalTime
 
 CHARGE_FRACTIONS = (1.0, 0.5, 0.25)
 MIN_GAIN = 1e-6
@@ -145,7 +161,7 @@ def project(soc: float, pack: Pack, slots: Sequence[Slot], grid_charge: Mapping[
   Returns:
     tuple[PlannedSlot, ...]: One result per slot."""
   wanted = grid_charge or {}
-  level = min(max(soc, pack.min_kwh), pack.max_kwh)
+  level = clamp(soc, pack.min_kwh, pack.max_kwh)
   result = []
   for slot in slots:
     net = (slot.solar - slot.home) * slot.hours

@@ -7,7 +7,7 @@ The sequencer (`energy.sequencer.Sequencer`) is the part of the library that bui
 `Sequencer.build` runs once, in the `initialize` of the controller, after the settings are validated.
 
 1. It creates one shared **result store** and keeps it in the app state of the controller (`ctx.state["results"]`), so it is visible like any other app state. A reload builds a new, empty one.
-2. For every enabled rule of the settings it creates the rule object from its class (`use`, looked up in the registry) with the app context, the rule's settings, the topology model, the store and the tick length. A rule that rejects its own options (an unknown key, a wrong value) raises a `ValueError`.
+2. For every enabled rule of the settings it creates the rule object from its registered class (`rule`, looked up in the registry) with the app context, the rule's settings, the topology model, the store and the tick length. A rule that rejects its own settings (an unknown key, a wrong value) raises a `ValueError`.
 3. It relies on `Config.parse` for the commanding check (a commanding actor reads only the last arbitrator), so the sequencer only builds rules.
 4. All problems of all rules are collected and raised together as one `ValueError`, so you fix the settings in one go.
 
@@ -73,7 +73,7 @@ Most rules use `SILENT` through `_read_inputs_or_stop`: when an input has no cur
 The sequencer itself does not read or write results. A rule writes its result with `_store_result` (which also adds it to `state.data`) and reads its inputs with `_read_input` or `_read_inputs_or_stop`. Both use the shared store:
 
 - A stored result has `value`, `tick` and `at` and a time to live of twice the producer's period.
-- A reader treats a result as missing when `tick - result.tick` is above the reader's `max_age_ticks` option, or above that time to live when the option is not set.
+- A reader treats a result as missing when `tick - result.tick` is above the reader's `max_age_ticks` setting, or above that time to live when the setting is not set.
 
 See [Concepts](concepts.md) for the full story of quantities and ages.
 
@@ -81,10 +81,19 @@ See [Concepts](concepts.md) for the full story of quantities and ages.
 
 Not every rule is driven by the tick:
 
-- A rule with `every_seconds` has no `n_ticks`, so the tick loop skips it. It runs when something else calls it, usually an event.
+- A rule with `n_seconds` has no `n_ticks`, so the tick loop skips it. It runs when something else calls it, usually an event. No timer starts it by itself yet (see below).
 - A rule that sets `event` listens to a named event of the event bus. `Sequencer.event_rules()` returns these rules by event name. At startup the controller registers one `TrigEvent` handle per event name, and its callback calls `rule.on_event(payload)` for each rule that listens.
+- A rule that sets `entity` subscribes to a `mem` tag. `Sequencer.state_rules()` returns these rules by tag, the controller registers one `TrigState` handle per tag, and its callback calls `rule.on_event(new_value)`.
 
 The solar forecast works like this: the weather app fires an event with the cloud forecast, and the rule keeps the payload. Its result is stored by the next tick, or when the rule puts it, and the other rules read it with the usual age check.
+
+### Why `n_seconds` exists
+
+A tick runs every rule in sequence inside one callback, which holds the app lock. A calculator that has to wait, such as one that fetches prices or weather over HTTP, would stall that tick and delay the safeguard and the actors. Such a calculator must therefore run outside the tick, on its own period, and leave its result in the store. The phases then only read the stored result and apply the usual age check, so a decision may combine a current peak with an older value.
+
+`n_seconds` is how a calculator declares this in the configuration. The key means "free-timed": the tick loop skips the rule, and its period is `n_seconds`, which also sets the time to live of its result (twice the period). It is one of `n_ticks` or `n_seconds`, never both, and only for calculators, because arbitrators and actors must stay in the tick.
+
+Current state: no shipped rule uses it, and no timer starts a free-timed rule yet. A rule with `n_seconds` runs only when something else calls it, usually an event. An example of the wanted use is a calculator with `n_seconds: 900` that fetches data every fifteen minutes. When the first such calculator is added, the controller must also start a repeating timer for it, as for event rules, and a test must cover that timer.
 
 ## What the sequencer does not do
 

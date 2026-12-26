@@ -1,7 +1,35 @@
-"""Provide stateful boolean signal processors: merging, debouncing, thresholds, and rate limiting.
+"""Steps signal: stateful boolean signal processors: merging, debouncing, thresholds and rate limiting.
 
-Most processors keep their own state and write their result to PipelineState.data. Except ``Merge``, a processor reads its fixed ``input`` when one is configured and
-state.data otherwise. ``clock`` arguments return the current Unix timestamp in seconds and let tests control time."""
+Most processors keep their own state and write their result to ``PipelineState.data``.
+
+Public API:
+
+  - ``Merge``, ``Switch``, ``DigitalFilter``, ``AnalogThreshold``, ``TimeLimiter``, ``TimeLimiterHyst``: the processors; call them with the pipeline state.
+    ``Switch`` is the debouncer behind the filters and is fed with ``update(trigger, timestamp)``.
+  - ``merge_signals(*, init_value=None, do_or=False, invert_out=False)``: combine named boolean signals from a dict in ``state.data`` with AND, or with OR when
+    ``do_or`` is set; ``invert_out`` inverts the result
+  - ``digital_filter(*, value=None, t_wait2on=120, t_wait2off=120, t_glitch2on=10, t_glitch2off=10, out_invert=False, out_init=False, clock=now_tstamp)``:
+    debounce a numeric input; a non-zero number, or True, counts as on
+  - ``analog_threshold(*, value=None, limit_min=0, limit_max=9999, limit_clamp=True, hyst_min=90, hyst_max=110, t_wait2on=120, t_wait2off=120, t_glitch2on=10,
+    t_glitch2off=10, out_invert=False, out_init=False, clock=now_tstamp)``: turn an analog input into a debounced on/off output with hysteresis
+  - ``time_limiter(*, interval=0, fixed=True, blind=False, value=None, stop_type=StopType.SILENT, clock=now_tstamp)``: pass a value only when it changed or
+    ``interval`` seconds elapsed; otherwise stop the pipeline
+  - ``time_limiter_hyst(*, interval=0, hyst=0, fixed=True, value=None, stop_type=StopType.SILENT, clock=now_tstamp)``: pass a value only when it moved more than
+    ``hyst`` or ``interval`` seconds elapsed
+
+Behavior:
+
+  - Except ``Merge``, a processor reads its fixed ``input`` (the ``value`` argument) when one is configured and ``state.data`` otherwise.
+  - ``clock`` arguments return the current Unix timestamp in seconds and let tests control time.
+  - ``Merge`` counts only ``True`` as on; without a dict it writes the previous result again.
+  - ``Switch`` ignores the trigger for a wait time after the output changes; then a trigger that asks for a change must hold for the glitch time, so short
+    pulses are filtered out.
+  - ``digital_filter`` counts a missing or non-numeric input as off, unlike ``analog_threshold``, which keeps the previous value.
+  - ``analog_threshold`` goes on at ``hyst_max`` and off at ``hyst_min`` (reversed with ``out_invert``); an input outside the limits is clamped, or ignored when
+    ``limit_clamp`` is off. The output stays unchanged until the first input is accepted.
+  - ``fixed`` aligns the period starts of the limiters to multiples of ``interval``; ``blind`` passes on elapsed time only. A suppressed value raises
+    ``PipelineStop`` with ``stop_type``; ``TimeLimiterHyst`` does not use ``blind``.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -13,7 +41,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 # OWN MODULES
-from core.time_util import now_tstamp
+from core.utils_time import now_tstamp
 from .steps_base import PipelineState, PipelineStop, StopType
 from .steps_common import Clock, get_input, period_start
 

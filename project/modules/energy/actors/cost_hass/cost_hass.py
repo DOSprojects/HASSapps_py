@@ -1,8 +1,34 @@
-﻿"""Actor ``cost_hass``: publish the cost totals as Home Assistant sensors.
+"""Actor ``cost_hass``: publish the cost totals as Home Assistant sensors.
 
-Its one input is the ``cost`` calculator. Options: ``day`` (default ``sensor.ems_cost_day``) and ``month`` (default ``sensor.ems_cost_month``). The
-state is the cost of the period in rounded currency units, the attributes are the other totals."""
+Writes the totals of the ``cost`` calculator to two sensors, one for the day and one for the month. It only reports.
 
+Public API:
+
+  - ``CostHass``: the ``Rule`` that writes the sensors:
+
+    - State: the ``cost`` of the period (import cost minus export income), rounded to 3 decimals, in the currency of the prices.
+    - Attributes:
+
+      - ``icon``: ``mdi:cash``
+      - ``ts``: the time of the write (Unix seconds)
+      - ``import_kwh``, ``export_kwh``, ``home_kwh``, ``pv_kwh``, ``unpriced_kwh``,
+        ``savings_pv``, ``savings_battery``: the other totals of the ``cost`` calculator,
+        rounded to 3 decimals.
+
+Settings:
+
+  - ``day``: entity of the day total (default ``sensor.ems_cost_day``).
+  - ``month``: entity of the month total (default ``sensor.ems_cost_month``).
+
+Behavior:
+
+  - Reads the ``cost`` calculator (one input).
+  - In observe mode it logs the write and does not send it.
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
 import asyncio
@@ -10,6 +36,7 @@ from typing import ClassVar
 
 # OWN MODULES
 from core import AppContext
+from core.entities import Entities
 
 from ...config import RuleConfig
 from ...model import EnergyModel
@@ -17,16 +44,19 @@ from ...rule import PipelineState, Rule
 from ...store import ResultStore
 
 
+# =============================================================================
+# CLASSES
+# =============================================================================
 class CostHass(Rule):
   """Write the day and month cost sensors.
 
   Attributes:
-    _OPTIONS: Option keys the rule accepts.
+    _SETTINGS: Setting keys the rule accepts.
     _entities: Output Home Assistant entities by period.
 
   """
 
-  _OPTIONS: ClassVar[frozenset[str]] = frozenset({"day", "month"})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"day", "month"})
 
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the rule.
@@ -43,7 +73,7 @@ class CostHass(Rule):
     super().__init__(config, tick_seconds, model, ctx, store)
     if len(self.config.input) != 1:
       raise ValueError(f"actors.{self.name}.input: needs exactly one input, the cost")
-    self._entities = {key: str(self._options.get(key, f"sensor.ems_cost_{key}")) for key in ("day", "month")}
+    self._entities = {key: str(self._settings.get(key, f"sensor.ems_cost_{key}")) for key in ("day", "month")}
 
   async def _run(self, state: PipelineState) -> None:
     """Write both sensors, then raise the first write error so the failure is logged and counted.
@@ -63,7 +93,7 @@ class CostHass(Rule):
       if self.config.observe:
         self._logger.info("%s: observe: set_state %s %s %s", self.name, entity, round(totals["cost"], 3), attributes)
       else:
-        writes.append(self.ctx.state["hass"].set_state(entity, round(totals["cost"], 3), attributes=attributes))
+        writes.append(Entities(self.ctx.state).set_state(entity, round(totals["cost"], 3), attributes=attributes))
     for outcome in await asyncio.gather(*writes, return_exceptions=True):
       if isinstance(outcome, BaseException):
         raise outcome

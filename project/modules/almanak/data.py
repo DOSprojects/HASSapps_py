@@ -1,9 +1,22 @@
-"""Series coefficients of the almanac: VSOP87 planets, Pluto, and the Moon.
+﻿"""Data: series coefficients of the almanac: VSOP87 planets, Pluto, and the Moon.
 
-Generated from the Julia almanac tables; every series is a text of terms separated by semicolons."""
+Generated from the Julia almanac tables; every series is a text of terms separated by semicolons.
 
+Public API:
+
+  - ``VSOP87``: the VSOP87 series per planet and coordinate.
+  - ``PLUTO_ARG``, ``PLUTO_LON``, ``PLUTO_LAT``, ``PLUTO_RAD``: the Pluto series.
+  - ``MOON_ARGS_LON``, ``MOON_COEFF_LON``, ``MOON_ARGS_LAT``, ``MOON_COEFF_LAT``: the Moon series.
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
+# =============================================================================
+# GLOBALS
+# =============================================================================
 Terms = tuple[tuple[float, ...], ...]
 
 

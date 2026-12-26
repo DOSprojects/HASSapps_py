@@ -1,15 +1,27 @@
-﻿"""Household consumption profile: the expected home power for each hour of the week.
+"""Profile: the household consumption profile, the expected home power for each hour of the week.
 
-``ConsumptionProfile`` collects power samples, and when an hour ends it folds the hour mean into the slot of its weekday and hour. A slot
-is a running mean over at most ``weeks`` weeks, so the profile follows changes in the household slowly. An hour with fewer than
-``min_samples`` samples, for example after a restart, is dropped instead of skewing the slot. ``expected`` gives the profile value for a
-moment, or None while the slot has no data.
+Public API:
 
-The profile holds plain data: ``to_state`` returns a JSON-compatible mapping and ``load_state`` restores it, ignoring a mapping that is not
-valid. Storing it is up to the caller.
+  - ``ConsumptionProfile``: collects power samples:
 
-Powers are kW and times are local."""
+    - ``add(moment, power)``: add one power sample; a sample that is None or not finite is skipped
+    - ``expected(moment)``: the expected power in kW for the weekday and hour of the moment, None when that slot has no data
+    - ``to_state()``: the profile as a JSON-compatible mapping
+    - ``load_state(state)``: restore the profile from ``to_state`` output
 
+Behavior:
+
+  - When an hour ends the hour mean is folded into the slot of its weekday and hour.
+    A slot is a running mean over at most ``weeks`` weeks, so the profile follows changes in the household slowly.
+  - An hour with fewer than ``min_samples`` samples, for example after a restart, is dropped instead of skewing the slot.
+  - The profile holds plain data: ``to_state`` returns a JSON-compatible mapping and ``load_state`` restores it,
+    ignoring a mapping that is not valid. Storing it is up to the caller.
+  - Powers are kW and times are local.
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
 import math
@@ -17,7 +29,12 @@ from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Any, ClassVar
 
+from core.utils import is_number
 
+
+# =============================================================================
+# CLASSES
+# =============================================================================
 class ConsumptionProfile:
   """Expected power per weekday and hour.
 
@@ -111,9 +128,9 @@ class ConsumptionProfile:
       if not (isinstance(item, list) and len(item) == 2):
         return False
       value, count = item
-      if not (isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)):
+      if not is_number(value):
         return False
-      if not (isinstance(count, int) and not isinstance(count, bool) and 0 <= count <= self.weeks):
+      if not is_number(count, integer=True, minimum=0, maximum=self.weeks):
         return False
       values.append(float(value))
       counts.append(count)

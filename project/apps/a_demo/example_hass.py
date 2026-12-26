@@ -1,6 +1,34 @@
-"""Home Assistant entity and service API example.
+"""Example Hass: Home Assistant entity and service API example.
 
 Exercises periodic reads, state writes, state-change logging, and service calls against Home Assistant.
+
+Public API:
+
+  - ``AppExampleHass``: one callback per kind of access:
+
+    - ``on_realsensor(data)``: read and log the real sensor
+    - ``on_realsensor_change(data)``: log the old and new value when the real sensor changes
+    - ``on_testsensor(data)``: write a random number to the test sensor
+    - ``on_testbinary(data)``: write a random ``on`` or ``off`` to the test binary sensor
+    - ``on_testtext(data)``: set a random text through the ``input_text/set_value`` service
+    - ``on_testnumber(data)``: set a random number through the ``input_number/set_value`` service
+    - ``on_testtime(data)``: set the local time through the ``input_datetime/set_datetime`` service
+
+Settings:
+
+  - None: the application has no ``settings`` of its own; the entities are constants of the module.
+
+Events:
+
+  - ``sensor.electricity_maps_elektriciteitsnet_percentage_fossiele_brandstoffen``, read and listened to: the payload keys used are ``entity``, ``old`` and ``new``.
+  - ``sensor.jl_sensor`` (with the attribute ``source``) and ``binary_sensor.jl_binary_sensor``, written.
+  - ``input_text.jl_text``, ``input_number.jl_number`` and ``input_datetime.jl_time``, set through services.
+
+Behavior:
+
+  - The real sensor is read every 60 seconds (``TrigEvery(1, 60)``); the test entities are updated every 360 seconds with offset 2.
+  - A state write runs in a worker thread so the event loop is not blocked, and the entity is logged afterwards.
+  - A missing entity is logged as a warning.
 """
 
 # =============================================================================
@@ -134,7 +162,7 @@ class AppExampleHass(App):
     Returns:
       dict[str, Any] | None: State mapping, or None when not found.
     """
-    state = self.hass.get_state(entity_id)
+    state = self.entities.get_state(entity_id)
     if state is None:
       self.logger.warning("HASS entity not found; entity_id=%s", entity_id)
     return state
@@ -147,7 +175,7 @@ class AppExampleHass(App):
       value (Any): New state value.
       attrs (dict[str, Any] | None): Optional attributes to write.
     """
-    await asyncio.to_thread(self.hass.set_state, entity_id, value, attributes=attrs)
+    await asyncio.to_thread(self.entities.set_state, entity_id, value, attributes=attrs)
     self._log_state(entity_id)
 
   async def _call_service(self, service: str, **data: Any) -> None:

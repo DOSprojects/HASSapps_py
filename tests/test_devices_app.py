@@ -37,6 +37,7 @@ class FakeServices:
 
 class FakeHass:
   """Record states and service calls without Home Assistant."""
+  entity_domains = "*"
 
   def __init__(self, fail: bool = False) -> None:
     """Create empty state and command logs."""
@@ -49,7 +50,7 @@ class FakeHass:
     """Return a calm wind value for sensors and nothing for others."""
     return {"state": "1.0"} if entity_id.startswith("sensor.") else None
 
-  def set_state(self, entity_id: str, state: Any, *, attributes: dict[str, Any] | None = None) -> None:
+  def set_state(self, entity_id: str, state: Any, *, attributes: dict[str, Any] | None = None, replace: bool = False) -> None:
     """Record one state write, or fail like an unreachable Home Assistant."""
     if self.fail:
       raise OSError("offline")

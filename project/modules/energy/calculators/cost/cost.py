@@ -1,11 +1,50 @@
 """Calculator ``cost``: count the grid cost and the savings per day and month.
 
-Inputs: ``measurements`` and ``tariff``. Options: ``grid`` (default ``grid``) and ``home`` (default ``total``), the devices whose ``power_in`` (and for
-the grid ``power_out``) are counted; the PV power is the ``power_out`` of all devices of kind ``solar``. ``file`` (default empty) is a JSON file
-inside the project root that restores the totals at start; ``save_every`` (default 300 seconds) is the shortest time between two saves, made in a
-worker thread. ``max_gap`` (default 300 seconds) is the longest span that one reading stands for; see ``ledger.py``.
+Public API:
 
-The result is ``{"day": {...}, "month": {...}}`` with the totals of ``ledger.Totals.to_state``."""
+  - ``Cost``: the ``Rule`` that counts. Its result is:
+
+    ::
+
+      {
+        "day": {...},
+        "month": {...},
+      }
+
+    ``day`` counts from midnight and ``month`` from the first of the month, in local time.
+    Both start again at zero when the period changes and hold these sums:
+
+    - ``import_kwh``: energy taken from the grid
+    - ``export_kwh``: energy fed into the grid
+    - ``home_kwh``: energy used by the home
+    - ``pv_kwh``: energy produced by the PV
+    - ``unpriced_kwh``: grid energy for which no price was known,
+      so it is missing from ``cost``
+    - ``cost``: import cost minus export income, in the currency of the prices
+    - ``savings_pv``: what the PV saved compared with having none
+    - ``savings_battery``: what the battery saved compared with having none
+
+Settings:
+
+  - The devices whose ``power_in`` (and for the grid ``power_out``) are counted:
+
+    - ``grid`` (default ``grid``)
+    - ``home`` (default ``total``)
+
+    The PV power is the ``power_out`` of all devices of kind ``solar``.
+  - ``file``: a JSON file inside the project root that restores the totals at start
+    (default empty).
+  - ``save_every``: the shortest time between two saves, made in a worker thread
+    (default 300 seconds).
+  - ``max_gap``: the longest span that one reading stands for (default 300 seconds);
+    see ``ledger.py``.
+
+Behavior:
+
+  - The inputs are ``measurements`` and ``tariff``.
+  - A reading counts for the time since the previous one,
+    at most ``max_gap`` seconds, so a pause does not add energy.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -14,11 +53,11 @@ The result is ``{"day": {...}, "month": {...}}`` with the totals of ``ledger.Tot
 from __future__ import annotations
 
 import asyncio
-import math
 from pathlib import Path
 from typing import ClassVar
 
 from core import AppContext
+from core.utils import is_number
 
 # OWN MODULES
 from modules.persist import Persist
@@ -38,20 +77,20 @@ class Cost(Rule):
 
   Attributes:
     _NUMBERS: ClassVar. Default positive intervals in seconds for persistence and ledger integration.
-    _OPTIONS: ClassVar. Supported option names.
+    _SETTINGS: ClassVar. Supported setting names.
     _grid: Internal. Device whose import and export powers represent grid exchange.
     _home: Internal. Device whose import power represents household consumption.
-    _numbers: Internal. Validated numeric timing options, in seconds.
+    _numbers: Internal. Validated numeric timing settings, in seconds.
     _persist: Internal. Optional project-relative persistence backend.
     _solar: Internal. Solar device identifiers whose exported power contributes to PV production.
     _ledger: Internal. Running daily and monthly cost totals.
     _saved: Internal. Unix timestamp of the last persisted ledger snapshot."""
 
   _NUMBERS: ClassVar[dict[str, int]] = {"save_every": 300, "max_gap": 300}
-  _OPTIONS: ClassVar[frozenset[str]] = frozenset({"grid", "home", "file", *_NUMBERS})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"grid", "home", "file", *_NUMBERS})
 
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
-    """Create the cost ledger, validate device and timing options, and restore persisted totals when configured.
+    """Create the cost ledger, validate device and timing settings, and restore persisted totals when configured.
 
     Args:
       config: The configuration of this rule.
@@ -61,34 +100,34 @@ class Cost(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: An input, option, device, or persistence path is invalid."""
+      ValueError: An input, setting, device, or persistence path is invalid."""
     super().__init__(config, tick_seconds, model, ctx, store)
     where = f"calculators.{self.name}"
     problems: list[str] = []
     if len(self.config.input) != 2:
       problems.append(f"{where}.input: needs two inputs, the measurements and the tariff")
-    self._grid, self._home = str(self._options.get("grid", "grid")), str(self._options.get("home", "total"))
+    self._grid, self._home = str(self._settings.get("grid", "grid")), str(self._settings.get("home", "total"))
     for key, device in (("grid", self._grid), ("home", self._home)):
       if device not in self._model.devices:
-        problems.append(f"{where}.options.{key}: {device} is not a device of the topology")
+        problems.append(f"{where}.settings.{key}: {device} is not a device of the topology")
     self._numbers: dict[str, float] = {}
     for key, default in self._NUMBERS.items():
-      value = self._options.get(key, default)
-      if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-        problems.append(f"{where}.options.{key}: must be a number above 0")
+      value = self._settings.get(key, default)
+      if not is_number(value, above=0):
+        problems.append(f"{where}.settings.{key}: must be a number above 0")
         value = default
       self._numbers[key] = float(value)
     self._persist: Persist | None = None
-    name = self._options.get("file", "")
+    name = self._settings.get("file", "")
     if not isinstance(name, str):
-      problems.append(f"{where}.options.file: must be text")
+      problems.append(f"{where}.settings.file: must be text")
     elif name:
       root = Path(self.ctx.store.project_root).resolve()
       path = (root / name).resolve()
       if path.is_relative_to(root):
         self._persist = Persist(path, logger=self._logger)
       else:
-        problems.append(f"{where}.options.file: {name} escapes the project root")
+        problems.append(f"{where}.settings.file: {name} escapes the project root")
     if problems:
       raise ValueError("; ".join(problems))
     self._solar = [device for device, info in self._model.devices.items() if info["kind"] == "solar"]

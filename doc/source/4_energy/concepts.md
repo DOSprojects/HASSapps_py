@@ -21,7 +21,7 @@ tick ─► calculators ─► arbitrators ─► actors
         (derive)       (decide)       (carry out)
 ```
 
-Inside a phase the rules run in input order, so a rule always runs after the rules it reads. A rule takes part in a tick only when `counter % n_ticks == 0`. A fast calculator has `n_ticks: 1`; a slow one or a Home Assistant writer can use `n_ticks: 12` (once a minute at a 5 s tick). The rule works from the counter, never from the number of ticks it has seen, so a dropped tick never shifts its rhythm.
+Inside a phase the rules run in input order, so a rule always runs after the rules it reads. A rule states how it is timed with `n_ticks` or `n_seconds` (one is required). A rule takes part in a tick only when `counter % n_ticks == 0`. A fast calculator has `n_ticks: 1`; a slow one or a Home Assistant writer can use `n_ticks: 12` (once a minute at a 5 s tick). The rule works from the counter, never from the number of ticks it has seen, so a dropped tick never shifts its rhythm.
 
 ## Quantities and inputs
 
@@ -40,11 +40,11 @@ All problems are collected and reported together.
 
 A stored result is a small frozen record: `value` (a plain dict whose shape the producer owns and documents), `tick` and `at`. The key is the provided quantity.
 
-The age of a result is the current counter minus `tick`. A reader treats a result as **missing** when it is older than `max_age_ticks` (a rule option; the default is twice the producer's period). What a missing input means is the reader's own policy: skip, hold the last decision, or use a safe value.
+The age of a result is the current counter minus `tick`. A reader treats a result as **missing** when it is older than `max_age_ticks` (a rule setting; the default is twice the producer's period). What a missing input means is the reader's own policy: skip, hold the last decision, or use a safe value.
 
 ## Free-timed calculators
 
-Phase rules never wait for slow I/O, because that would hold the app lock and delay the safeguard. A calculator that has to wait, such as the solar forecast, is driven by an event or by `every_seconds` instead of `n_ticks`. The phases read its latest stored result and apply the age check, so a decision may combine a current peak with an older forecast.
+Phase rules never wait for slow I/O, because that would hold the app lock and delay the safeguard. A calculator that has to wait, such as the solar forecast, is driven by an event or by `n_seconds` instead of `n_ticks`. The phases read its latest stored result and apply the age check, so a decision may combine a current peak with an older forecast.
 
 ## The safeguard rule
 

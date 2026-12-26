@@ -1,9 +1,30 @@
 """Calculator ``solar_surplus``: the PV production above the home consumption.
 
-Option: ``home`` (default ``total``), the device whose ``power_in`` is the home consumption. Its one input is the ``measurements`` calculator. The
-production is the sum of the ``power_out`` of all devices of kind ``solar``, each at least zero. A missing reading counts as zero.
+Public API:
 
-The result is ``{"surplus": kW}``, never below zero."""
+  - ``SolarSurplus``: the ``Rule`` that computes the surplus. Its result is:
+
+    ::
+
+      {
+        "surplus": kW,
+      }
+
+    - ``surplus``: ``production - home consumption`` in kW.
+      Never below zero: a home that uses more than the PV makes gives 0, not a negative number.
+    - ``surplus_loads`` switches loads on while it is positive.
+
+Settings:
+
+  - ``home``: the device whose ``power_in`` is the home consumption (default ``total``).
+
+Behavior:
+
+  - The input is the ``measurements`` calculator (one input).
+  - The production is the sum of the ``power_out`` of all devices of kind ``solar``,
+    each at least zero.
+    A missing reading counts as zero.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -29,11 +50,11 @@ class SolarSurplus(Rule):
   """Calculate PV production that exceeds household consumption.
 
   Attributes:
-    _OPTIONS: ClassVar. Supported option names.
+    _SETTINGS: ClassVar. Supported setting names.
     _home: Internal. Device whose ``power_in`` field is household consumption.
     _solar: Internal. Solar device identifiers contributing non-negative ``power_out``."""
 
-  _OPTIONS: ClassVar[frozenset[str]] = frozenset({"home"})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"home"})
 
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the rule and validate its measurements input and household device.
@@ -46,15 +67,15 @@ class SolarSurplus(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: The input or household device option is invalid."""
+      ValueError: The input or household device setting is invalid."""
     super().__init__(config, tick_seconds, model, ctx, store)
     where = f"calculators.{self.name}"
     problems: list[str] = []
     if len(self.config.input) != 1:
       problems.append(f"{where}.input: needs exactly one input, the measurements")
-    self._home = str(self._options.get("home", "total"))
+    self._home = str(self._settings.get("home", "total"))
     if self._home not in self._model.devices:
-      problems.append(f"{where}.options.home: {self._home} is not a device of the topology")
+      problems.append(f"{where}.settings.home: {self._home} is not a device of the topology")
     if problems:
       raise ValueError("; ".join(problems))
     self._solar = [device for device, info in self._model.devices.items() if info["kind"] == "solar"]

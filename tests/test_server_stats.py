@@ -32,6 +32,7 @@ STARTED = (datetime.now(UTC) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S.00
 
 class FakeHass:
   """Record Home Assistant states and attributes."""
+  entity_domains = "*"
 
   def __init__(self) -> None:
     self.states: dict[str, Any] = {}

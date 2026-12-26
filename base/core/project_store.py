@@ -1,6 +1,32 @@
-"""Resolve project configuration, secrets, and runtime paths.
+"""Project store: resolve project configuration, secrets and runtime paths.
 
 The project store provides immutable paths and resolved settings to the runtime and its components.
+
+Public API:
+
+  - ``ProjectStore``: frozen dataclass with ``project_root``, ``config``, ``secrets``, ``app_dir``, ``integration_dir``, ``module_dir``, ``log_dir`` and ``local_time``.
+
+    - ``from_config``: build a store from the raw configuration and the secrets
+    - ``default``: build a store with the default directories and UTC
+    - ``get_secret``: one secret by name
+    - ``logs``: the ``engine.logs`` settings, empty when absent
+    - ``runtime_path``: path of ``project/_config/runtime.yaml``
+  - ``resolve_secrets``: recursively replace every ``{"secret": "name"}`` mapping in a value by the secret.
+  - ``SecretError``: a ``ValueError`` for a secret that is not configured.
+
+Settings:
+
+  - ``engine.app_dir``: directory of the applications (required)
+  - ``engine.integration_dir``: directory of the integrations (required)
+  - ``engine.module_dir``: directory of the project modules (``modules``)
+  - ``engine.logs.log_dir``: directory of the log files (``log``)
+  - ``location.time_zone``: IANA time zone of ``local_time`` (``UTC``)
+
+Behavior:
+
+  - Directories are resolved against the project root to absolute paths.
+  - A mapping with the single key ``secret`` is replaced by the secret of that name; a missing secret raises ``SecretError`` naming it, never its value.
+  - Secrets are resolved once, when the store is built.
 """
 
 # =============================================================================
@@ -14,7 +40,7 @@ from pathlib import Path
 from typing import Any
 
 # OWN MODULES
-from core.time_util import LocalTime
+from core.utils_time import LocalTime
 
 # =============================================================================
 # DATA TYPES

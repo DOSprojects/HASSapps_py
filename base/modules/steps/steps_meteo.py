@@ -1,6 +1,21 @@
-"""Provide meteorological processors.
+"""Steps meteo: meteorological processors.
 
-``to_compass`` is a pipeline step that replaces PipelineState.data. The other functions are plain calculations, meant for ``steps_base.apply_function``."""
+``to_compass`` is a pipeline step that replaces ``PipelineState.data``. The other functions are plain calculations, meant for ``steps_base.apply_function``.
+
+Public API:
+
+  - ``compass_point(degrees)``: the 16-point compass label of a bearing, from ``N`` to ``NNW``
+  - ``to_compass(state, value=None, *, stop_type=StopType.ERROR)``: replace a bearing in degrees with its compass label
+  - ``dewpoint(temp, humidity)``: the dew point in degrees Celsius with the Magnus approximation, rounded to one decimal
+  - ``windchill(temp, wind)``: the wind-chill temperature in degrees Celsius, rounded to one decimal
+
+Behavior:
+
+  - ``compass_point`` wraps any bearing around the compass, so 360 is ``N`` and -90 is ``W``.
+  - ``to_compass`` raises ``PipelineStop`` when the input is not a finite number.
+  - ``dewpoint`` raises ``ValueError`` when the humidity is not positive.
+  - ``windchill`` is only valid up to 10 degrees Celsius, so above that, and below 8.1 km/h, it returns the air temperature.
+"""
 
 # =============================================================================
 # IMPORTS

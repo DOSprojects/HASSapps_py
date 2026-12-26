@@ -1,11 +1,60 @@
 ﻿"""Calculator ``quarterpeak_predict``: follow the quarter-hour peak of the configured devices.
 
-Options: ``devices``, a mapping of device id to ``run``, ``predict`` and ``predict_prev`` (the output entities that an actor publishes), optionally
-``power_mean`` (output entity), and optionally ``energy`` and ``power`` (datasource fields, default ``energy_in`` and ``power_in``) and ``tstamp`` (a
-datasource field, default ``time`` for the current time). Its one input is the ``measurements`` calculator.
+Public API:
 
-The result is ``{"peaks": {device id: {"result", "duration_left", "updated", "run", "predict", "predict_prev"}}}``. A device appears after its first good
-reading; ``updated`` is False when the latest tick had no usable reading and the values are the previous ones."""
+  - ``QuarterpeakPredict``: the ``Rule`` that follows the peaks. One entry per device, published under ``peaks``:
+
+    ::
+
+      {
+        "peaks": {
+          device id: {
+            "result": PeakResult,
+            "duration_left": int,
+            "updated": bool,
+            "run": entity,
+            "predict": entity,
+            "predict_prev": entity,
+            "power_mean": entity (only when configured),
+          },
+        },
+      }
+
+    - ``result``: the numbers of the running quarter hour (an immutable snapshot, all power in kW):
+
+      - ``energy_run``: energy used since the quarter began, in kWh
+      - ``power_mean``: mean power since the quarter began
+      - ``predict``: the expected quarter average if the current power continues
+      - ``predict_lin``: the same with the mean power so far
+      - ``predict_alt``: the same with the larger of current and mean power
+      - ``prev_predict``, ``prev_lin``, ``prev_alt``: the final values of the previous quarter
+      - ``idx``, ``history_mean``, ``history_pred``: the 30-second history of the quarter, 30 slots
+    - ``duration_left``: seconds until the quarter ends (900 at its start).
+    - ``updated``: False when the latest tick had no usable reading and the values are the previous ones.
+    - The entity names are the output settings, copied so that an actor can publish the values.
+
+Settings:
+
+  - ``device``: a mapping of device id to its output entities, which an actor publishes:
+
+    - ``run``
+    - ``predict``
+    - ``predict_prev``
+    - ``power_mean`` (optional)
+  - Per device, optionally the datasource fields it reads:
+
+    - ``energy`` (default ``energy_in``)
+    - ``power`` (default ``power_in``)
+    - ``tstamp`` (default ``time``, the current time).
+
+Behavior:
+
+  - The input is the ``measurements`` calculator (one input).
+  - A device appears after its first good reading.
+    Without any device the rule publishes nothing, and its readers stop for that tick.
+  - The grid operator bills on the highest quarter average, so ``predict`` is the value
+    that ``peak_guard`` compares with the limit.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -50,7 +99,7 @@ class QuarterpeakPredict(Rule):
   """Predict the quarter peak per device from the measurements.
 
   Attributes:
-    _OPTIONS: Option keys the rule accepts.
+    _SETTINGS: Setting keys the rule accepts.
     _OUTPUTS: Keys of the output entities that every device must configure.
     _SOURCES: Source keys of a device, with the default datasource field of each; ``time`` is the current time.
     _devices: Internal. The tracker, outputs and data state of each device, by device id."""
@@ -58,7 +107,7 @@ class QuarterpeakPredict(Rule):
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Class-level constants
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  _OPTIONS: ClassVar[frozenset[str]] = frozenset({"devices"})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"device"})
   _OUTPUTS: ClassVar[tuple[str, ...]] = ("run", "predict", "predict_prev")
   _SOURCES: ClassVar[dict[str, str]] = {"energy": "energy_in", "power": "power_in", "tstamp": "time"}
 
@@ -76,22 +125,22 @@ class QuarterpeakPredict(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: An option is missing or invalid."""
+      ValueError: a setting is missing or invalid."""
     super().__init__(config, tick_seconds, model, ctx, store)
     where = f"calculators.{self.name}"
     problems: list[str] = []
     if len(self.config.input) != 1:
       problems.append(f"{where}.input: needs exactly one input, the measurements")
-    devices = self._options.get("devices")
+    devices = self._settings.get("device")
     if not isinstance(devices, dict) or not devices:
-      raise ValueError("; ".join([*problems, f"{where}.options.devices: required mapping of device id to settings"]))
+      raise ValueError("; ".join([*problems, f"{where}.settings.device: required mapping of device id to settings"]))
     self._devices: dict[str, _Device] = {}
     for device, raw in devices.items():
       device = str(device)
       try:
         self._devices[device] = self._make_device(device, raw)
       except ValueError as error:
-        problems.append(f"{where}.options.devices.{device}: {error}")
+        problems.append(f"{where}.settings.device.{device}: {error}")
     if problems:
       raise ValueError("; ".join(problems))
 
@@ -126,7 +175,7 @@ class QuarterpeakPredict(Rule):
 
     Args:
       device: Device id of the topology.
-      raw: The settings of the device from the options.
+      raw: The settings of the device from the settings.
 
     Returns:
       The device record with its tracker and output entities.

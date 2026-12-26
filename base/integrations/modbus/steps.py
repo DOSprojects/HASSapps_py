@@ -1,6 +1,12 @@
-"""Pipeline steps for Modbus reads and writes.
+"""Modbus steps: pipeline steps for Modbus reads and writes.
 
 These helpers translate transport failures and invalid data into pipeline stop events.
+
+Public API:
+
+  - ``read_buffer(*, conn, fc, first, last, state, stop_type=StopType.ERROR)``: read registers and place their big-endian bytes in the pipeline state
+  - ``write_data(*, conn, fc, addr, state, stop_type=StopType.ERROR)``: validate and write register data from the pipeline state
+  - ``write_bool(*, conn, addr, state, stop_type=StopType.ERROR)``: validate and write a boolean pipeline value to a coil
 """
 
 # =============================================================================
@@ -12,6 +18,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
+from core.utils import is_number
 from modules.steps.steps_base import PipelineState, PipelineStop, StopType, report_link
 
 from .modbus import Connection, ModbusError
@@ -109,7 +116,7 @@ async def write_data(
     stop_type: Pipeline stop classification for failure.
   """
   data: Any = state.data
-  valid = (fc == 6 and isinstance(data, int) and not isinstance(data, bool) and 0 <= data <= 0xFFFF) or (
+  valid = (fc == 6 and is_number(data, integer=True, minimum=0, maximum=0xFFFF)) or (
     fc == 16 and isinstance(data, list) and all(isinstance(value, int) and 0 <= value <= 0xFFFF for value in data)
   )
   if not valid:

@@ -1,11 +1,38 @@
-"""Define the trigger types accepted by the application runtime.
+"""Triggers: the trigger types accepted by the application runtime.
 
-Triggers describe named events, state changes, schedules, delayed work, and cancellable tasks.
+Triggers describe named events, state changes, schedules, delayed work and cancellable tasks.
+
+Public API:
+
+  - ``Trigger``: base class; a trigger that owns an external resource overrides ``on_create`` and ``on_cancel``.
+  - ``TrigEvent(name)``: fire when the named event is published on the event bus.
+  - ``TrigState(entity, new, min_interval)``: fire when the state of an entity changes, optionally to the value ``new``.
+  - ``TrigEvery(delay, interval)``: run first after ``delay`` seconds and then every ``interval`` seconds.
+  - ``TrigAfter(delay)``: run once after ``delay`` seconds.
+  - ``TrigAt(when)``: run once at a date and time.
+  - ``TrigDaily(time)``: run every day at a local time of day.
+  - ``TrigTask``: a cancellable long-running task; the callback data carries a ``cancel`` value.
+  - ``Callback``: type of a callback, ``(app, data) -> Any``, synchronous or asynchronous.
+  - ``iscancelled``: whether cancellation was requested in the callback data.
+  - ``cancellable_sleep``: sleep that returns False as soon as cancellation is requested.
+
+Events:
+
+  - ``data["cancel"]`` of a task callback is an event with ``is_set()`` or a boolean.
+
+Behavior:
+
+  - Triggers are frozen dataclasses and validate their values: a negative ``min_interval`` or ``delay`` and a non-positive ``interval`` raise ``ValueError``.
+  - ``min_interval`` of ``TrigState`` makes the engine discard changes that arrive sooner than that many seconds after the last accepted one, before a callback is queued; a change that does not match ``new`` does not use up the interval.
+  - The engine calls ``on_create`` before the trigger starts and ``on_cancel`` after it stopped, on its event loop thread; an exception in ``on_create`` stops the registration.
+  - ``cancellable_sleep`` checks the cancellation about every 0.1 seconds; negative durations count as zero.
 """
 
 # =============================================================================
 # IMPORTS
 # =============================================================================
+from __future__ import annotations
+
 # STANDARD LIBRARY
 import asyncio
 import datetime as dt

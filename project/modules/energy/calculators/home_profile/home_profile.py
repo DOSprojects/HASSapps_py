@@ -1,11 +1,37 @@
-﻿"""Calculator ``home_profile``: learn the home power per hour of the week.
+"""Calculator ``home_profile``: learn the home power per hour of the week.
 
-Options: ``home`` (default ``total``), the device whose ``power_in`` is the home consumption; ``file`` (default empty), a JSON file inside the
-project root that restores and saves the profile (without it the profile is not kept); ``weeks`` (default 8) and ``min_samples`` (default 30), see
-``profile.py``. Its one input is the ``measurements`` calculator.
+Public API:
 
-The result is ``{"expected": kW or None, "source": ConsumptionProfile}``; ``expected`` is None while the slot of the hour has no data. The file is
-saved when an hour completed, in a worker thread."""
+  - ``HomeProfile``: the ``Rule`` that learns. Its result is:
+
+    ::
+
+      {
+        "expected": kW or None,
+        "source": ConsumptionProfile,
+      }
+
+    - ``expected``: the average home power in kW that was measured
+      in this hour of the week during the last ``weeks`` weeks.
+      It is None while the slot has fewer than ``min_samples`` samples.
+    - ``source``: the profile itself,
+      so a rule that looks ahead (``battery_plan``) can ask for the expected power of a later hour.
+
+Settings:
+
+  - ``home``: the device whose ``power_in`` is the home consumption (default ``total``).
+  - ``file``: a JSON file inside the project root that restores and saves the profile
+    (default empty; without it the profile is not kept).
+  - ``weeks`` (default 8)
+  - ``min_samples`` (default 30)
+
+  See ``profile.py``.
+
+Behavior:
+
+  - The input is the ``measurements`` calculator (one input).
+  - The file is saved when an hour completed, in a worker thread.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -19,6 +45,7 @@ from typing import ClassVar
 
 # OWN MODULES
 from core import AppContext
+from core.utils import is_number
 from modules.persist import Persist
 
 from ...config import RuleConfig
@@ -35,12 +62,12 @@ class HomeProfile(Rule):
   """Learn the expected home power per hour of the week.
 
   Attributes:
-    _OPTIONS: Option keys accepted by this calculator.
+    _SETTINGS: Setting keys accepted by this calculator.
     _home: Internal. Device whose ``power_in`` measures household consumption.
     _persist: Internal. Optional persistent store for the learned profile.
     _profile: Internal. Learned household power profile."""
 
-  _OPTIONS: ClassVar[frozenset[str]] = frozenset({"home", "file", "weeks", "min_samples"})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"home", "file", "weeks", "min_samples"})
 
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the profile and restore it from its file.
@@ -53,33 +80,33 @@ class HomeProfile(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: The input or an option is invalid."""
+      ValueError: The input or a setting is invalid."""
     super().__init__(config, tick_seconds, model, ctx, store)
     where = f"calculators.{self.name}"
     problems: list[str] = []
     if len(self.config.input) != 1:
       problems.append(f"{where}.input: needs exactly one input, the measurements")
-    self._home = str(self._options.get("home", "total"))
+    self._home = str(self._settings.get("home", "total"))
     if self._home not in self._model.devices:
-      problems.append(f"{where}.options.home: {self._home} is not a device of the topology")
+      problems.append(f"{where}.settings.home: {self._home} is not a device of the topology")
     numbers: list[int] = []
     for key, default in (("weeks", 8), ("min_samples", 30)):
-      value = self._options.get(key, default)
-      if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        problems.append(f"{where}.options.{key}: must be a whole number of at least 1")
+      value = self._settings.get(key, default)
+      if not is_number(value, integer=True, minimum=1):
+        problems.append(f"{where}.settings.{key}: must be a whole number of at least 1")
         value = default
       numbers.append(value)
     self._persist: Persist | None = None
-    name = self._options.get("file", "")
+    name = self._settings.get("file", "")
     if not isinstance(name, str):
-      problems.append(f"{where}.options.file: must be text")
+      problems.append(f"{where}.settings.file: must be text")
     elif name:
       root = Path(self.ctx.store.project_root).resolve()
       path = (root / name).resolve()
       if path.is_relative_to(root):
         self._persist = Persist(path, logger=self._logger)
       else:
-        problems.append(f"{where}.options.file: {name} escapes the project root")
+        problems.append(f"{where}.settings.file: {name} escapes the project root")
     if problems:
       raise ValueError("; ".join(problems))
     self._profile = ConsumptionProfile(numbers[0], numbers[1])

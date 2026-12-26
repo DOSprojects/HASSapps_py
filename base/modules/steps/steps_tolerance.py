@@ -1,6 +1,23 @@
-"""Provide spike suppression based on a numeric tolerance.
+"""Steps tolerance: spike suppression based on a numeric tolerance.
 
-The processor confirms values within tolerance and stops on unconfirmed changes or invalid input."""
+The processor confirms values within tolerance and stops on unconfirmed changes or invalid input.
+
+Public API:
+
+  - ``ProcTolerance``: the gate; call it with the pipeline state. It holds its own state, so use one per signal.
+  - ``in_tolerance(tolerance, *, agree=2, value=None, stop_type=StopType.SILENT)``: create a gate that passes a value only when it lies within ``tolerance`` of
+    the previous value; ``agree`` is the number of consecutive agreeing values that make a change real
+
+Behavior:
+
+  - The first value is stored and stops the run. A value within tolerance becomes the new reference and passes. A value outside tolerance stops the run, so a
+    single spike is dropped.
+  - When ``agree`` values in a row lie outside the tolerance of the reference and within the tolerance of each other, the change is real: the last one becomes
+    the new reference and passes.
+  - Until one value has passed, a rejected value becomes the new reference, so the gate cannot lock onto a wrong first value.
+  - A tolerance of 0 turns the gate off. ``agree`` below 1 raises ``ValueError``.
+  - A value that is not a number stops the run with the configured stop type.
+"""
 
 # =============================================================================
 # IMPORTS

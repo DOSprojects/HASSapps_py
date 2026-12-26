@@ -1,6 +1,33 @@
-"""Personal weather station HTTP application.
+"""PWS: personal weather station HTTP application.
 
 Processes personal weather station payloads and publishes converted measurements to Home Assistant.
+
+Public API:
+
+  - ``AppPws``: converts and publishes one station payload:
+
+    - ``on_pws(data)``: convert the payload and publish its measurements
+
+Settings:
+
+  - ``average_points``: the number of readings in the rolling mean of wind speed and gust (default 10).
+  - ``endpoint``: the HTTP listener: ``path`` (default ``pwsdata``), ``method`` (``POST``), ``min_interval`` (60 seconds) and ``expect_every`` (300 seconds).
+
+Events:
+
+  - The ``pws`` endpoint, listened to: the payload keys used are ``dateutc``, ``tempinf``, ``humidityin``, ``tempf``, ``humidity``, ``baromrelin``, ``baromabsin``,
+    ``winddir``, ``windspeedmph``, ``windgustmph``, ``maxdailygust``, ``rainratein``, ``eventrainin``, ``hourlyrainin``, ``dailyrainin``, ``weeklyrainin``,
+    ``monthlyrainin``, ``yearlyrainin``, ``totalrainin``, ``solarradiation``, ``uv``, ``vpd`` and ``wh65batt``.
+  - ``sensor.pws_*``, written: the timestamp, the indoor and outdoor temperature, humidity and dewpoint, the pressure, the wind (direction, compass point, speed,
+    mean speed, chill, gust, mean gust, daily gust), the rain (rate, event, hour, day, week, month, year, total), the solar radiation, the UV index, the vapor pressure
+    deficit and the battery.
+
+Behavior:
+
+  - The imperial units of the station are converted: Fahrenheit to Celsius, inch of mercury and vapor pressure to hPa (factor 33.8639), mph to km/h and inch to mm.
+  - The dewpoint and the wind chill are computed from the converted temperature, humidity and wind; a missing input gives no value.
+  - A measurement that is missing or fails is logged and does not stop the others.
+  - The battery value is converted to ``90 - value * 100``.
 """
 
 # =============================================================================
@@ -13,9 +40,8 @@ from typing import Any
 
 # OWN MODULES
 from core import App, AppConfig
-from integrations.hass.steps import set_sensor, set_timestamp
 from integrations.http_listen import TrigHttpListen
-from modules.steps import steps_base, steps_buffer, steps_conversion, steps_meteo, steps_stat
+from modules.steps import steps_base, steps_buffer, steps_conversion, steps_entities, steps_meteo, steps_stat
 
 # =============================================================================
 # GLOBALS
@@ -70,126 +96,126 @@ class AppPws(App):
       steps_buffer.dict_get(state, key="dateutc")
       steps_conversion.timestr_to_tstamp(state, pattern="%Y-%m-%d %H:%M:%S")
       steps_conversion.tstamp_to_timestr(state)
-      set_timestamp(state, prefix="sensor.pws")
+      steps_entities.set_timestamp(state, prefix="sensor.pws")
     # INDOOR TEMPERATURE, HUMIDITY, AND DEWPOINT
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="tempinf")
       steps_conversion.float_o_scale(state, offset1=-32, scale=1 / 1.8, offset2=0, digits=1)
-      set_sensor(state, entity_id="sensor.pws_in_temp")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_in_temp")
     t_in = state.data if state.stop == steps_base.StopType.OK else None
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="humidityin")
       steps_conversion.to_int(state)
-      set_sensor(state, entity_id="sensor.pws_in_humidity")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_in_humidity")
     h_in = state.data if state.stop == steps_base.StopType.OK else None
     with steps_base.section(state, log=True):
       steps_base.apply_function(state, steps_meteo.dewpoint, t_in, h_in)
-      set_sensor(state, entity_id="sensor.pws_in_dewpoint")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_in_dewpoint")
     # OUTDOOR TEMPERATURE, HUMIDITY, AND DEWPOINT
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="tempf")
       steps_conversion.float_o_scale(state, offset1=-32, scale=1 / 1.8, offset2=0, digits=1)
-      set_sensor(state, entity_id="sensor.pws_out_temp")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_temp")
     t_out = state.data if state.stop == steps_base.StopType.OK else None
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="humidity")
       steps_conversion.to_int(state)
-      set_sensor(state, entity_id="sensor.pws_out_humidity")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_humidity")
     h_out = state.data if state.stop == steps_base.StopType.OK else None
     with steps_base.section(state, log=True):
       steps_base.apply_function(state, steps_meteo.dewpoint, t_out, h_out)
-      set_sensor(state, entity_id="sensor.pws_out_dewpoint")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_dewpoint")
     # BAROMETRIC PRESSURE
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="baromrelin")
       steps_conversion.float_scale(state, scale=33.8639, digits=0)
-      set_sensor(state, entity_id="sensor.pws_out_pressure")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_pressure")
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="baromabsin")
       steps_conversion.float_scale(state, scale=33.8639, digits=0)
-      set_sensor(state, entity_id="sensor.pws_out_pressure_a")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_pressure_a")
     # WIND DIRECTION, SPEED, GUST, AND CHILL
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="winddir")
       steps_conversion.to_int(state)
-      set_sensor(state, entity_id="sensor.pws_out_winddirection")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_winddirection")
     direction = state.data if state.stop == steps_base.StopType.OK else None
     with steps_base.section(state, log=True):
       steps_base.apply_function(state, steps_meteo.compass_point, direction)
-      set_sensor(state, entity_id="sensor.pws_out_windcardinal")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_windcardinal")
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="windspeedmph")
       steps_conversion.float_scale(state, scale=1 / 0.62150404, digits=1)
-      set_sensor(state, entity_id="sensor.pws_out_windspeed")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_windspeed")
     wind = state.data if state.stop == steps_base.StopType.OK else None
     with steps_base.section(state, log=True):
       state.data = wind
       self.wind_mean(state)
-      set_sensor(state, entity_id="sensor.pws_out_windspeed_mean")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_windspeed_mean")
     with steps_base.section(state, log=True):
       steps_base.apply_function(state, steps_meteo.windchill, t_out, wind)
-      set_sensor(state, entity_id="sensor.pws_out_windchill")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_windchill")
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="windgustmph")
       steps_conversion.float_scale(state, scale=1 / 0.62150404, digits=1)
-      set_sensor(state, entity_id="sensor.pws_out_windgust")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_windgust")
     gust = state.data if state.stop == steps_base.StopType.OK else None
     with steps_base.section(state, log=True):
       state.data = gust
       self.gust_mean(state)
-      set_sensor(state, entity_id="sensor.pws_out_windgust_mean")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_windgust_mean")
     # RAIN AND PRECIPITATION
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="maxdailygust")
       steps_conversion.float_scale(state, scale=25.4, digits=1)
-      set_sensor(state, entity_id="sensor.pws_out_windgust_d")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_windgust_d")
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="rainratein")
       steps_conversion.float_scale(state, scale=25.4, digits=1)
-      set_sensor(state, entity_id="sensor.pws_out_rain")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_rain")
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="eventrainin")
       steps_conversion.float_scale(state, scale=25.4, digits=1)
-      set_sensor(state, entity_id="sensor.pws_out_rain_evt")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_rain_evt")
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="hourlyrainin")
       steps_conversion.float_scale(state, scale=25.4, digits=1)
-      set_sensor(state, entity_id="sensor.pws_out_rain_h")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_rain_h")
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="dailyrainin")
       steps_conversion.float_scale(state, scale=25.4, digits=1)
-      set_sensor(state, entity_id="sensor.pws_out_rain_d")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_rain_d")
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="weeklyrainin")
       steps_conversion.float_scale(state, scale=25.4, digits=1)
-      set_sensor(state, entity_id="sensor.pws_out_rain_w")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_rain_w")
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="monthlyrainin")
       steps_conversion.float_scale(state, scale=25.4, digits=1)
-      set_sensor(state, entity_id="sensor.pws_out_rain_m")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_rain_m")
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="yearlyrainin")
       steps_conversion.float_scale(state, scale=25.4, digits=1)
-      set_sensor(state, entity_id="sensor.pws_out_rain_y")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_rain_y")
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="totalrainin")
       steps_conversion.float_scale(state, scale=25.4, digits=1)
-      set_sensor(state, entity_id="sensor.pws_out_rain_t")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_rain_t")
     # SOLAR RADIATION, UV INDEX, VAPOR PRESSURE DEFICIT, AND BATTERY
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="solarradiation")
       steps_conversion.to_float(state, digits=1)
-      set_sensor(state, entity_id="sensor.pws_out_solrad")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_solrad")
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="uv")
       steps_conversion.to_int(state)
-      set_sensor(state, entity_id="sensor.pws_out_uvi")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_uvi")
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="vpd")
       steps_conversion.float_scale(state, scale=33.8639, digits=1)
-      set_sensor(state, entity_id="sensor.pws_out_vpd")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_vpd")
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="wh65batt")
       steps_conversion.to_int(state)
       state.data = 90 - state.data * 100
-      set_sensor(state, entity_id="sensor.pws_out_batt")
+      steps_entities.set_sensor(state, entity_id="sensor.pws_out_batt")

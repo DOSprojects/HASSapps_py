@@ -1,7 +1,27 @@
-"""
-Home Assistant integration startup.
+"""Home Assistant startup: validate the integration settings and register the client.
 
 Validates the YAML integration settings and registers a configured client with the engine.
+
+Public API:
+
+  - ``start_from_config(engine, store)``: create, register and start the Home Assistant client from the project configuration.
+
+Settings:
+
+  - ``events``: event types to subscribe to; when omitted all events are subscribed.
+  - ``timeout``: request timeout in seconds (default 10.0).
+  - ``retry``, ``retry_max``: reconnect backoff in seconds (defaults 5.0 and 60.0).
+  - ``retry_stable``: connection duration in seconds that resets the reconnect backoff (default 30.0).
+  - ``refresh``: the configured refresh interval in seconds (default 0.0).
+  - ``max_pending``: the most REST requests that may wait at once when started from the event loop; further ones are refused (default 200).
+  - ``monitor.sensor``: entity that shows the engine health after every health cycle; empty disables it (default empty).
+  - ``monitor.command``: ``input_text`` entity whose value runs an ``app:restart`` or ``app:snapshot`` command; empty disables it (default empty).
+  - ``watch``: links of systems behind Home Assistant, checked every health cycle from the state of an entity. Each has ``name``, ``entity``,
+    optional ``up`` states (default ``on``, ``online``, ``connected``) and ``expect_every`` (default 0).
+
+Behavior:
+
+  - Raises ``ValueError`` when required Home Assistant settings are missing.
 """
 
 # =============================================================================
@@ -13,6 +33,7 @@ from typing import Any
 
 from core.engine import Engine
 from core.project_store import ProjectStore
+from core.utils import is_string_list
 
 from .hass import HomeAssistantClient
 
@@ -31,9 +52,9 @@ def start_from_config(engine: Engine, store: ProjectStore) -> HomeAssistantClien
     HomeAssistantClient: The started client.
 
   Raises:
-    ValueError: When required Home Assistant settings are missing."""
-  integrations = store.config.get("integrations", {})
-  config = integrations.get("hass")
+    ValueError: When required Home Assistant settings are missing.
+    RuntimeError: When the integration is already started."""
+  config = store.config.get("integrations", {}).get("hass")
   if not isinstance(config, dict):
     raise ValueError("Missing required configuration: [integrations.hass]")
   for key in ("url", "token"):
@@ -83,7 +104,7 @@ def _string_list(value: Any) -> list[str] | None:
     ValueError: When value is not a list containing only strings."""
   if value is None:
     return None
-  if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+  if not is_string_list(value):
     raise ValueError("[integrations.hass].events must be a list of strings")
   return list(value)
 

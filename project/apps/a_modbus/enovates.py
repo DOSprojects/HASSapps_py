@@ -1,4 +1,4 @@
-"""Enovates EV charger Modbus application.
+"""Enovates: EV charger Modbus application.
 
 Reads the register blocks of the charger over Modbus TCP, publishes the readings to the ``sensor.enovates_*`` entities and writes the current
 setpoint for commands in the input text ``input_text.enovates_cmd``, written as ``command:value``:
@@ -12,6 +12,43 @@ and 0 for ``off``.
 
 The write goes to register 400 in mA and the setpoint sensors are read again at once. The state of the connection is reported by the link health,
 not by sensors.
+
+Public API:
+
+  - ``AppEnovates``: polls the charger and writes its setpoint:
+
+    - ``on_version(data)``: poll the firmware version (registers 0 to 1)
+    - ``on_state(data)``: poll the OCPP, load shedding, load, contactor and LED states (registers 52 to 56)
+    - ``on_power(data)``: poll the current, voltage, power, wallbox current and total energy (registers 200 to 217)
+    - ``on_mode3(data)``: poll the mode 3 state (registers 300 to 307)
+    - ``on_current_set(data)``: poll the current setpoint (register 400) and publish it as current and power
+    - ``on_command(data)``: write the setpoint for a command ``name:value``
+    - ``on_energy_action(data)``: carry out an energy controller action
+
+Settings:
+
+  - ``modbus``: the connection: ``host`` (default ``192.168.0.145``, required), ``port`` (502), ``device_id`` (1), ``timeout`` in seconds (2), ``retries`` (2) and ``retry_delay`` (0.25) per request,
+    ``fail_after`` (1), ``retry`` (10), ``retry_max`` (120) and ``retry_stable`` (30) for a link that is down, and ``reconnect_each_request`` (false).
+  - ``polls``: ``offset`` and ``interval`` in seconds of the timer of each register block: ``version`` (1 and 14600), ``state`` (2 and 240), ``power`` (4 and 240),
+    ``mode3`` (6 and 240) and ``current_set`` (8 and 240).
+  - ``energy``: the energy controller link: ``device`` (``car``), ``action_event`` (``energy_action``), ``voltage`` (230) and ``phases`` (1).
+  - ``commands.command_entity``: the command entity (``input_text.enovates_cmd``).
+  - ``monitor_prefix``: ``enovates``, the prefix of the timestamp sensors.
+
+Events:
+
+  - ``input_text.enovates_cmd``, listened to: the new value is the command ``set_c_cur:<A>`` or ``set_c_pwr:<kW>``.
+  - ``energy_action_car`` (``<action_event>_<device>``), listened to: the payload keys are ``device``, ``verb``, ``target_kw``, ``loop``, ``reason`` and ``ts``.
+  - ``sensor.enovates_*``, written: ``version``, ``occp_state``, ``load_shedding``, ``load_state``, ``cont_state``, ``led_idx``, ``current``, ``voltage``, ``power``,
+    ``wallbox_current``, ``e_total``, ``mode3_state``, ``current_set`` and ``power_set``, and the timestamp sensors.
+
+Behavior:
+
+  - The setpoint is written to register 400 in mA, and must be within 0 to 65535 mA; a value out of range or that is no number is logged as an error and not written.
+  - Unknown command names are ignored. An energy action with another verb than ``on``, ``set`` or ``off`` is logged as an error and ignored.
+  - After a write the setpoint sensors are read again at once.
+  - The health report expects the link ``modbus:<host>:<port>`` every five times the shortest poll interval.
+  - ``initialize`` raises ``ValueError`` when no host is configured; ``terminate`` closes the connection.
 """
 
 # =============================================================================
@@ -25,10 +62,9 @@ from typing import Any
 
 # OWN MODULES
 from core import App, AppConfig, TrigEvent, TrigEvery, TrigState
-from integrations.hass.steps import set_sensor, set_timestamp
 from integrations.modbus import Connection
 from integrations.modbus import steps as modbus_steps
-from modules.steps import steps_base, steps_buffer, steps_conversion
+from modules.steps import steps_base, steps_buffer, steps_conversion, steps_entities
 
 # =============================================================================
 # GLOBALS
@@ -150,7 +186,7 @@ class AppEnovates(App):
       steps_buffer.read_uint32(state)
       raw = state.data
       state.data = round((raw >> 16) + (raw & 0xFFFF) / 100, 2)
-      set_sensor(state, entity_id="sensor.enovates_version")
+      steps_entities.set_sensor(state, entity_id="sensor.enovates_version")
     self._publish_timestamp()
 
   async def on_state(self, data: dict[str, Any]) -> None:  # pylint: disable=unused-argument
@@ -165,7 +201,7 @@ class AppEnovates(App):
       for entity in ("occp_state", "load_shedding", "load_state", "cont_state", "led_idx"):
         with steps_base.section(state, log=True):
           steps_buffer.read_sint16(state)
-          set_sensor(state, entity_id=f"sensor.enovates_{entity}")
+          steps_entities.set_sensor(state, entity_id=f"sensor.enovates_{entity}")
     self._publish_timestamp()
 
   async def on_power(self, data: dict[str, Any]) -> None:  # pylint: disable=unused-argument
@@ -179,23 +215,23 @@ class AppEnovates(App):
     if await AppEnovates._poll(state, conn, 200, 217):
       with steps_base.section(state, log=True):
         steps_buffer.read_sint16_scale(state, scale=0.001, digits=3)
-        set_sensor(state, entity_id="sensor.enovates_current")
+        steps_entities.set_sensor(state, entity_id="sensor.enovates_current")
       with steps_base.section(state, log=True):
         steps_buffer.move_buffer_pos(state, 4)
         steps_buffer.read_sint16(state)
-        set_sensor(state, entity_id="sensor.enovates_voltage")
+        steps_entities.set_sensor(state, entity_id="sensor.enovates_voltage")
       with steps_base.section(state, log=True):
         steps_buffer.move_buffer_pos(state, 4)
         steps_buffer.read_sint16_scale(state, scale=0.001, digits=3)
-        set_sensor(state, entity_id="sensor.enovates_power")
+        steps_entities.set_sensor(state, entity_id="sensor.enovates_power")
       with steps_base.section(state, log=True):
         steps_buffer.move_buffer_pos(state, 4)
         steps_buffer.read_sint32_scale(state, scale=0.001, digits=3)
-        set_sensor(state, entity_id="sensor.enovates_wallbox_current")
+        steps_entities.set_sensor(state, entity_id="sensor.enovates_wallbox_current")
       with steps_base.section(state, log=True):
         steps_buffer.move_buffer_pos(state, 8)
         steps_buffer.read_sint32_scale(state, scale=0.001, digits=3)
-        set_sensor(state, entity_id="sensor.enovates_e_total")
+        steps_entities.set_sensor(state, entity_id="sensor.enovates_e_total")
     self._publish_timestamp()
 
   async def on_mode3(self, data: dict[str, Any]) -> None:  # pylint: disable=unused-argument
@@ -209,7 +245,7 @@ class AppEnovates(App):
     if await AppEnovates._poll(state, conn, 300, 307):
       with steps_base.section(state, log=True):
         steps_buffer.read_sint16(state)
-        set_sensor(state, entity_id="sensor.enovates_mode3_state")
+        steps_entities.set_sensor(state, entity_id="sensor.enovates_mode3_state")
     self._publish_timestamp()
 
   async def on_current_set(self, data: dict[str, Any]) -> None:  # pylint: disable=unused-argument
@@ -223,9 +259,9 @@ class AppEnovates(App):
     if await AppEnovates._poll(state, conn, SETPOINT_REG, SETPOINT_REG):
       with steps_base.section(state, log=True):
         steps_buffer.read_uint16_scale(state, scale=0.001, digits=3)
-        set_sensor(state, entity_id="sensor.enovates_current_set")
+        steps_entities.set_sensor(state, entity_id="sensor.enovates_current_set")
         steps_conversion.float_scale(state, scale=VOLTAGE / 1000, digits=3)
-        set_sensor(state, entity_id="sensor.enovates_power_set")
+        steps_entities.set_sensor(state, entity_id="sensor.enovates_power_set")
     self._publish_timestamp()
 
   async def on_command(self, data: dict[str, Any]) -> None:
@@ -333,4 +369,4 @@ class AppEnovates(App):
     """Publish the timestamp and refresh sensors."""
     state = steps_base.PipelineState.init_pipeline(self, self.ctx.store.local_time.iso(), trigger="timestamp")
     with steps_base.section(state, log=True):
-      set_timestamp(state, prefix=f"sensor.{self.ctx.config.monitor_prefix}")
+      steps_entities.set_timestamp(state, prefix=f"sensor.{self.ctx.config.monitor_prefix}")

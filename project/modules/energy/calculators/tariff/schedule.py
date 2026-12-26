@@ -1,16 +1,35 @@
-﻿"""Time-of-use tariff schedule.
+"""Schedule: time-of-use tariff schedule.
 
-A schedule gives the tariff in force at a local time: its name, whether it is a low tariff, and the import and export price per kWh. It is
-configured as a default tariff plus periods; the first period that matches wins and the default applies outside all periods::
+Public API:
 
-  {"default": {"name": "normal", "import": 0.32, "export": 0.04},
-   "periods": [{"name": "night", "days": "all", "start": "22:00", "end": "06:00", "low": True, "import": 0.21, "export": 0.04}]}
+  - ``Tariff``: the tariff in force at one moment: its name, whether it is a low tariff, and the import and export price per kWh.
+  - ``Period``: a tariff valid on some days between two times of day:
 
-``days`` is ``all``, ``weekdays``, ``weekend``, a day name (``mon`` to ``sun``) or a list of them. A period that ends before it starts runs past
-midnight and belongs to the day it starts on. Prices are optional and stay None when not configured.
+    - ``matches(moment)``: whether the moment falls in the period; a period past midnight also covers the early hours of the next day
+  - ``Version``: a schedule valid from a date: a default tariff and the periods that override it.
+  - ``TariffSchedule``: the tariff lookup over one or more dated versions:
 
-Tariff changes over time are configured as ``versions``, each a schedule with a ``from`` date (``YYYY-MM-DD``); the latest version that has
-started applies, and times before the first version have no tariff. The schedule is a pure function of the time and does not read Home Assistant."""
+    - ``from_config(config)``: build a schedule from configuration
+    - ``at(moment)``: the tariff in force at a local time: the first matching period, else the default of the version in force, None before the first version
+
+Settings:
+
+  - A schedule is configured as a default tariff plus periods::
+
+      {"default": {"name": "normal", "import": 0.32, "export": 0.04},
+       "periods": [{"name": "night", "days": "all", "start": "22:00", "end": "06:00", "low": True, "import": 0.21, "export": 0.04}]}
+
+  - ``days``: ``all``, ``weekdays``, ``weekend``, a day name (``mon`` to ``sun``) or a list of them.
+  - Prices are optional and stay None when not configured.
+  - ``versions``: tariff changes over time, each a schedule with a ``from`` date (``YYYY-MM-DD``).
+
+Behavior:
+
+  - The first period that matches wins and the default applies outside all periods.
+  - A period that ends before it starts runs past midnight and belongs to the day it starts on.
+  - The latest version that has started applies, and times before the first version have no tariff.
+  - The schedule is a pure function of the time and does not read Home Assistant.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -18,11 +37,12 @@ started applies, and times before the first version have no tariff. The schedule
 # STANDARD LIBRARY
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from typing import Any
+
+from core.utils import is_number
 
 # =============================================================================
 # GLOBALS
@@ -243,7 +263,7 @@ def _tariff(where: str, raw: Any, problems: list[str]) -> Tariff:
     value = raw.get(key)
     if value is None:
       prices.append(None)
-    elif _is_number(value):
+    elif is_number(value):
       prices.append(float(value))
     else:
       problems.append(f"{where}.{key}: must be a finite number")
@@ -251,12 +271,3 @@ def _tariff(where: str, raw: Any, problems: list[str]) -> Tariff:
   return Tariff(str(raw.get("name", "")), bool(raw.get("low", False)), prices[0], prices[1])
 
 
-def _is_number(value: Any) -> bool:
-  """Tell whether a value is a finite number and not a bool.
-
-  Args:
-    value: Value to validate as a finite non-boolean number.
-
-  Returns:
-    Parsed value, or ``None`` when validation fails."""
-  return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)

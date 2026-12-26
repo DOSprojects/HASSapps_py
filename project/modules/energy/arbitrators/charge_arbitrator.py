@@ -1,13 +1,36 @@
-﻿"""Base of the arbitrators that charge the batteries: ``grid_charge`` and ``plan_charge``.
+"""Charge arbitrator: base of the arbitrators that charge the batteries: ``grid_charge`` and ``plan_charge``.
 
-They come after the arbitrator that decides the loads and extend its result: a protection or hold of the earlier arbitrators passes through, otherwise
-the charge actions of the inverters are added to its actions (loads and inverters are different devices); a device that already has an action keeps it.
-Without charge actions the earlier result passes through unchanged.
+These arbitrators come after the one that decides the loads and extend its result.
 
-Inputs (all must be in ``input``; the option names the input that holds it): ``previous`` (default ``surplus_loads``), ``measurements``, ``limit``
-(default ``peak_limit``) and ``peak`` (default ``quarterpeak_grid``, as in ``peak_guard``), with ``grid`` (default ``grid``) for the device whose
-peak counts. ``charge_min`` (default 0.1) is the smallest charge in kW and ``min_remaining_s`` (default 60) the shortest time left in the quarter
-that the room under the guard is spread over."""
+Public API:
+
+  - ``ChargeArbitrator``: the base ``Rule``:
+
+    - ``check(where, problems)``: record the problems of the settings of the subclass
+    - ``decide(measured, room, now)``: the charge actions and their reason, or no reason to leave the earlier result as it is
+    - ``charge(values, wanted, stop=False)``: the charge actions that spread a total charge in kW over the inverters, in topology order
+
+Settings:
+
+  - ``grid``: the device whose peak counts (default ``grid``).
+  - ``charge_min``: the smallest charge in kW (default 0.1).
+  - ``min_remaining_s``: the shortest time left in the quarter over which the room under the guard is spread (default 60).
+  - ``previous``, ``measurements``, ``limit`` and ``peak``: the names of the inputs, see Behavior.
+
+Behavior:
+
+  - A protection or hold of the earlier arbitrators passes through;
+    otherwise the charge actions of the inverters are added to its actions
+    (loads and inverters are different devices).
+  - A device that already has an action keeps it.
+  - Without charge actions the earlier result passes through unchanged.
+  - All inputs must be in ``input``; the setting of the same name selects which input holds it:
+
+    - ``previous``: the earlier arbitrator (default ``surplus_loads``).
+    - ``measurements``: the measurements calculator.
+    - ``limit``: the peak limit (default ``quarterpeak_limit``).
+    - ``peak``: the quarter-peak calculator (default ``quarterpeak_grid``, as in ``peak_guard``).
+"""
 
 # =============================================================================
 # IMPORTS
@@ -15,10 +38,10 @@ that the room under the guard is spread over."""
 # STANDARD LIBRARY
 from __future__ import annotations
 
-import math
 from typing import Any, ClassVar
 
 from core import AppContext
+from core.utils import is_number
 
 # OWN MODULES
 from modules.steps.steps_base import PipelineState, PipelineStop, StopType
@@ -41,12 +64,12 @@ class ChargeArbitrator(Rule):
   Attributes:
     _QUARTER_S: Length of a quarter-hour interval in seconds.
     _EPS: Smallest meaningful power difference.
-    _NUMBERS: Default numeric options.
+    _NUMBERS: Default numeric settings.
     _NAMES: Default input and setting names.
     EXTRA_NAMES: Additional named inputs for a subclass.
-    NOT_INPUT: Named options that are not inputs.
+    NOT_INPUT: Named settings that are not inputs.
     names: Resolved input and setting names.
-    numbers: Resolved numeric options.
+    numbers: Resolved numeric settings.
     plant: Battery and inverter topology helper.
 
   """
@@ -55,7 +78,7 @@ class ChargeArbitrator(Rule):
   _EPS: ClassVar[float] = 0.05
   _NUMBERS: ClassVar[dict[str, float]] = {"charge_min": 0.1, "min_remaining_s": 60}
   _NAMES: ClassVar[dict[str, str]] = {
-    "previous": "surplus_loads", "measurements": "measurements", "limit": "peak_limit", "peak": "quarterpeak_grid", "grid": "grid",
+    "previous": "surplus_loads", "measurements": "measurements", "limit": "quarterpeak_limit", "peak": "quarterpeak_grid", "grid": "grid",
   }
 
   EXTRA_NAMES: ClassVar[dict[str, str]] = {}
@@ -72,20 +95,20 @@ class ChargeArbitrator(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: An input, an option or a device setting is invalid."""
+      ValueError: An input, a setting or a device setting is invalid."""
     super().__init__(config, tick_seconds, model, ctx, store)
     where = f"arbitrators.{self.name}"
     problems: list[str] = []
     defaults = {**self._NAMES, **self.EXTRA_NAMES}
-    self.names = {key: str(self._options.get(key, default)) for key, default in defaults.items()}
+    self.names = {key: str(self._settings.get(key, default)) for key, default in defaults.items()}
     for key, name in self.names.items():
       if key not in self.NOT_INPUT and name not in self.config.input:
         problems.append(f"{where}.input: {name} is needed ({key})")
     self.numbers: dict[str, float] = {}
     for key, default in self._NUMBERS.items():
-      value = self._options.get(key, default)
-      if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
-        problems.append(f"{where}.options.{key}: must be a number of at least 0")
+      value = self._settings.get(key, default)
+      if not is_number(value, minimum=0):
+        problems.append(f"{where}.settings.{key}: must be a number of at least 0")
         value = default
       self.numbers[key] = float(value)
     self.plant = ChargePlant(self._model, where, problems)
@@ -125,7 +148,7 @@ class ChargeArbitrator(Rule):
   # Methods for the subclasses
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def check(self, where: str, problems: list[str]) -> None:
-    """Record the problems of the options of the subclass.
+    """Record the problems of the settings of the subclass.
 
     Args:
       where: Configuration path used in error messages.

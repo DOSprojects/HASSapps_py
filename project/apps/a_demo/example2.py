@@ -1,11 +1,33 @@
-"""Home Assistant simulation example.
+"""Example 2: Home Assistant simulation example.
 
 Drives a simulated sensor and publishes state and ping events.
+
+Public API:
+
+  - ``AppExample2``: owns a ``LibHassSim`` with ``sensor.temp``:
+
+    - ``on_sensor(data)``: randomize the simulated temperature and fire a ``ping`` event
+
+Settings:
+
+  - None: the application has no ``settings`` of its own.
+
+Events:
+
+  - ``state_changed``, fired on every change of the simulation: the payload keys are ``entity``, ``old``, ``new`` and ``attrs``.
+  - ``ping``, fired by every timer run: the payload key is ``state``, the state of ``sensor.temp``.
+
+Behavior:
+
+  - The timer is ``TrigEvery(3, 3)``.
+  - The simulation is kept in ``ctx.state["hass"]``.
 """
 
 # =============================================================================
 # IMPORTS
 # =============================================================================
+from __future__ import annotations
+
 from core import App, AppConfig, TrigEvery
 from integrations.hass_sim import LibHassSim
 

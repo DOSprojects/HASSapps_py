@@ -1,7 +1,13 @@
-"""Run parameterized database statements as pipeline steps.
+"""Database steps: run parameterized database statements as pipeline steps.
 
 The steps run a statement on a connection. The pipeline data supplies the parameters: a list or tuple fills ``?`` placeholders, a dict fills
 named placeholders, and ``None`` means no parameters.
+
+Public API:
+
+  - ``write_data(*, database, sql, state, timeout=5, stop_type=StopType.ERROR)``: run a write statement with the pipeline data as parameters
+  - ``read_data(*, database, sql, state, timeout=5, limit=1000, max_bytes=1048576, stop_type=StopType.ERROR)``: run a query with the pipeline data as
+    parameters and replace the data with the rows
 """
 
 # =============================================================================

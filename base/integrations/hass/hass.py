@@ -1,7 +1,36 @@
-"""
-Home Assistant WebSocket and REST client.
+"""Home Assistant: WebSocket and REST client.
 
 Maintains a reconnecting connection, cached entity state, and convenient service and REST operations.
+
+Public API:
+
+  - ``HassError``: a Home Assistant request or connection failure.
+  - ``HomeAssistantClient``: the reconnecting client owned by an engine. Reads and typed readers come from ``EntityStore``.
+
+    - ``is_connected()``: whether the WebSocket client is connected
+    - ``config()``: a copy of the server configuration
+    - ``service_defs()``: a deep copy of the available service definitions
+    - ``services()``: the dynamic service-domain proxy (``Services``, ``ServiceDomain``)
+    - ``entity_exists(entity_id)``: whether a valid entity ID is in the state cache
+    - ``start()``: start the background reconnecting WebSocket task
+    - ``stop()``: stop the WebSocket task, cancel waiting REST requests and close the connections
+    - ``call_service(service, *, target=None, entity_id=None, return_response=None, timeout=None, **data)``: call a service over the WebSocket API
+    - ``fire_event(event, **data)``: fire an event over the WebSocket API
+    - ``call_ws(payload, *, timeout=None)``: send an arbitrary WebSocket command
+    - ``ping(*, timeout=1.0)``: measure the WebSocket ping round trip
+    - ``rest(method, path, *, query=None, body=None)``: send an authenticated REST request
+    - ``arest(method, path, *, query=None, body=None)``: the asynchronous form of ``rest``
+    - ``set_state(entity_id, state, *, attributes=None, replace=False)``: set an entity state through the REST API
+    - ``remove_entity(entity_id)``: remove an entity state through the REST API
+    - ``render_template(template, *, variables=None)``: render a template through the REST API
+    - ``template_value(expression, *, variables=None)``: render a template expression and decode its JSON value
+    - ``get_history(entity_ids=None, *, days=None, start_time=None, end_time=None, **query)``: fetch historical state changes
+    - ``get_logbook(entity_id=None, *, days=None, start_time=None, end_time=None)``: fetch logbook entries
+
+Events:
+
+  - ``plugin_started``: fired on the engine bus after each successful connection. The payload key is ``metadata``.
+  - ``plugin_stopped``: fired on the engine bus when a connected session ends. The payload is empty.
 """
 
 # =============================================================================
@@ -23,8 +52,9 @@ import httpx
 import websockets
 from core.backoff import Backoff
 from core.engine import Engine
+from core.entity_store import EntityStore, state_changed_data
+from core.utils_time import iso_time_age_sec
 
-from .values import StateReaders, entity_age
 # =============================================================================
 # GLOBALS
 # =============================================================================
@@ -52,16 +82,19 @@ class HassError(RuntimeError):
 # =============================================================================
 # HOME ASSISTANT CLIENT
 # =============================================================================
-class HomeAssistantClient(StateReaders):
+class HomeAssistantClient(EntityStore):
   """Reconnecting Home Assistant client owned by an engine.
 
-  Besides ``get_state`` it offers the typed readers of ``StateReaders`` (``get_float``, ``get_bool`` and so on) on the cached states.
+  It is the default backend of ``Entities`` (``entity_domains = "*"``), which adds the typed readers on top of ``get_state``.
 
   Attributes:
     connected: Whether an authenticated WebSocket is active.
     running: Whether the reconnect task should continue.
     n_reconnect: Number of reconnect attempts started.
-    url: Configured Home Assistant HTTP base URL."""
+    url: Configured Home Assistant HTTP base URL.
+    entity_domains: Entity domains this backend owns; ``*`` makes it the default for every domain no other backend claims."""
+
+  entity_domains = "*"
 
   def __init__(
     self,
@@ -144,30 +177,6 @@ class HomeAssistantClient(StateReaders):
       bool: True while the client has an active authenticated connection."""
     return self.connected
 
-  def get_state(self, entity_id: str) -> dict[str, Any] | None:
-    """Return a copy of one cached Home Assistant entity state.
-
-    Args:
-      entity_id: Entity ID to look up.
-
-    Returns:
-      dict[str, Any] | None: Cached state data, or None when it is unknown."""
-    state = self._states.get(entity_id)
-    return None if state is None else dict(state)
-
-  def get_states(self, domain: str | None = None) -> dict[str, dict[str, Any]]:
-    """Return copies of cached entity states, optionally limited to a domain.
-
-    Args:
-      domain: Entity domain prefix to filter, or None for all domains.
-
-    Returns:
-      dict[str, dict[str, Any]]: State data keyed by entity ID."""
-    if domain is None:
-      return {key: dict(value) for key, value in self._states.items()}
-    prefix = f"{domain}."
-    return {key: dict(value) for key, value in self._states.items() if key.startswith(prefix)}
-
   def config(self) -> dict[str, Any]:
     """Return a copy of the Home Assistant server configuration.
 
@@ -233,7 +242,7 @@ class HomeAssistantClient(StateReaders):
         engine.link_fail(name, f"state is {state.get('state')}")
       else:
         expected = float(link["expect_every"])
-        age = entity_age(state) if expected > 0 else None
+        age = iso_time_age_sec(state.get("last_updated")) if expected > 0 else None
         if age is not None and age > expected:
           engine.link_fail(name, f"no update for {round(age)} s")
         else:
@@ -764,9 +773,7 @@ class HomeAssistantClient(StateReaders):
       old_state = data.get("old_state")
       new_state = data.get("new_state")
       self._states.pop(entity_id, None) if new_state is None else self._states.__setitem__(entity_id, new_state)
-      data["entity"] = entity_id
-      data["old"] = None if old_state is None else old_state.get("state")
-      data["new"] = None if new_state is None else new_state.get("state")
+      data.update(state_changed_data(entity_id, old_state, new_state, data["metadata"]))
       if self.monitor_command and entity_id == self.monitor_command and data["new"]:
         task = asyncio.create_task(self._run_monitor_command(str(data["new"])))
         self._tasks.add(task)

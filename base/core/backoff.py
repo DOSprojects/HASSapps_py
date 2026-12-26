@@ -1,5 +1,27 @@
-"""Exponential reconnect backoff shared by the long-running integrations."""
+"""Backoff: exponential reconnect delay shared by the long-running integrations.
 
+Public API:
+
+  - ``Backoff(initial, maximum, stable)``: the delay sequence of one connection:
+
+    - ``initial``: first delay in seconds
+    - ``maximum``: upper bound of the delay in seconds
+    - ``stable``: run time in seconds after which the delay starts over
+    - ``delay``: the delay the next wait sleeps
+  - ``Backoff.next_delay(ran_for)``: return the delay to sleep and advance the sequence.
+  - ``Backoff.wait(ran_for)``: coroutine that sleeps for the next delay with ``asyncio.sleep``.
+
+Behavior:
+
+  - ``ran_for`` is the number of seconds the last attempt stayed up. At or above ``stable`` the delay is reset to ``initial``.
+  - Each delay doubles the previous one, bounded by ``maximum``.
+  - The constructor raises ``ValueError`` when a value is negative or ``maximum`` is below ``initial``.
+  - ``wait`` is cancelled like any ``asyncio.sleep``.
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
 import asyncio

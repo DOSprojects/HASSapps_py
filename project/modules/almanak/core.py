@@ -1,8 +1,36 @@
-"""Constants, time and observer types, coordinate types and unit conversions of the almanac library.
+﻿"""Core: constants, time and observer types, coordinate types and unit conversions of the almanac library.
 
-Angles are expressed in radians unless a name or field says otherwise.
+Public API:
+
+  - ``Ecliptic``: ecliptic coordinates (a ``NamedTuple``):
+
+    - ``to_equatorial()``: convert the latitude and longitude to equatorial coordinates
+    - ``seen_from(earth, observer, time)``: convert heliocentric coordinates to geocentric and local data
+  - ``Equatorial``: equatorial coordinates (a ``NamedTuple``):
+
+    - ``to_local(observer, time)``: convert to local altitude and azimuth in radians
+  - ``AstroObserver``: geographic position and horizon obstruction of an observer:
+
+    - ``create(latitude, longitude, elevation=0.0, obscuring_distance=0.0, obscuring_height=0.0)``: create an observer
+    - ``rho``: geocentric ``(rho * sin(phi'), rho * cos(phi'))`` of the observer, used for the parallax correction
+    - ``refraction_at_zenith(zenith)``: the atmospheric refraction in radians at a zenith angle in radians
+  - ``AstroTime``: an astronomical time:
+
+    - ``create(value=None, tz=UTC)``: create a time from a ``datetime`` or a number
+    - ``tz``: time zone of the local representation
+    - ``add_seconds(seconds)``: a time shifted by an elapsed number of seconds
+    - ``trunc_to_day()``: midnight of the local calendar date
+    - ``sidereal_time(longitude)``: the local sidereal time
+  - ``jd_to_jc(value)``: convert Julian days to Julian centuries.
+
+Behavior:
+
+  - Angles are expressed in radians unless a name or field says otherwise.
 """
 
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
 import math
@@ -10,6 +38,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, tzinfo
 from typing import NamedTuple
 
+from core.utils import clamp
+
+# =============================================================================
+# GLOBALS
+# =============================================================================
 PI = math.pi
 HALFPI = math.pi / 2
 TWOPI = 2 * math.pi
@@ -19,6 +52,9 @@ EARTH_OBLIQUITY = 0.409035
 PLANETS = ("earth", "mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptunus", "pluto")
 
 
+# =============================================================================
+# CLASSES
+# =============================================================================
 # -----------------------------------------------------------------------------
 # COORDINATES AND RESULT TYPES
 # -----------------------------------------------------------------------------
@@ -122,7 +158,7 @@ class AstroObserver:
     Returns:
       AstroObserver: Observer with degree and radian coordinates.
     """
-    lat = max(-89.8, min(89.8, latitude))
+    lat = clamp(latitude, -89.8, 89.8)
     theta1 = 0.0 if elevation <= 0.1 else math.acos(6356900.0 / (6356900.0 + elevation))
     theta2 = 0.0
     if obscuring_distance > 0.1 and obscuring_height > 0.1:
@@ -284,6 +320,9 @@ class AstroTime:
     return (self.gmst0 + longitude) % TWOPI
 
 
+# =============================================================================
+# FUNCTIONS
+# =============================================================================
 # -----------------------------------------------------------------------------
 # TIME SCALE CONVERSIONS
 # -----------------------------------------------------------------------------

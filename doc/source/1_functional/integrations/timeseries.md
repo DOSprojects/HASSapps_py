@@ -61,6 +61,8 @@ HTTP requests use the configured `httpx` timeout. HTTP and response errors becom
 
 Invalid point data is rejected before enqueueing. Backend write failures log the connection name and number of dropped points. Queue drops log the measurement and cumulative drop count. Query and write errors are surfaced to callers as `TimeseriesError`, or as `PipelineStop` through the steps.
 
+Each configured connection registers the health link `timeseries:<name>` at startup. A sent batch or a query marks it `ok`; a failed batch or query marks it `fail`.
+
 ## Testing
 
 Tests use a fake backend to verify batching, partial flushes at shutdown, queue drops, failed-batch recovery, and close behaviour. InfluxDB tests use `httpx.MockTransport` to verify line escaping, request paths and parameters, CSV parsing, HTTP error conversion, and that authorization is sent without being logged. No InfluxDB server is required.

@@ -1,24 +1,61 @@
-﻿"""Arbitrator ``surplus_loads``: use the solar surplus to switch loads.
+"""Arbitrator ``surplus_loads``: use the solar surplus to switch loads.
 
-It reads the arbitrator ``peak_guard`` and comes after it, so it is the last arbitrator that an actor reads. While the guard is active, blocked
-or in its tactical hold, the guard decides: this rule passes the guard result on (with the reason ``tactical_hold`` in the hold) and switches
-nothing. Otherwise the batteries take the surplus first. A surplus raises running modulated loads and switches on loads in priority order. A load that was
-switched off by the guard or by this rule stays off for its minimum off time. The surplus is never negative (see ``solar_surplus``), so this rule
-never reduces or switches off a load; only the guard switches loads off.
+Reads the arbitrator ``peak_guard`` and comes after it, so it is the last arbitrator that an actor reads.
 
-Inputs (all three are required): the measurements, the ``solar_surplus`` calculator and the ``peak_guard`` arbitrator. Options name them:
-``measurements`` (default ``measurements``), ``surplus`` (default ``solar_surplus``) and ``guard`` (default ``peak_guard``); and tune it:
-``charge_min`` (kW, 0.1; the smallest power change sent to a modulated load), ``surplus_on_margin`` (kW, 0.1; surplus kept free when a load is
-switched on) and ``surplus_min_off_s`` (300; a load setting ``min_off_s`` overrides it).
+Public API:
 
-A load takes part when its ``functions`` list holds ``consumer_ctrl`` and ``consumer_surplus`` and its ``settings`` hold ``power_in_max`` (the power
-when on). With ``power_in_min`` as well it is modulated: its power can be set between the two. The optional ``priority`` (lower is served first, 0)
-orders the loads. A battery and a solar device belong to the inverter named in their ``inverter`` key; the inverter needs ``power_in_max``, the
-battery ``power_in_max`` and ``cap_pct_max``.
+  - ``SurplusLoads``: the ``Rule`` that decides. Its result has the shape of the ``peak_guard`` result:
 
-The result has the shape of the ``peak_guard`` result: ``{"reason", "actions", "active", "peak", "limit", "hold_until", "load_off_ts"}``. The verbs of
-the actions of this rule are ``on`` and ``set`` (a load, ``target`` in kW). The reason is ``surplus_on``, ``surplus_set``,
-``no_change`` or ``no_loads``, or the one of the guard."""
+    ::
+
+      {
+        "reason", "actions", "active", "peak", "limit", "hold_until", "load_off_ts",
+      }
+
+    - The verbs of its actions (a load, ``target`` in kW):
+
+      - ``on``
+      - ``set``
+    - The reason is the one of the guard, or:
+
+      - ``surplus_on``
+      - ``surplus_set``
+      - ``no_change``
+      - ``no_loads``
+
+Settings:
+
+  - Naming the inputs:
+
+    - ``measurements`` (default ``measurements``)
+    - ``surplus`` (default ``solar_surplus``)
+    - ``guard`` (default ``peak_guard``)
+  - Tuning:
+
+    - ``charge_min``: kW, 0.1; the smallest power change sent to a modulated load.
+    - ``surplus_on_margin``: kW, 0.1; surplus kept free when a load is switched on.
+    - ``surplus_min_off_s``: 300; a load setting ``min_off_s`` overrides it.
+
+Behavior:
+
+  - While the guard is active, blocked or in its tactical hold, the guard decides:
+    this rule passes the guard result on (with the reason ``tactical_hold`` in the hold)
+    and switches nothing.
+  - Otherwise the batteries take the surplus first.
+    A surplus raises running modulated loads and switches on loads in priority order.
+  - A load that was switched off by the guard or by this rule stays off for its minimum off time.
+  - The surplus is never negative (see ``solar_surplus``),
+    so this rule never reduces or switches off a load;
+    only the guard switches loads off.
+  - All three inputs are required: the measurements, the ``solar_surplus`` calculator and the ``peak_guard`` arbitrator.
+  - Topology: a load takes part when its ``functions`` list holds ``consumer_ctrl``
+    and ``consumer_surplus``, and its ``settings`` hold ``power_in_max`` (the power when on).
+    With ``power_in_min`` as well it is modulated: its power can be set between the two.
+  - The optional ``priority`` (lower is served first, 0) orders the loads.
+  - A battery and a solar device belong to the inverter named in their ``inverter`` key;
+    the inverter needs ``power_in_max``,
+    the battery ``power_in_max``, ``cap_pct_max``.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -26,10 +63,10 @@ the actions of this rule are ``on`` and ``set`` (a load, ``target`` in kW). The 
 # STANDARD LIBRARY
 from __future__ import annotations
 
-import math
 from typing import Any, ClassVar
 
 from core import AppContext
+from core.utils import is_number
 
 from ...config import RuleConfig
 from ...model import EnergyModel
@@ -50,11 +87,11 @@ class SurplusLoads(Rule):
 
   Attributes:
     _EPS: Smallest meaningful power difference.
-    _NUMBERS: Default numeric options.
+    _NUMBERS: Default numeric settings.
     _NAMES: Default input names.
-    _OPTIONS: Option keys the rule accepts.
+    _SETTINGS: Setting keys the rule accepts.
     _names: Resolved input names.
-    _numbers: Resolved numeric options.
+    _numbers: Resolved numeric settings.
     _plant: Battery and inverter topology helper.
     _loads: Participating loads in priority order.
     _switch_ts: Timestamps when loads were switched on.
@@ -65,7 +102,7 @@ class SurplusLoads(Rule):
   _NUMBERS: ClassVar[dict[str, float]] = {"charge_min": 0.1, "surplus_on_margin": 0.1, "surplus_min_off_s": 300}
   _NAMES: ClassVar[dict[str, str]] = {"measurements": "measurements", "surplus": "solar_surplus", "guard": "peak_guard"}
 
-  _OPTIONS: ClassVar[frozenset[str]] = frozenset({*_NUMBERS, *_NAMES})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({*_NUMBERS, *_NAMES})
 
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the rule with no switch history.
@@ -78,19 +115,19 @@ class SurplusLoads(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: An input, an option or a device setting is invalid."""
+      ValueError: An input, a setting or a device setting is invalid."""
     super().__init__(config, tick_seconds, model, ctx, store)
     where = f"arbitrators.{self.name}"
     problems: list[str] = []
-    self._names = {key: str(self._options.get(key, default)) for key, default in self._NAMES.items()}
+    self._names = {key: str(self._settings.get(key, default)) for key, default in self._NAMES.items()}
     for key, name in self._names.items():
       if name not in self.config.input:
         problems.append(f"{where}.input: {name} is needed ({key})")
     self._numbers: dict[str, float] = {}
     for key, default in self._NUMBERS.items():
-      value = self._options.get(key, default)
-      if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
-        problems.append(f"{where}.options.{key}: must be a number of at least 0")
+      value = self._settings.get(key, default)
+      if not is_number(value, minimum=0):
+        problems.append(f"{where}.settings.{key}: must be a number of at least 0")
         value = default
       self._numbers[key] = float(value)
     self._plant = ChargePlant(self._model, where, problems)

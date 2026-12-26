@@ -1,16 +1,31 @@
-"""Timezone-aware time utilities for application code.
+"""Utils time: timezone-aware time utilities for application code.
 
 ``LocalTime`` wraps one IANA time zone, so every function that needs "now" or a local date uses the context instead of a global time zone.
-The project time zone comes from ``[location].time_zone`` in the project configuration and is held by ``ProjectStore.local_time``.
 
-Contents:
+Public API:
+
   - Current time: ``LocalTime.now``, ``iso``, ``today``, ``time``, ``offset``, ``timestamp_int`` and ``offset_dt``; ``now_tstamp`` for code without a context.
   - Ranges: ``dt_is_between`` and ``LocalTime.now_is_between`` test a clock time against a range, including ranges that cross midnight.
-  - Conversions: HHMM integers (``hhmm_to_time``, ``dt_to_hhmm``), Unix timestamps (``LocalTime.tstamp_to_dt``, ``tstamp_to_timestr``) and
-    date-time strings with a ``strptime`` pattern (``LocalTime.timestr_to_dt``, ``timestr_to_tstamp``, ``utc_timestr_to_tstamp``).
+  - Conversions:
+
+    - HHMM integers: ``hhmm_to_time``, ``dt_to_hhmm``
+    - Unix timestamps: ``LocalTime.tstamp_to_dt``, ``tstamp_to_timestr``
+    - Date-time strings with a ``strptime`` pattern: ``LocalTime.timestr_to_dt``, ``timestr_to_tstamp``, ``timestr_marked_to_dt``, ``timestr_marked_to_tstamp``, ``utc_timestr_to_tstamp``
+    - ISO text: ``dt_to_timestr``, ``parse_iso_time``, ``parse_timestamp``, ``is_date_text``
+  - Age: ``iso_time_age_sec`` gives the seconds elapsed since an ISO time, for example the ``last_updated`` of an entity state.
   - Truncation and differences: ``trunc_to_day``, ``trunc_to_quarthour``, ``quarthour_diff_sec``, ``date_diff_sec`` and ``days_before``.
 
-Offsets are in minutes and timestamps are Unix seconds. Differences are whole seconds. Tests create a ``LocalTime`` with their own ``clock``.
+Settings:
+
+  - ``location.time_zone`` in the project configuration gives the project time zone, held by ``ProjectStore.local_time``.
+
+Behavior:
+
+  - Offsets are in minutes and timestamps are Unix seconds. Differences are whole seconds.
+  - Ranges include their endpoints.
+  - An ambiguous local time (the repeated hour when daylight saving ends) takes its first occurrence; the ``marked`` variants choose with a trailing letter.
+  - Parsing raises ``ValueError`` when the text does not match the pattern.
+  - Tests create a ``LocalTime`` with their own ``clock``.
 """
 
 # =============================================================================
@@ -21,7 +36,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
+
+from core.utils import parse_float
 
 
 # =============================================================================
@@ -375,3 +393,54 @@ def date_diff_sec(first: datetime, second: datetime) -> int:
     int: ``second - first`` in whole seconds, truncated toward zero.
   """
   return int(second.timestamp() - first.timestamp())
+
+
+def parse_iso_time(raw: Any) -> datetime | None:
+  """Return the timezone-aware time of an ISO text, or None when it is not one.
+
+  Args:
+    raw (Any): ISO 8601 text; a trailing ``Z`` is accepted.
+
+  Returns:
+    datetime | None: The parsed time; a time without offset is taken as UTC.
+  """
+  try:
+    parsed = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+  except ValueError:
+    return None
+  return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def parse_timestamp(text: str) -> float | None:
+  """Return Unix time from a text, or None: a plain number is taken as seconds, otherwise an ISO time is parsed."""
+  number = parse_float(text)
+  if number is not None:
+    return number
+  parsed = parse_iso_time(text)
+  return None if parsed is None else parsed.timestamp()
+
+
+def iso_time_age_sec(raw: Any, now: float | None = None) -> float | None:
+  """Return the seconds elapsed since an ISO time.
+
+  Args:
+    raw (Any): ISO 8601 text, for example ``state.get("last_updated")``; may be None.
+    now (float | None): Unix time to measure against; the current time when None.
+
+  Returns:
+    float | None: Age in seconds, never negative; None when ``raw`` is absent or not an ISO time.
+  """
+  updated = parse_iso_time(raw) if raw else None
+  if updated is None:
+    return None
+  return max(0.0, (_utc_now().timestamp() if now is None else now) - updated.timestamp())
+
+def is_date_text(value: Any) -> bool:
+  """Return whether a value is a valid date text ``YYYY-MM-DD``."""
+  if not isinstance(value, str) or len(value) != 10:
+    return False
+  try:
+    date.fromisoformat(value)
+  except ValueError:
+    return False
+  return True

@@ -1,6 +1,20 @@
-"""OAuth2 token sessions backed by Authlib.
+"""OAuth2: token sessions backed by Authlib.
 
 Sessions persist access and refresh tokens, refresh them under a lock, and support client-credentials and device authorization flows.
+
+Public API:
+
+  - ``OAuthError``: a provider or token-flow failure with a stable machine-readable code.
+  - ``Provider``: the OAuth2 provider and client configuration.
+  - ``Session``: one provider token set with persistence and serialized refresh operations.
+
+    - ``client_credentials()``: obtain and persist a token with the client-credentials grant
+    - ``device_login(notify=None, timeout=None)``: complete device authorization and persist its token
+    - ``token()``: a valid access token, refreshed when needed
+    - ``authorization()``: a Bearer authorization header for the current token
+    - ``invalidate()``: mark the current token expired for the next request
+  - ``client_credentials(session)``, ``device_login(session, notify=None, timeout=None)``, ``token(session)``, ``authorization(session)`` and
+    ``invalidate(session)``: the same operations as functions of a session.
 """
 
 # =============================================================================
@@ -15,9 +29,13 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlparse
 
 from authlib.integrations.httpx_client import AsyncOAuth2Client
+
+if TYPE_CHECKING:
+  from core import Engine
 
 # =============================================================================
 # TYPES AND LOGICAL SECTIONS
@@ -62,12 +80,13 @@ class Provider:
 class Session:
   """One provider token set with persistence and serialized refresh operations."""
 
-  def __init__(self, provider: Provider, path: str | Path) -> None:
+  def __init__(self, provider: Provider, path: str | Path, *, engine: Engine | None = None) -> None:
     """Initialize and validate this integration object.
 
     Args:
       provider: OAuth provider configuration.
       path: Persistent token file path.
+      engine: Engine that receives the health of the link `oauth2:<token host>`; no reporting when omitted.
     """
     if not provider.token_url or not provider.client_id or provider.skew < 0:
       raise ValueError("OAuth provider requires token_url, client_id, and non-negative skew")
@@ -76,8 +95,12 @@ class Session:
     self.access = ""
     self.refresh = ""
     self.expires_at = 0.0
+    self._engine = engine
+    self._link = f"oauth2:{urlparse(provider.token_url).netloc or provider.token_url}"
     self._lock = asyncio.Lock()
     self._load()
+    if engine is not None:
+      engine.link_expect(self._link)
 
   async def client_credentials(self) -> None:
     """Obtain and persist a token using the client-credentials grant."""
@@ -90,8 +113,10 @@ class Session:
           scope=" ".join(self.provider.scopes) or None,
         )
       except Exception as error:  # pylint: disable=broad-exception-caught
+        self._report("fail", str(error))
         raise _oauth_error(error) from error
       await self._apply(token)
+      self._report("ok")
       await client.aclose()  # pyright: ignore[reportAttributeAccessIssue]
 
   async def device_login(
@@ -187,12 +212,20 @@ class Session:
           raise OAuthError("no_token", "No refresh token; log in first")
         token = await client.fetch_token(self.provider.token_url, grant_type="client_credentials")
       await self._apply(token)
-    except OAuthError:
+      self._report("ok")
+    except OAuthError as error:
+      self._report("fail", str(error))
       raise
     except Exception as error:  # pylint: disable=broad-exception-caught
+      self._report("fail", str(error))
       raise _oauth_error(error) from error
     finally:
       await client.aclose()  # pyright: ignore[reportAttributeAccessIssue]
+
+  def _report(self, event: str, message: str = "") -> None:
+    """Report `ok` or `fail` of a token request for the health link."""
+    if self._engine is not None:
+      self._engine.link_event(self._link, event, message[:300])
 
   async def _apply(self, data: dict[str, Any]) -> None:
     """Validate, persist, and activate a token response.

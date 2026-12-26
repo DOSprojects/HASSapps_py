@@ -1,15 +1,32 @@
-﻿"""Quarter-hour peak tracking and prediction.
+﻿"""Quarterpeak: quarter-hour peak tracking and prediction.
 
-The grid operator bills on the highest average power over any quarter hour. ``QuarterPeak`` follows the energy used since the
-quarter started and the elapsed time, and derives the running average power and a prediction for the full quarter. At the quarter
-boundary it keeps the finished values as the previous quarter and starts over. ``PeakResult`` is an immutable copy of the values,
-published to the configured output entities by the caller."""
+The grid operator bills on the highest average power over any quarter hour.
 
+Public API:
+
+  - ``QuarterPeak``: follows the energy used since the quarter started and the elapsed time,
+    and derives the running average power and a prediction for the full quarter:
+
+    - ``update(now, values)``: update quarter energy, elapsed mean power, predictions, and 30-second history
+    - ``result()``: the current peak values as an immutable copy; later updates do not change it
+  - ``PeakResult``: an immutable copy of the values, published to the configured output entities by the caller.
+
+Behavior:
+
+  - At the quarter boundary ``QuarterPeak`` keeps the finished values as the previous quarter and starts over.
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 
+# =============================================================================
+# CLASSES
+# =============================================================================
 @dataclass(frozen=True)
 class PeakResult:
   """Immutable snapshot of one device's quarter-hour peak calculations.

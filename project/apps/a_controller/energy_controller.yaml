@@ -1,54 +1,83 @@
 # Settings of the energy_controller app. See doc/source/4_energy.
 #
-# settings.tick_seconds: base tick of the controller clock. Every rule takes part in every n_ticks-th tick (default 1).
-# calculators, arbitrators, actors: instance name to use (registered class, default the name), mode, n_ticks, input, provides and options.
-#   A calculator may have every_seconds instead of n_ticks to run free-timed.
+# settings.tick_seconds: base tick of the controller clock. A rule with n_ticks takes part in every n_ticks-th tick.
+# calculators, arbitrators, actors: instance name to rule (the registered rule, default the name), mode (required), n_ticks or n_seconds (one of them, required), input, provides (required) and settings.
+#   A calculator may have n_seconds instead of n_ticks to run free-timed.
 #   provides (required) names the quantity a rule makes; input names the quantities the rule reads.
 
 
 # global settings
 settings:
   tick_seconds: 5
+
+entities:
   mode: input_select.energy_ms_balance_mode
   policy: input_select.energy_ms_balance_policy
-  peak_preset: input_number.energy_ms_peak_preset_kw
+  quarterpeak_mode: input_select.ems_quarterpeak_mode
+  quarterpeak_preset: input_number.ems_quarterpeak_preset
 
 # 
 calculators:
   measurements:
     provides: measurements
+    mode: on
+    n_ticks: 1
   tariff:
     provides: tariff
+    mode: on
+    n_ticks: 1
     input: [measurements]
   solar_surplus:
     provides: solar_surplus
+    mode: on
+    n_ticks: 1
     input: [measurements]
   solar_forecast:
     provides: solar_forecast
-    options:
-      event: clouds_forecast
+    mode: on
+    n_ticks: 1
   home_profile:
     provides: home_profile
+    mode: on
+    n_ticks: 1
     input: [measurements]
-    options:
+    settings:
       file: db_persistent/energy_profile.json
   battery_plan:
     provides: battery_plan
+    mode: on
+    n_ticks: 1
     input: [measurements, home_profile, solar_forecast, tariff]
   cost:
     provides: cost
+    mode: on
+    n_ticks: 1
     input: [measurements, tariff]
-    options:
+    settings:
       file: db_persistent/energy_cost.json
-  peak_limit:
-    provides: peak_limit
+  quarterpeak_limit:
+    provides: quarterpeak_limit
+    mode: on
+    n_ticks: 1
     input: [measurements]
+    settings:
+      device: grid
+      entities:
+        mode: quarterpeak_mode
+        preset: quarterpeak_preset
+      thresholds:
+        peak_floor: 2.5
+        guard_margin: 0.2
+        enter_ratio: 0.90
+        release_ratio: 0.80
   quarterpeak_grid:
-    use: quarterpeak_predict
+    rule: quarterpeak_predict
     provides: quarterpeak_grid
+    mode: on
+    n_ticks: 1
     input: [measurements]
-    options:
-      devices:
+    settings:
+      device:
         grid:
           tstamp: tstamp
           energy: energy_in
@@ -58,11 +87,13 @@ calculators:
           predict: sensor.ems_quart_grid_predict
           predict_prev: sensor.ems_quart_grid_predict_prev
   quarterpeak_home:
-    use: quarterpeak_predict
+    rule: quarterpeak_predict
     provides: quarterpeak_home
+    mode: on
+    n_ticks: 1
     input: [measurements]
-    options:
-      devices:
+    settings:
+      device:
         total:
           run: sensor.ems_quart_home_run
           power_mean: sensor.ems_quart_home_pwr_mean
@@ -73,35 +104,50 @@ calculators:
 arbitrators:
   peak_guard:
     provides: peak_guard
-    input: [measurements, peak_limit, quarterpeak_grid]
+    mode: on
+    n_ticks: 1
+    input: [measurements, quarterpeak_limit, quarterpeak_grid]
   surplus_loads:
     provides: surplus_loads
+    mode: on
+    n_ticks: 1
     input: [measurements, solar_surplus, peak_guard]
   grid_charge:
     provides: grid_charge
-    input: [measurements, peak_limit, quarterpeak_grid, solar_surplus, tariff, surplus_loads]
+    mode: on
+    n_ticks: 1
+    input: [measurements, quarterpeak_limit, quarterpeak_grid, solar_surplus, tariff, surplus_loads]
   plan_charge:
     provides: plan_charge
-    input: [measurements, peak_limit, quarterpeak_grid, battery_plan, grid_charge]
-    options:
+    mode: on
+    n_ticks: 1
+    input: [measurements, quarterpeak_limit, quarterpeak_grid, battery_plan, grid_charge]
+    settings:
       previous: grid_charge
   quarterpeak_log:
     provides: quarterpeak
+    mode: on
+    n_ticks: 1
     input: [quarterpeak_grid, quarterpeak_home]
-    options:
+    settings:
       log_every_ticks: 12
 
 #
 actors:
   quarterpeak_hass:
     provides: quarterpeak_hass
+    mode: on
+    n_ticks: 1
     input: [quarterpeak]
   cost_hass:
     provides: cost_hass
+    mode: on
     input: [cost]
     n_ticks: 6
   device_commands:
     provides: device_commands
+    mode: observe
+    n_ticks: 1
     input: [plan_charge]
 
 #

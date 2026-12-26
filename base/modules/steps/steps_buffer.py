@@ -1,6 +1,24 @@
-"""Provide dictionary and big-endian byte-buffer processors.
+"""Steps buffer: dictionary and big-endian byte-buffer processors.
 
-These processors select payload values and decode integer fields while advancing PipelineState.buffer_pos."""
+These processors select payload values and decode integer fields while advancing ``PipelineState.buffer_pos``.
+
+Public API:
+
+  - ``init_buffer(state, value=None)``: set the buffer (``state.data`` when ``value`` is None) and reset the read position
+  - ``dict_get(state, *, key, stop_type=StopType.ERROR)``: select a key from the buffer, or from the data when the buffer is not a mapping, into ``state.data``
+  - ``set_buffer_pos(state, pos, *, stop_type=StopType.ERROR)``: set the read position from a one-based byte position
+  - ``move_buffer_pos(state, n, *, stop_type=StopType.ERROR)``: move the read position by ``n`` bytes; negative moves back
+  - ``read_uint16``, ``read_sint16``, ``read_uint32``, ``read_sint32`` ``(state, *, stop_type=StopType.ERROR)``: read an unsigned or signed 16-bit or 32-bit
+    big-endian integer into ``state.data`` and advance the position by 2 or 4 bytes
+  - ``read_uint16_scale``, ``read_sint16_scale``, ``read_uint32_scale``, ``read_sint32_scale`` ``(state, *, scale, digits, stop_type=StopType.ERROR)``: the same,
+    multiplied by ``scale`` and rounded to ``digits`` decimals
+
+Behavior:
+
+  - The one-based position of ``set_buffer_pos`` is stored as the zero-based index ``pos - 1``; a position before the first byte raises ``PipelineStop`` with
+    ``stop_type``.
+  - ``dict_get`` raises ``PipelineStop`` with ``stop_type`` when the source is not a mapping or the key is absent, and a ``SILENT`` one when the value is None.
+"""
 
 # =============================================================================
 # IMPORTS

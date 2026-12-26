@@ -1,7 +1,24 @@
-"""Provide the InfluxDB 2 timeseries backend.
+"""InfluxDB: the InfluxDB 2 timeseries backend.
 
 Registers the ``influxdb`` backend for ``integrations.timeseries``. Points are sent as line protocol to ``/api/v2/write``; queries are Flux text
 sent to ``/api/v2/query`` and returned as annotated CSV, whose values stay strings.
+
+Public API:
+
+  - ``InfluxDbBackend``: one InfluxDB 2 connection using a long-lived ``httpx`` client.
+
+    - ``create(name, options, project_root)``: create the client of one connection
+    - ``write(points)``: send the points in one write request with nanosecond precision
+    - ``query(query, *, limit)``: run Flux text
+    - ``close()``: close the HTTP client
+    - ``encode_points(points)``: encode points as line protocol
+    - ``parse_csv(text, name, limit)``: parse Flux annotated CSV from all tables into dictionaries
+  - ``start_from_config(engine, store)``: register the ``influxdb`` backend for ``integrations.timeseries``.
+
+Settings:
+
+  - ``url``, ``token``, ``org`` and ``bucket``: required. The token is never logged.
+  - ``timeout``: seconds allowed per request; must be positive (default 5).
 """
 
 # =============================================================================

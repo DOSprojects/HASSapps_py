@@ -1,7 +1,25 @@
-"""Provide stateful peak and outlier detectors.
+"""Steps detect: stateful peak and outlier detectors.
 
-Each detector keeps its own history of recent values and writes 1, -1 or 0 to PipelineState.data. A detector reads its fixed ``input`` when one is configured
-and state.data otherwise."""
+Each detector keeps its own history of recent values and writes 1, -1 or 0 to ``PipelineState.data``.
+
+Public API:
+
+  - ``PeakDetectD``, ``OutlierDetectM``, ``OutlierDetectZ``: the detector processors; call them with the pipeline state
+  - ``peak_detect_d(*, value=None, v_size=2, d_size=2, stop_type=StopType.ERROR)``: detect turning points from rolling value and derivative totals; 1 is a
+    maximum, -1 a minimum
+  - ``outlier_detect_m(*, size=20, factor=3.5, value=None, stop_type=StopType.ERROR)``: flag a value that exceeds the moving mean by more than ``factor`` times the
+    absolute mean; writes 1 or 0
+  - ``outlier_detect_z(*, size=20, threshold=3.5, influence=0.5, epsilon=0.001, value=None, stop_type=StopType.ERROR)``: flag a value more than ``threshold``
+    standard deviations above (1) or below (-1) the moving mean
+
+Behavior:
+
+  - A detector reads its fixed ``input`` (the ``value`` argument) when one is configured and ``state.data`` otherwise.
+  - A missing or non-numeric input raises ``PipelineStop`` with ``stop_type``; a window size below one raises ``ValueError``.
+  - The first value fills the windows, so the start is not flagged.
+  - ``outlier_detect_z`` lets an outlier enter the window only partly, weighted by ``influence``, and limits the deviation from below by ``epsilon``, so a flat
+    signal does not flag every change.
+"""
 
 # =============================================================================
 # IMPORTS

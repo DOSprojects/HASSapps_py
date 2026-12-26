@@ -1,4 +1,10 @@
-﻿"""The rule classes of the energy controller, per section and name."""
+﻿"""Registry: the rule classes of the energy controller, per section and name.
+
+Public API:
+
+  - ``REGISTRY``: the rule classes per section (``calculators``, ``arbitrators``, ``actors``) and name.
+  - ``COMMANDING``: the names of the actors that command devices.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -19,7 +25,7 @@ from .calculators.battery_plan.battery_plan import BatteryPlan
 from .calculators.cost.cost import Cost
 from .calculators.home_profile.home_profile import HomeProfile
 from .calculators.measurements.measurements import Measurements
-from .calculators.peak_limit.peak_limit import PeakLimit
+from .calculators.quarterpeak_limit.quarterpeak_limit import QuarterpeakLimit
 from .calculators.quarterpeak_predict.quarterpeak_predict import QuarterpeakPredict
 from .calculators.solar_forecast.solar_forecast import SolarForecastRule
 from .calculators.solar_surplus.solar_surplus import SolarSurplus
@@ -32,7 +38,7 @@ REGISTRY: dict[str, dict[str, type[Rule]]] = {
     "cost": Cost,
     "home_profile": HomeProfile,
     "measurements": Measurements,
-    "peak_limit": PeakLimit,
+    "quarterpeak_limit": QuarterpeakLimit,
     "quarterpeak_predict": QuarterpeakPredict,
     "solar_forecast": SolarForecastRule,
     "solar_surplus": SolarSurplus,

@@ -1,13 +1,30 @@
-"""Shared base of the Sun and Moon with rise, set and transit solving."""
+"""Luminary: shared base of the Sun and Moon with rise, set and transit solving.
 
+Public API:
+
+  - ``Luminary``: the base class:
+
+    - ``equatorial(observer)``: the equatorial position as seen by ``observer``
+    - ``transit_time(observer, time, zenith, direction)``: a rise, set or transit time for the day of ``time``; None when there is none
+    - ``transit_times(observer, time, timedefs)``: named events from a table of zenith definitions
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
 import math
+
+from core.utils import clamp
 
 from .core import HALFPI, PI, SECS_IN_DAY, TWOPI, AstroObserver, AstroTime, Equatorial
 from .earth import Earth
 
 
+# =============================================================================
+# CLASSES
+# =============================================================================
 class Luminary:
   """Base of the Sun and Moon: a body at one moment with rise, set and transit solving.
 
@@ -67,7 +84,7 @@ class Luminary:
       ratio = (math.sin(effective) - math.sin(observer.latitude) * math.sin(middle.declination)) / (math.cos(observer.latitude) * math.cos(middle.declination))
       if abs(ratio) > 1.0:
         return None
-      hour_angle = math.acos(max(-1.0, min(1.0, ratio)))
+      hour_angle = math.acos(clamp(ratio, -1.0, 1.0))
       target = hour_angle if direction else -hour_angle
     else:
       target = 0.0

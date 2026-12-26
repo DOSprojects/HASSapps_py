@@ -1,8 +1,24 @@
-"""Provide regular-expression processors.
+"""Steps regex: regular-expression processors.
 
-Processors extract capture groups from text, convert them, and store the result in PipelineState.data. Unlike the conversion steps they read ``value`` or
-state.buffer, not state.data, so a pipeline started with ``has_buffer=True`` can run several extractions on the same payload. The pattern is searched anywhere
-in the text, not anchored."""
+Processors extract capture groups from text, convert them, and store the result in ``PipelineState.data``.
+
+Public API:
+
+  - ``int_re(state, *, pattern, value=None, stop_type=StopType.ERROR)``: the first capture as an integer
+  - ``float_re(state, *, pattern, digits, value=None, stop_type=StopType.ERROR)``: the first capture as a float rounded to ``digits``
+  - ``tstamp_re(state, *, pattern, parse=None, value=None, stop_type=StopType.ERROR)``: the first capture as a Unix timestamp
+  - ``float_and_tstamp_re(state, *, pattern, digits, parse=None, value=None, stop_type=StopType.ERROR)``: a dict with the timestamp ``t`` (first capture) and the
+    float ``v`` (second capture)
+  - ``custom_re(state, *, pattern, parse, groups=1, value=None, stop_type=StopType.ERROR)``: the first ``groups`` captures passed to ``parse``; its result is the data
+
+Behavior:
+
+  - Unlike the conversion steps they read ``value`` or ``state.buffer``, not ``state.data``, so a pipeline started with ``has_buffer=True`` can run several
+    extractions on the same payload.
+  - The pattern is searched anywhere in the text, not anchored.
+  - Without ``parse`` a timestamp is read as a UTC ``YYMMDDhhmmss`` time.
+  - A failed match or conversion raises ``PipelineStop`` with ``stop_type``.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -15,7 +31,7 @@ from collections.abc import Callable
 from typing import Any
 
 # OWN MODULES
-from core.time_util import utc_timestr_to_tstamp
+from core.utils_time import utc_timestr_to_tstamp
 
 from .steps_base import PipelineState, PipelineStop, StopType
 

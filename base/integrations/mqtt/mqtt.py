@@ -1,6 +1,25 @@
-"""Asynchronous MQTT integration.
+"""MQTT: asynchronous MQTT integration.
 
 The client maintains one reconnecting subscription loop, filters messages, and forwards accepted payloads to the engine.
+
+Public API:
+
+  - ``MqttClient``: the single reconnecting client that publishes accepted messages to the engine.
+
+    - ``add_topic(name, *, topic, min_interval=0, accept=None)``: register a named subscription with optional validation and rate limiting
+    - ``delete_topic(name)``: remove a named subscription; the broker subscription ends with its last registration
+    - ``start()``: start the background reconnecting task
+    - ``stop()``: stop the task and wait for completion
+  - ``TrigMqtt``: a trigger that fires when a message arrives on a topic filter; it subscribes the filter on creation and removes it on cancel.
+  - ``publish(client, topic, payload, *, retain=False, qos=0)``: publish a payload to a topic.
+  - ``start_from_config(engine, store)``: create, register and start MQTT from the project configuration.
+
+Settings:
+
+  - ``client_user``, ``client_password``: the broker credentials (default empty).
+  - ``client_id``: the MQTT client ID (default ``hassapps``).
+  - ``retry``, ``retry_max``, ``retry_stable``: reconnect backoff in seconds (defaults 5.0, 60.0 and 30.0).
+  - ``keep_alive``: keep-alive in seconds (default 30).
 """
 
 # =============================================================================

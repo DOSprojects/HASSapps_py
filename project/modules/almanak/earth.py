@@ -1,11 +1,25 @@
-"""The Earth and the orbital values the Sun and Moon calculations share."""
+"""Earth: the Earth and the orbital values the Sun and Moon calculations share.
 
+Public API:
+
+  - ``Earth``: a ``Planet``:
+
+    - ``mean_anomaly()``: the mean anomaly of the Earth, equal to that of the Sun, in radians
+    - ``eccentricity_factor()``: the correction factor for terms depending on the Sun's anomaly
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
 from .core import TWOPI, AstroTime
 from .planet import Planet
 
 
+# =============================================================================
+# CLASSES
+# =============================================================================
 class Earth(Planet):
   """The Earth, with the orbital values the Sun and Moon calculations share.
 

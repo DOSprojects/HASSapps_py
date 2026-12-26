@@ -1,10 +1,43 @@
-"""Open named timeseries connections and give applications non-blocking point writes and queries.
+"""Timeseries: open named timeseries connections and give applications non-blocking point writes and queries.
 
 The integration opens the connections under ``integrations.timeseries``. A backend such as InfluxDB registers a factory under ``BACKENDS_KEY``
 before this integration starts, so list the backend before ``timeseries`` in ``integrations.core``.
 
 Written points wait in a bounded queue per connection; one background task sends them in batches. A slow server delays the batch, not the application,
 and a full queue drops the new point with a warning.
+
+Public API:
+
+  - ``TimeseriesError``: a write or query failed, or a query returned more rows than allowed.
+  - ``Point``: one timeseries sample.
+  - ``TimeseriesBackend``: the contract of a backend, async access to one server.
+
+    - ``write(points)``: store the points in one request
+    - ``query(query, *, limit)``: run a query
+    - ``close()``: close the connection
+  - ``Timeseries``: one connection with a bounded write queue and a background batch writer.
+
+    - ``write(point)``: queue one point without waiting for the server; return whether it was queued
+    - ``query(query, *, limit)``: run a query on the backend; queued writes are not awaited first
+    - ``stop()``: stop the writer, send every queued point and close the backend
+  - ``TimeseriesManager``: holds the started connections by name.
+
+    - ``register_backend(engine, backend, factory)``: make a backend available to the connections
+    - ``get_timeseries(app, name)``: the started connection for an application
+    - ``stop()``: flush and close every connection
+  - ``start_from_config(engine, store)``: open the connections under ``integrations.timeseries.connections``.
+
+Settings:
+
+  - ``backend``: the registered backend that serves the connection.
+  - ``batch_size``: points per batch (default 500).
+  - ``flush_interval``: seconds to wait for a batch to fill (default 1.0).
+  - ``queue_size``: points held per connection (default 10000).
+
+Behavior:
+
+  - A full queue drops the new point with a warning.
+  - Raises ``ValueError`` when a connection is not a mapping, names a backend that is not registered, or has invalid batch settings.
 """
 
 # =============================================================================
@@ -134,7 +167,7 @@ class Timeseries:
     dropped (int): Points discarded because the queue was full.
   """
 
-  def __init__(self, name: str, backend: TimeseriesBackend, *, batch_size: int, flush_interval: float, queue_size: int) -> None:
+  def __init__(self, name: str, backend: TimeseriesBackend, *, batch_size: int, flush_interval: float, queue_size: int, engine: Engine | None = None) -> None:
     """Create a connection; the writer task starts with the first point.
 
     Args:
@@ -143,8 +176,10 @@ class Timeseries:
       batch_size (int): Maximum number of points per write request.
       flush_interval (float): Seconds to wait for more points before sending a partial batch.
       queue_size (int): Maximum number of queued points.
+      engine (Engine | None): Engine that receives the health of the link `timeseries:<name>`; no reporting when omitted.
     """
     self.name = name
+    self._engine = engine
     self.dropped = 0
     self._backend = backend
     self._batch_size = batch_size
@@ -186,7 +221,13 @@ class Timeseries:
     Raises:
       TimeseriesError: The query failed or returned more than ``limit`` rows.
     """
-    return await self._backend.query(query, limit=limit)
+    try:
+      rows = await self._backend.query(query, limit=limit)
+    except TimeseriesError as error:
+      self._report("fail", str(error))
+      raise
+    self._report("ok")
+    return rows
 
   async def stop(self) -> None:
     """Stop the writer, send every queued point, and close the backend."""
@@ -239,6 +280,14 @@ class Timeseries:
       await self._backend.write(batch)
     except TimeseriesError as error:
       _LOGGER.error("Timeseries connection %s dropped %d points: %s", self.name, len(batch), error)
+      self._report("fail", str(error))
+    else:
+      self._report("ok")
+
+  def _report(self, event: str, message: str = "") -> None:
+    """Report `ok` or `fail` for the health link `timeseries:<name>`."""
+    if self._engine is not None:
+      self._engine.link_event(f"timeseries:{self.name}", event, message[:300])
 
 
 # =============================================================================
@@ -335,7 +384,8 @@ def start_from_config(engine: Engine, store: ProjectStore) -> None:
         "list the backend integration (for example timeseries_influxdb) before timeseries in integrations.core"
       )
     settings = _batch_settings(name, options)
-    opened[name] = Timeseries(name, factory(name, options, store.project_root), **settings)
+    opened[name] = Timeseries(name, factory(name, options, store.project_root), engine=engine, **settings)
+    engine.link_expect(f"timeseries:{name}")
   engine.integrations["timeseries"] = TimeseriesManager(opened)
 
 

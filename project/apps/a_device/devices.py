@@ -1,8 +1,54 @@
-"""Pond devices and wind-based controller.
+"""Devices: pond devices and wind-based controller.
 
-Builds RF-backed pond devices from `AppConfig.settings`, routes their commands to the shared device module, publishes the device
+Builds RF-backed pond devices from ``AppConfig.settings``, routes their commands to the shared device module, publishes the device
 state once Home Assistant is connected, and evaluates PWS and Open-Meteo wind thresholds for the automatic pump, UV-lamp and air requests.
 Controller commands change the operating state and the schedule times.
+
+Public API:
+
+  - ``AppDevices``: runs three RF devices and their controller:
+
+    - ``on_hass_started(data)``: publish all devices and the controller once Home Assistant is up
+    - ``on_hass_retry(data)``: publish again until the first publication succeeded
+    - ``on_device_update(data, *, name)``: publish the state of one device
+    - ``on_device_command(data, *, name)``: pass a command of a device command entity to the device
+    - ``on_controller_command(data)``: apply a controller command, then update the controller
+    - ``on_controller_update(data)``: evaluate wind and schedules, switch the devices and publish the controller state
+
+Settings:
+
+  - ``rf_timeout``: seconds before an RF command through the RFLink service is abandoned (default 10).
+  - ``devices``: a list with, for each device, ``name``, ``entity``, ``command`` (the command entity), ``init_out`` and ``init_mode`` (initial output and automatic mode),
+    ``interval`` and ``offset`` (refresh timer, default 3600 and 3) and ``rf_on`` and ``rf_off`` (RFLink ``device_id`` and ``command``). The defaults are
+    ``dev_vijverpomp``, ``dev_vijverlamp`` and ``dev_vijverlucht``.
+  - ``hass_retry``: ``offset`` and ``interval`` in seconds of the timer that publishes the devices until Home Assistant accepted them (defaults 1 and 5).
+  - ``controller``: the controller:
+
+    - ``interval`` and ``offset``: the update timer in seconds (defaults 180 and 1).
+    - ``entity``: the controller sensor (default ``sensor.dev_controller``).
+    - ``pump``, ``uv`` and ``air``: the names of the controlled devices.
+    - ``pump_start``, ``pump_end``, ``air_start`` and ``air_end``: the day schedules in HHMM (defaults 730, 2200, 1 and 730).
+    - ``pws_speed``, ``pws_gust``, ``meteo_speed`` and ``meteo_gust``: the wind sensor ``entity`` and its ``threshold`` settings of ``analog_threshold``: calm at or below
+      ``hyst_min``, strong at or above ``hyst_max``, and the times in seconds ``t_wait2on``, ``t_wait2off``, ``t_glitch2on`` and ``t_glitch2off``.
+  - ``commands.controller``: the entity that receives the controller commands (``input_text.dev_controller_cmd``).
+
+Events:
+
+  - ``plugin_started``, listened to: Home Assistant is connected, so the devices are published.
+  - The command entity of every device, listened to: the new value is the command.
+  - ``input_text.dev_controller_cmd``, listened to: the new value is ``state:off|manual|auto`` or one of ``pump_start``, ``pump_end``, ``air_start``, ``air_end``
+    with an HHMM value, for example ``pump_start:730``. Other values are ignored; an invalid state or time is logged as a warning.
+  - The device entities, written with the device state and attributes.
+  - ``sensor.dev_controller``, written: the state is 0, 1 or 2 for ``off``, ``manual`` or ``auto``. The attributes are ``day_regime``, ``air_regime``, ``wind_ok``,
+    ``pws_windspeed``, ``pws_windgust``, ``meteo_windspeed``, ``meteo_windgust``, ``pump_uv_auto``, ``air_auto`` and the four schedule times.
+
+Behavior:
+
+  - The controller starts in ``auto``. In ``off`` nothing is demanded, in ``manual`` everything is demanded, and in ``auto`` a device is demanded when all four wind
+    sensors are calm and the time is inside its day schedule.
+  - The pump and the UV lamp follow the pump request, the air device follows the air request; a device is only changed when its request changed.
+  - A wind sensor that cannot be read is fed to its threshold as 0.0.
+  - A failure towards Home Assistant is logged as a warning; ``on_hass_retry`` publishes again until the first publication succeeded.
 """
 
 # =============================================================================
@@ -17,11 +63,10 @@ from typing import Any
 
 # OWN MODULES
 from core import App, AppConfig, TrigEvent, TrigEvery, TrigState
-from core.time_util import hhmm_to_time
+from core.utils_time import hhmm_to_time
 from integrations.device import AUTO, MANUAL, Device, DeviceRF, device_state, process_command, set_auto
-from integrations.hass.hass import HassError
-from integrations.hass.steps import get_state
-from modules.steps import steps_base, steps_conversion, steps_signal
+from integrations.hass import HassError
+from modules.steps import steps_base, steps_conversion, steps_entities, steps_signal
 
 # =============================================================================
 # GLOBALS
@@ -253,7 +298,7 @@ class AppDevices(App):
     calm: dict[str, bool] = {}
     for key in WIND_KEYS:
       with steps_base.section(state, log=True):
-        get_state(state, entity_id=config[key]["entity"])
+        steps_entities.get_state(state, entity_id=config[key]["entity"])
         steps_conversion.to_float(state, digits=2, stop_type=steps_base.StopType.SOFT)
       if state.stop != steps_base.StopType.OK:
         state.data = 0.0
@@ -288,7 +333,7 @@ class AppDevices(App):
       "air_auto": int(air_auto),
       **{key: runtime[key] for key in SCHEDULE_KEYS},
     }
-    await asyncio.to_thread(self.hass.set_state, config["entity"], STATE_VALUES[runtime["state"]], attributes=attrs)
+    await asyncio.to_thread(self.entities.set_state, config["entity"], STATE_VALUES[runtime["state"]], attributes=attrs)
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Local helper methods
@@ -307,7 +352,7 @@ class AppDevices(App):
       device: Device to publish.
     """
     state = device_state(device)
-    await asyncio.to_thread(self.hass.set_state, device.entity, state["state"], attributes=state["attr"])
+    await asyncio.to_thread(self.entities.set_state, device.entity, state["state"], attributes=state["attr"])
 
   async def _send_rf(self, payload: dict[str, Any]) -> None:
     """Send an RF command through the RFLink service of Home Assistant, ending after the configured timeout.

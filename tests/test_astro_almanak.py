@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "base"))
 sys.path.insert(0, str(ROOT / "project" / "modules"))
 
 import almanak  # noqa: E402
-from core.time_util import LocalTime  # noqa: E402
+from core.utils_time import LocalTime  # noqa: E402
 
 _spec = spec_from_file_location("astro_almanak_app", ROOT / "project" / "apps" / "a_nosort" / "astro_almanak.py")
 assert _spec and _spec.loader
@@ -31,6 +31,7 @@ NO_DATE = LOCAL.timestr_to_dt("2000-01-01 00:00:00", astro.COMMAND_FORMAT)
 
 class FakeHass:
   """Record Home Assistant states and attributes."""
+  entity_domains = "*"
 
   def __init__(self) -> None:
     self.states: dict[str, Any] = {}

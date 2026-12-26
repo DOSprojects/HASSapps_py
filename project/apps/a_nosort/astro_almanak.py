@@ -1,8 +1,34 @@
-"""Astronomical almanac application.
+"""Astro almanak: astronomical almanac application.
 
 Uses the almanac project module (``project/modules/almanak``) to calculate the Sun, Moon, planets, daily solar events, lunar rise, set and
 culmination, and corrected lunar phase forecasts for the project location. A timer publishes the current payload; the datetime command
 recalculates the same payload for a selected date. Home Assistant receives one state entity with structured attributes.
+
+Public API:
+
+  - ``AppAstroAlmanak``: calculates and publishes the almanac:
+
+    - ``on_astro_timer(data)``: calculate and publish the almanac for now
+    - ``on_astro_command(data)``: store the date of the command, then calculate and publish the almanac for it
+
+Settings:
+
+  - ``entity``: the sensor that receives the result (default ``sensor.astro_almanak``).
+  - ``interval`` and ``offset``: the timer in seconds (defaults 60 and 5).
+  - ``commands.command_entity``: the entity that selects a date (``input_datetime.astro_almanak_cmd``).
+  - ``location``: ``latitude``, ``longitude`` and ``elevation`` are read from the project configuration; a missing key raises ``KeyError`` at start.
+
+Events:
+
+  - ``input_datetime.astro_almanak_cmd``, listened to: the new value is the date as ``yyyy-mm-dd HH:MM:SS``.
+  - ``sensor.astro_almanak``, written: the state is the calculation time. The attributes are ``pos`` (name, altitude, azimuth, distance to the Sun and to the Earth of the Sun, Moon
+    and planets), ``sun_t`` (solar events with their time), ``moon_t`` (lunar rise, set and culmination) and ``moon_p`` (lunar ``age``, ``phase`` and the ``list`` of phase times).
+
+Behavior:
+
+  - The timer uses the current time until a command has set a date; from then on the timer and the command both use that date.
+  - A command value that is not a string is ignored; a string that is no datetime is logged as a warning and ignored.
+  - The phase list holds the phases of the previous cycle (names ending in ``0``) and of the current cycle (``1``).
 """
 
 # =============================================================================
@@ -18,9 +44,8 @@ from typing import Any
 # OWN MODULES
 import almanak
 from core import App, AppConfig, TrigEvery, TrigState
-from core.time_util import LocalTime, dt_to_timestr
-from integrations.hass.steps import set_sensor_attr
-from modules.steps import steps_base
+from core.utils_time import LocalTime, dt_to_timestr
+from modules.steps import steps_base, steps_entities
 from modules.steps.steps_base import PipelineState
 
 # =============================================================================
@@ -142,7 +167,7 @@ class AppAstroAlmanak(App):
     }
     state = PipelineState.init_pipeline(self, {"state": dt_to_timestr(time.d), "attr": attrs}, trigger=trig)
     with steps_base.section(state, log=True):
-      set_sensor_attr(state, entity_id=self.ctx.config.settings["entity"])
+      steps_entities.set_sensor_attr(state, entity_id=self.ctx.config.settings["entity"])
 
   @staticmethod
   def _astro_events(observer: Any, time: Any) -> tuple[dict[str, Any], Any]:

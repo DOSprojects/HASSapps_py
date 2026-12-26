@@ -1,31 +1,63 @@
-﻿"""Energy price file: the contract prices of electricity and gas as dated versions, the low tariff calendar and the usage inputs.
+"""Prices: energy price file: the contract prices of electricity and gas as dated versions, the low tariff calendar and the usage inputs.
 
-One version holds the prices that apply from its ``from`` date (``YYYY-MM-DD``, normally the first of a month); a month without a
-version uses the latest earlier one. Electricity and gas each have their own versions. Prices are in euro cents per kWh unless the field name
-says otherwise (``_year`` is EUR per year, ``_month`` EUR per month, ``capacity_tariff`` EUR per kW per year). The ``calendar`` holds, per
-weekday, four low tariff windows; a window with empty ``start`` and ``end`` is not used. A window stays within one day: ``end`` is after ``start``
-and may be ``24:00``. ``usage`` holds undated meter readings, injection, capacity, gas volume and inverter size. The VAT is a percentage on each dated version.
-The document is plain JSON::
+Public API:
 
-  {"schema": 2,
-   "electricity": [{"from": "2026-01-01", "supplier": {...}, "network": {...}, "levies": {...}}],
-   "gas": [{"from": "2026-01-01", "supplier": {...}, "network": {...}, "levies": {...}}],
-   "calendar": {"mon": [{"start": "01:00", "end": "07:00"}, {"start": "22:00", "end": "24:00"}, ...], "sat": [{"start": "", "end": ""}, ...], ...},
-   "usage": {"consumption_day": 0, ..., "inverter_kva": 0}}
+  - ``Storage``: a protocol for something that keeps one JSON value, for example ``modules.persist.Persist``:
 
-``validate_prices`` lists every problem of a document, and ``PriceStore`` reads and writes it through any ``Storage`` (for example
-``modules.persist.Persist``). Nothing is saved unless the whole document is valid; a stored schema 1 file is converted when it is read.
-The module reads nothing from Home Assistant."""
+    - ``load(default=None)``: the stored value, ``default`` when there is none
+    - ``save(value)``: store the value and return whether it succeeded
+  - ``empty_calendar()``, ``empty_usage()``, ``empty_document()``: a calendar without any low tariff window, usage inputs of zero, a document without versions.
+  - ``PriceError``: a ``ValueError``; a price document failed validation.
+  - ``validate_prices(document)``: validate a price document and list every problem.
+  - ``normalize_prices(document)``: the document with its versions sorted by start date; the document must be valid.
+  - ``convert_schema1(document)``: convert a schema 1 document to schema 2, or return anything else unchanged (validation then reports it).
+  - ``PriceStore``: reads and writes the document through any ``Storage``:
 
+    - ``load()``: the stored document, or an empty one when nothing is stored; a schema 1 file is converted
+    - ``save(document)``: validate and store a document and return the stored form
+
+Settings:
+
+  - The document is plain JSON::
+
+      {"schema": 2,
+       "electricity": [{"from": "2026-01-01", "supplier": {...}, "network": {...}, "levies": {...}}],
+       "gas": [{"from": "2026-01-01", "supplier": {...}, "network": {...}, "levies": {...}}],
+       "calendar": {"mon": [{"start": "01:00", "end": "07:00"}, {"start": "22:00", "end": "24:00"}, ...], "sat": [{"start": "", "end": ""}, ...], ...},
+       "usage": {"consumption_day": 0, ..., "inverter_kva": 0}}
+
+  - One version holds the prices that apply from its ``from`` date (``YYYY-MM-DD``, normally the first of a month).
+    Electricity and gas each have their own versions.
+  - ``calendar``: per weekday, four low tariff windows; a window with empty ``start`` and ``end`` is not used.
+  - ``usage``: undated meter readings, injection, capacity, gas volume and inverter size.
+  - The VAT is a percentage on each dated version.
+
+Behavior:
+
+  - A month without a version uses the latest earlier one.
+  - Prices are in euro cents per kWh unless the field name says otherwise
+    (``_year`` is EUR per year, ``_month`` EUR per month, ``capacity_tariff`` EUR per kW per year).
+  - A window stays within one day: ``end`` is after ``start`` and may be ``24:00``.
+  - Nothing is saved unless the whole document is valid; a stored schema 1 file is converted when it is read.
+  - The module reads nothing from Home Assistant.
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
-import math
-from datetime import date
 from typing import Any, Protocol
+
+from core.utils import is_number
+from core.utils_time import is_date_text
 
 from .calculators.tariff.schedule import DAY_NAMES
 
 
+# =============================================================================
+# CLASSES
+# =============================================================================
 class Storage(Protocol):
   """Keeps one JSON value, for example ``modules.persist.Persist``."""
 
@@ -43,6 +75,10 @@ class Storage(Protocol):
       value: Value to store."""
     ...
 
+
+# =============================================================================
+# GLOBALS
+# =============================================================================
 SCHEMA = 2
 MAX_VERSIONS = 600
 MAX_VALUE = 1_000_000.0
@@ -73,6 +109,10 @@ DEFAULT_VAT = 6
 VERSION_KEYS = {"from", *SECTIONS["electricity"]}
 WINDOWS = 4
 
+
+# =============================================================================
+# FUNCTIONS
+# =============================================================================
 def empty_calendar() -> dict[str, list[dict[str, str]]]:
   """Return a calendar without any low tariff window."""
   return {day: [{"start": "", "end": ""} for _ in range(WINDOWS)] for day in DAY_NAMES}
@@ -101,32 +141,6 @@ class PriceError(ValueError):
       problems: The problems to keep."""
     super().__init__("; ".join(problems[:5]))
     self.problems = problems
-
-def _is_number(value: Any) -> bool:
-  """Tell whether a value is a finite number between 0 and ``MAX_VALUE`` and not a bool.
-
-  Args:
-    value: Value to test.
-
-  Returns:
-    Whether the value is valid."""
-  return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and 0 <= value <= MAX_VALUE
-
-def _is_date(value: Any) -> bool:
-  """Tell whether a value is a date text ``YYYY-MM-DD``.
-
-  Args:
-    value: Value to test.
-
-  Returns:
-    Whether the value is a valid date."""
-  if not isinstance(value, str) or len(value) != 10:
-    return False
-  try:
-    date.fromisoformat(value)
-  except ValueError:
-    return False
-  return True
 
 def _check_time(where: str, value: Any, problems: list[str], allow_midnight: bool = False) -> bool:
   """Append a problem unless the value is a time ``HH:MM``; ``24:00`` is accepted when ``allow_midnight``. Return whether it is valid.
@@ -198,7 +212,7 @@ def _check_version(where: str, raw: Any, sections: dict[str, tuple[str, ...]], p
   for key in sorted(set(raw) - VERSION_KEYS):
     problems.append(f"{where}.{key}: unknown field")
   start = raw.get("from")
-  if not _is_date(start):
+  if not is_date_text(start):
     problems.append(f"{where}.from: not a date YYYY-MM-DD")
     start = None
   for section, keys in sections.items():
@@ -209,7 +223,7 @@ def _check_version(where: str, raw: Any, sections: dict[str, tuple[str, ...]], p
     for key in sorted(set(values) - set(keys)):
       problems.append(f"{where}.{section}.{key}: unknown field")
     for key in keys:
-      if not _is_number(values.get(key)):
+      if not is_number(values.get(key), minimum=0, maximum=MAX_VALUE):
         problems.append(f"{where}.{section}.{key}: must be a number from 0 to {MAX_VALUE:g}")
       elif key == "vat" and values[key] > MAX_VAT:
         problems.append(f"{where}.{section}.vat: must be a percentage from 0 to {MAX_VAT:g}, for example 6 (= 6%)")
@@ -249,7 +263,7 @@ def _check_usage(raw: Any, problems: list[str]) -> None:
   for key in sorted(set(raw) - set(USAGE_KEYS)):
     problems.append(f"usage.{key}: unknown field")
   for key in USAGE_KEYS:
-    if not _is_number(raw.get(key)):
+    if not is_number(raw.get(key), minimum=0, maximum=MAX_VALUE):
       problems.append(f"usage.{key}: must be a number from 0 to {MAX_VALUE:g}")
 
 def validate_prices(document: Any) -> list[str]:
@@ -376,7 +390,7 @@ def _upgrade_stored(document: Any) -> Any:
     return document
   usage = document.get("usage")
   if isinstance(usage, dict):
-    old_vat = usage.get("vat") if _is_number(usage.get("vat")) else DEFAULT_VAT
+    old_vat = usage.get("vat") if is_number(usage.get("vat"), minimum=0, maximum=MAX_VALUE) else DEFAULT_VAT
     document = {**document, "usage": {key: value for key, value in usage.items() if key not in RETIRED_USAGE_KEYS}}
     for kind in ("electricity", "gas"):
       versions = document.get(kind)

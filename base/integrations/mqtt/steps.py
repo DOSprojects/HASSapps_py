@@ -1,6 +1,10 @@
-"""MQTT pipeline steps.
+"""MQTT steps: pipeline steps that publish to the MQTT broker.
 
 Steps for pipelines that publish to the MQTT broker. Receiving needs no step: a message starts the handler of its topic.
+
+Public API:
+
+  - ``write_data(*, client, topic, state, retain=False, qos=0, timeout=10, stop_type=StopType.ERROR)``: publish the pipeline data to a topic
 """
 
 # =============================================================================

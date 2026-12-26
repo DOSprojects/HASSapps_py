@@ -1,226 +1,153 @@
-# Julia-to-Python migration specification
+# HASSapps_py
 
-## Purpose
+A Python runtime for Home Assistant automation apps: an event bus, timers, health monitoring and integrations (Home Assistant, MQTT, HTTP, Modbus, OAuth2, serial, databases) around small applications. Read `README.md` and `doc/source` for the concepts.
 
-Migrate HASSapps_JL completely from Julia to Python while preserving runtime behavior, application concepts, operational reliability, and Home Assistant behavior.
-
-The migration is a parallel implementation. The Julia runtime remains the behavioral reference until the Python runtime reaches parity.
-
-The Python implementation lives in `_hassapps_py/` at repository root while migration is in progress.
-
-Mirror the existing runtime layout:
+## Layout
 
 ```text
-_hassapps_py/
-  base/
-    core/
-    integrations/
-    modules/
-  project/
-  tests/
+base/
+  core/          lifecycle, event bus, timers, health, supervision, entities, project store, utils
+  integrations/  one package per external system
+  modules/       reusable pipeline steps and helpers
+project/
+  apps/          the applications of this project
+  modules/       project specific modules (for example energy)
+  _config/       project.yaml, runtime.yaml and secrets references
+tests/
+doc/source/      Sphinx documentation
 ```
 
-## Scope
+`core` must not import from `modules`. Rules per area are in `.github/instructions/`.
 
-The migration includes:
+## Runtime model
 
-- The Python implementation under `_hassapps_py/`.
-- The application runtime in `base/`.
-- Core integrations.
-- Project modules.
-- Project applications.
-- Tests, development tooling, and directly related documentation.
+- One `asyncio` event loop for timers, event delivery, lifecycle and asynchronous integrations.
+- A bounded shared `ThreadPoolExecutor` for synchronous callbacks and blocking libraries. Never create a thread per application and never block the event loop.
+- A per-application lock, so callbacks of one application never overlap. It stays held for the whole callback, including an awaited request, unless the application explicitly starts independent work.
+- Per-application queue limits; dropped work is logged as a warning.
+- Callbacks are `async def` (event-loop task) or plain `def` (worker pool). Both get the same serialization and health accounting.
+- A callback records start and completion, logs exceptions with the application name, honours cancellation and releases queue counters and locks in `finally`.
 
-The migration does not include unrelated feature work or redesign of Home Assistant entities.
+## I/O
 
-## Behavioral contract
+- Prefer asynchronous clients for HTTP, MQTT and the Home Assistant websocket. For blocking libraries use `asyncio.to_thread()` or the shared executor.
+- Every network operation has an explicit timeout, is cancellable and retries with the shared backoff. A timeout must not leave a lock, socket, timer or worker held.
+- Each connection reports its health to the engine (`link_ok`, `link_fail`, `link_expect`), so it shows in the health report.
 
-Preserve these concepts and semantics:
+## Entities
 
-- Project configuration and secret resolution.
-- Explicit module, integration, and application loading.
-- Application lifecycle: initialize, terminate, start, stop, and reload.
-- Named event bus.
-- State-change triggers.
-- One-shot and repeating timers.
-- Scheduled and long-running tasks.
-- Per-application state and handles.
-- Per-application logging.
-- Callback statistics and health monitoring.
-- Callback failure handling.
-- Restart supervision and backoff.
-- Bounded callback queues.
-- Clean shutdown and cancellation.
-- HTTP, MQTT, Modbus, OAuth2, device, and Home Assistant behavior.
-
-Do not translate Julia syntax mechanically. Preserve externally observable behavior and clear concepts, then use idiomatic Python.
-
-## Python runtime architecture
-
-Use a hybrid runtime:
-
-- One `asyncio` event loop for timers, event delivery, lifecycle, and asynchronous integrations.
-- A bounded shared `ThreadPoolExecutor` for synchronous callbacks and blocking libraries.
-- A per-application lock so callbacks from one application do not overlap.
-- Per-application queue limits with explicit warning logs when work is dropped.
-- Optional process-pool execution only for demonstrably CPU-heavy work.
-
-The runtime must support both callback forms:
-
-```python
-async def on_weather(app, data):
-  result = await client.get(...)
-  await publish(app, result)
-```
-
-```python
-def on_simple_timer(app, data):
-  update_state()
-```
-
-Async callbacks run as event-loop tasks. Synchronous callbacks run in the bounded worker pool. The dispatcher must preserve the same per-application serialization and health accounting for both forms.
-
-Never create one operating-system thread per application. Never run blocking calls directly on the event loop.
-
-## Blocking and asynchronous I/O
-
-Prefer asynchronous clients for HTTP, MQTT, and Home Assistant websocket work.
-
-For integrations without a suitable asynchronous client, run blocking operations through `asyncio.to_thread()` or the bounded executor.
-
-Use explicit timeouts, cancellation, retries, and circuit-breaking behavior. A timeout must not leave an application lock, socket, timer, or worker permanently held.
-
-## Callback semantics
-
-The current Julia runtime starts callback work in shared worker threads, serializes callbacks belonging to one app with an app lock, and allows other apps to continue. Python must preserve this behavior.
-
-An application lock remains held for the complete callback operation, including an awaited network request, unless the application explicitly creates independent work. This preserves current ordering and prevents state races.
-
-Callback execution must:
-
-- Track start and completion.
-- Record success, failure, soft stop, silent stop, and spawned work where applicable.
-- Log exceptions with application context.
-- Respect callback and shutdown cancellation.
-- Release queue counters and locks in `finally` blocks.
+- Apps and steps read and write entity states through `Entities` (`self.entities`), never through a backend directly. The domain of the entity ID selects the backend (`hass` is the default, `mem` claims `mem.`).
+- A backend declares `entity_domains` and caches records with `EntityStore` (`core/entity_store.py`).
+- Pipeline steps for entities are in `modules/steps/steps_entities.py`; call them as `steps_entities.<step>(...)`.
 
 ## Configuration and secrets
 
-Use YAML configuration. Runtime secrets and the apps list keep the same keys as the Julia TOML project.
-
-- Never log or commit secret values.
-- Resolve secret references before application startup.
-- Report missing secrets explicitly.
-- Keep paths platform-independent.
-- Preserve configuration validation and startup errors.
-
-## Migration order
-
-1. Define Python package layout and compatibility boundaries.
-2. Implement project store, configuration, secrets, logging, and basic application types.
-3. Implement event bus, lifecycle, callback dispatch, locks, timers, and queue limits.
-4. Implement health tracking, restart supervision, and shutdown.
-5. Port `HassSim`.
-6. Port `example2`.
-7. Port `example1` with a fake Home Assistant client for tests.
-8. Run both examples together and verify event and state interactions.
-9. Port focused core and simulator tests.
-10. Port HTTP, MQTT, Home Assistant, Modbus, OAuth2, and device integrations.
-11. Port project modules.
-12. Port production applications one at a time.
-13. Run Julia and Python in parallel during cutover.
-14. Remove Julia only after production parity is demonstrated.
-
-## First acceptance slice
-
-The first Python slice is complete only when it can:
-
-- Load a minimal project configuration.
-- Register and start an application.
-- Run synchronous and asynchronous callbacks.
-- Dispatch named events.
-- Run repeating and delayed timers.
-- Store per-application state.
-- Serialize callbacks for one app.
-- Run different apps concurrently.
-- Cancel handles during shutdown.
-- Log callback failures.
-- Run `example2`.
-- Run `example1` against a fake Home Assistant client.
-- Pass focused tests without a live Home Assistant instance.
-
-## Testing and parity
-
-Add focused tests before porting each subsystem. Compare observable behavior with the Julia implementation.
-
-Required coverage includes:
-
-- Event ordering and payload shape.
-- Timer cancellation and timing behavior.
-- Callback serialization.
-- Queue limits and dropped-event logging.
-- Async callback timeout and cancellation.
-- Synchronous blocking callback execution.
-- Callback exceptions and health counters.
-- Hung callbacks and restart supervision.
-- App reload and cleanup.
-- Shutdown with queued or active callbacks.
-- Secret resolution and validation.
-- Integration retry and timeout behavior.
-
-Tests must use simulators or fakes for Home Assistant, MQTT, HTTP, and Modbus where possible. Hardware tests remain separate.
-
-## Performance expectations
-
-The current workload is primarily low-rate, I/O-bound Home Assistant, HTTP, MQTT, and Modbus work. Correctness, timeout behavior, restart safety, and maintainability matter more than raw dispatch throughput.
-
-Do not claim performance parity without measurement. At minimum, compare:
-
-- Startup time.
-- Memory use.
-- Timer drift.
-- Callback latency.
-- Event throughput.
-- Queue drops.
-- Behavior during slow or blocked I/O.
-- Restart and shutdown time.
-
-Use the Julia runtime as the baseline. Optimize only after a measured regression.
+- YAML configuration. Secrets are referenced by key and resolved before an application starts; a missing secret is reported explicitly.
+- Never log or commit secret values. Keep paths platform independent.
+- Keep configuration validation and startup errors explicit.
 
 ## Code quality
 
-- Prefer explicit types and protocols at runtime boundaries.
-- Keep application APIs small and stable.
-- Reuse helpers instead of duplicating retry, timeout, logging, or lifecycle logic.
-- Avoid broad exception catches and silent fallbacks.
-- Log failures with enough context to diagnose them.
-- Keep comments limited to non-obvious decisions.
-- Preserve documentation for public runtime and integration APIs.
-- Use formatters, linters, and type checking already adopted by the Python project.
+- Prefer explicit types and protocols at runtime boundaries. Keep application APIs small and stable.
+- Reuse helpers instead of duplicating retry, timeout, logging or lifecycle logic. General parsers, validators and math helpers live in `core/utils.py`, time helpers in `core/utils_time.py`.
+- Avoid broad exception catches and silent fallbacks. Log failures with enough context to diagnose them.
+- Keep comments to non-obvious decisions. Public runtime and integration APIs keep their docstrings (see Docstrings).
+- Use the formatter, linter and type checker already adopted by the project. Update the documentation under `doc/source` when behavior changes.
+
+## Docstrings
+
+Docstrings feed the Sphinx reference (autodoc and napoleon), so they must be valid reStructuredText. Write code names in double backticks (``name``).
+
+- **Module:** a one-line summary, then the sections that apply, each a bullet list indented by two spaces:
+  - `Public API:` the classes and functions with what each does; nested bullets for methods.
+  - `Settings:` the configuration keys and their defaults.
+  - `Events:` the events it fires or listens to, with the payload keys.
+  - `Behavior:` the rules that are not obvious from the signatures: ordering, defaults, limits, errors, threading.
+- **Class:** a one-line summary, then `Attributes:` with one line per public attribute; mark internal ones `Internal.`.
+- **Function and method:** a one-line summary in the imperative, then Google style `Args:`, `Returns:` (with the type) and `Raises:` (the exception and the condition) when they apply. The closing quotes follow the last line. A private helper may have only the summary line.
+- A docstring says what the code does and promises; it does not retell the implementation. Change it in the same edit as the behavior.
+
+Module docstring template (the text after the colon is the content, one bullet per item, continuation lines indented):
+
+```python
+"""Entities: read and write entity states without knowing which backend holds them.
+
+Public API:
+
+  - ``Entities(backends)``: the one interface for entity states:
+
+    - ``get_state(entity_id)``: a copy of the record, or None when the entity is unknown
+    - ``set_state(entity_id, state, *, attributes=None, replace=False)``: write a state
+  - ``DEFAULT_DOMAINS``: the value ``"*"`` that marks the default backend.
+
+Settings:
+
+  - ``key``: what it does; the default.
+
+Events:
+
+  - ``state_changed``: fired on every change. The payload keys are ``entity_id``, ``old``, ``new``.
+
+Behavior:
+
+  - A rule that is not obvious from the signatures: ordering, limits, errors, threading.
+"""
+```
+
+Class and function templates:
+
+```python
+class Mem:
+  """Keep tagged state in memory.
+
+  Attributes:
+    name: Public attribute and what it holds.
+    _states: Internal. Record per entity ID."""
+
+  def get_state(self, entity_id: str) -> dict[str, Any] | None:
+    """Return a copy of one record.
+
+    Args:
+      entity_id: Entity ID to look up.
+
+    Returns:
+      dict[str, Any] | None: The record, or None when it is unknown.
+
+    Raises:
+      RuntimeError: No running backend owns the domain."""
+```
+
+## File layout
+
+A source file has its module docstring first, then banner comments in this order, each banner 77 `=` wide with the name in capitals:
+
+```python
+# =============================================================================
+# IMPORTS
+# =============================================================================
+# GLOBALS (constants), then one banner per group: TYPES, CLASSES, FUNCTIONS, START
+```
+
+Imports follow the `from __future__ import annotations` line and are grouped (standard library, third party, own modules). Inside a large class, small `# - - -` banners separate "Class initialization", "Public methods" and "Local helper methods". Order the content so the public API comes before the helpers.
 
 ## Python style
 
-- Use two spaces for indentation.
-- Add parameter and return annotations to functions whenever practical.
-- Keep a function definition on one line when it remains readable.
-- Wrap long definitions only when the one-line form would harm readability.
+- Two spaces for indentation.
+- Parameter and return annotations whenever practical.
+- A function definition stays on one line when it remains readable; wrap only when the one-line form harms readability.
+
+## Testing
+
+- Run `.venv\Scripts\python.exe -m pytest`. Add focused tests for the behavior a change introduces or fixes.
+- Cover event ordering and payload shape, timer cancellation, callback serialization, queue limits, timeouts and cancellation, callback exceptions and health counters, reload and cleanup, shutdown with queued or active callbacks, and secret resolution.
+- Use simulators or fakes for Home Assistant, MQTT, HTTP and Modbus. Hardware tests stay separate.
+
+## Performance
+
+The workload is low-rate and I/O bound. Correctness, timeout behavior, restart safety and maintainability matter more than raw dispatch throughput. Measure before claiming a performance change, and optimize only after a measured regression.
 
 ## Security
 
-- Never expose secrets in logs, test output, generated files, or commits.
-- Keep tokens and credentials outside source code.
-- Validate external input.
-- Use bounded queues, timeouts, and payload limits.
-- Do not weaken TLS or authentication to simplify migration.
-
-## Completion criteria
-
-Migration is complete when:
-
-- All active project applications run on Python.
-- Core and integration tests pass.
-- Python behavior matches the documented Julia behavior for supported features.
-- Production integrations survive reconnects, timeouts, failures, reloads, and shutdown.
-- No known blocking operation can freeze the event loop.
-- Deployment and recovery procedures are documented.
-- Julia runtime can be removed without losing required functionality.
+- Never expose secrets in logs, test output, generated files or commits. Keep tokens and credentials outside source code.
+- Validate external input. Use bounded queues, timeouts and payload limits.
+- Do not weaken TLS or authentication.

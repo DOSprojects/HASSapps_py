@@ -1,7 +1,37 @@
-"""Open-Meteo weather and air-quality application.
+"""Open-Meteo: weather and air-quality application.
 
 Polls the Open-Meteo weather and air-quality services for the project location and publishes the readings to the ``sensor.ometeo_*`` and
 ``sensor.oairq_*`` entities. A reading that is missing or ``null`` in the answer leaves its sensor unchanged.
+
+Public API:
+
+  - ``AppOpenMeteo``: fetches and publishes the measurements:
+
+    - ``on_weather(data)``: fetch the current weather and publish every field, the cloud cover with its forecast and the wind direction
+    - ``on_air(data)``: fetch the current air quality and publish every field
+
+Settings:
+
+  - ``panel``: the solar panel orientation in degrees, ``tilt`` and ``azimuth`` (defaults 47 and 60), used for the tilted irradiance.
+  - ``cloud_tag``: the ``mem`` tag that receives the hourly cloud forecast for other apps; an empty tag stores none (default ``mem.clouds_forecast``).
+  - ``http``: the settings of the HTTP calls (defaults ``timeout`` 8, ``retries`` 1, ``retry_delay`` 2, ``fail_after`` 3, ``retry`` 5, ``retry_max`` 120).
+  - ``location``: ``latitude`` and ``longitude`` are read from the project configuration; a missing key fails at start.
+
+Events:
+
+  - ``sensor.ometeo_*``, written: the weather readings, the timestamp sensors, ``sensor.ometeo_clouds`` (the cloud cover, with the attributes ``today`` and ``tomorrow``
+    holding 24 hourly values), ``sensor.ometeo_winddirection`` (degrees) and ``sensor.ometeo_windcardinal`` (compass point).
+  - ``sensor.oairq_*``, written: the air-quality readings and the timestamp sensors.
+  - ``mem.clouds_forecast`` (the ``cloud_tag`` setting), written: the payload is ``{start, step, clouds}``.
+
+Behavior:
+
+  - The weather is fetched every 600 seconds with offset 5, the air quality every 600 seconds with offset 15.
+  - The queries request the published readings, plus the cloud cover and the wind direction of the weather answer.
+  - A failed request publishes nothing; the health report expects each service every 3000 seconds (``http:api.open-meteo.com``, ``http:air-quality-api.open-meteo.com``).
+  - A reading that fails is logged and does not stop the other readings.
+  - The forecast is in GMT and each hour is the mean of the hour that ends at its label, so the first slot ``start`` is one hour before the first label. Hours from the
+    first missing value on are dropped, and nothing is stored when no complete first hour exists.
 """
 
 # =============================================================================
@@ -15,9 +45,9 @@ from typing import Any
 
 # OWN MODULES
 from core import App, AppConfig, TrigEvery
-from integrations.hass.steps import set_sensor, set_sensor_attr, set_timestamp
+from core.utils import is_number
 from integrations.http_call.steps import fetch_http
-from modules.steps import steps_base, steps_buffer, steps_meteo
+from modules.steps import steps_base, steps_buffer, steps_entities, steps_meteo
 from modules.steps.steps_base import PipelineState, StopType
 
 # =============================================================================
@@ -94,8 +124,8 @@ class AppOpenMeteo(App):
   def app_config(cls) -> AppConfig:
     """Return static logging and application settings.
 
-    ``panel`` is the solar panel orientation in degrees, used for the tilted irradiance. ``cloud_event`` is the name of the event that carries the
-    hourly cloud forecast to other apps; an empty name sends none. ``http`` holds the settings of the HTTP calls.
+    ``panel`` is the solar panel orientation in degrees, used for the tilted irradiance. ``cloud_tag`` is the ``mem`` tag that receives the hourly cloud
+        forecast for other apps; an empty tag stores none. ``http`` holds the settings of the HTTP calls.
 
     Returns:
       AppConfig: Configuration used when creating the application.
@@ -105,7 +135,7 @@ class AppOpenMeteo(App):
       log_level="INFO",
       settings={
         "panel": {"tilt": 47, "azimuth": 60},
-        "cloud_event": "clouds_forecast",
+        "cloud_tag": "mem.clouds_forecast",
         "http": {"timeout": 8, "retries": 1, "retry_delay": 2, "fail_after": 3, "retry": 5, "retry_max": 120},
       },
     )
@@ -133,7 +163,7 @@ class AppOpenMeteo(App):
   async def on_weather(self, _: dict[str, Any]) -> None:
     """Fetch the current weather and publish every field, the cloud cover with its forecast, and the wind direction as degrees and text.
 
-    The hourly cloud forecast also goes out as the ``cloud_event`` event.
+    The hourly cloud forecast is also stored in the ``mem`` tag ``cloud_tag``.
 
     Args:
       _ (dict[str, Any]): Timer payload, unused by this callback.
@@ -143,64 +173,18 @@ class AppOpenMeteo(App):
       return
     self._publish_timestamp("openmeteo_weather_timestamp")
     self._publish(state, WEATHER_SENSORS)
-    self._fire_clouds(state.state["payload"].get("hourly"))
+    self._store_clouds(state.state["payload"].get("hourly"))
     # cloud cover with the hourly forecast of today and tomorrow
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="cloud_cover", stop_type=StopType.SILENT)
       AppOpenMeteo._step_cloud(state)
-      set_sensor_attr(state, entity_id="sensor.ometeo_clouds")
+      steps_entities.set_sensor_attr(state, entity_id="sensor.ometeo_clouds")
     # wind direction in degrees and as compass point
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="wind_direction_10m", stop_type=StopType.SILENT)
-      set_sensor(state, entity_id="sensor.ometeo_winddirection")
+      steps_entities.set_sensor(state, entity_id="sensor.ometeo_winddirection")
       steps_meteo.to_compass(state)
-      set_sensor(state, entity_id="sensor.ometeo_windcardinal")
-
-  def _fire_clouds(self, hourly: Any) -> None:
-    """Fire the cloud forecast event unless the setting is empty or the answer holds no usable hours.
-
-    Args:
-      hourly (Any): ``hourly`` part of the weather answer.
-    """
-    event = self.ctx.config.settings["cloud_event"]
-    if not event:
-      return
-    payload = AppOpenMeteo.clouds_payload(hourly)
-    if payload is None:
-      self.logger.warning("Open-Meteo answer has no usable hourly clouds; no cloud event")
-      return
-    self.ctx.engine.fire_event(event, payload)
-
-  @staticmethod
-  def clouds_payload(hourly: Any) -> dict[str, Any] | None:
-    """Convert the hourly cloud cover to the cloud event payload ``{start, step, clouds}``.
-
-    The answer is in GMT, and each hour is the mean of the hour that ends at its label, so the first slot starts one hour before the first label.
-    Hours from the first missing value on are dropped.
-
-    Args:
-      hourly (Any): ``hourly`` part of the answer with ``time`` labels and ``cloud_cover`` percentages.
-
-    Returns:
-      dict[str, Any] | None: Payload, or None when no complete first hour exists or the hours are not consecutive.
-    """
-    if not isinstance(hourly, dict):
-      return None
-    labels, clouds = hourly.get("time"), hourly.get("cloud_cover")
-    if not isinstance(labels, list) or not isinstance(clouds, list):
-      return None
-    stamps: list[int] = []
-    values: list[float] = []
-    for label, cloud in zip(labels, clouds, strict=False):
-      try:
-        stamp = int(datetime.strptime(label, "%Y-%m-%dT%H:%M").replace(tzinfo=UTC).timestamp())
-      except (TypeError, ValueError):
-        break
-      if not isinstance(cloud, (int, float)) or isinstance(cloud, bool) or (stamps and stamp - stamps[-1] != 3600):
-        break
-      stamps.append(stamp)
-      values.append(cloud)
-    return {"start": stamps[0] - 3600, "step": 3600, "clouds": values} if stamps else None
+      steps_entities.set_sensor(state, entity_id="sensor.ometeo_windcardinal")
 
   async def on_air(self, _: dict[str, Any]) -> None:
     """Fetch the current air quality and publish every field.
@@ -217,6 +201,38 @@ class AppOpenMeteo(App):
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Local steps
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  def _store_clouds(self, hourly: Any) -> None:
+    """Store the hourly cloud cover in ``mem`` as ``{start, step, clouds}``, unless the tag setting is empty or the answer holds no usable hours.
+
+    The answer is in GMT, and each hour is the mean of the hour that ends at its label, so the first slot starts one hour before the first label.
+    Hours from the first missing value on are dropped. Nothing is stored when no complete first hour exists.
+
+    Args:
+      hourly (Any): ``hourly`` part of the answer with ``time`` labels and ``cloud_cover`` percentages.
+    """
+    tag = self.ctx.config.settings["cloud_tag"]
+    if not tag:
+      return
+    labels, clouds = (hourly.get("time"), hourly.get("cloud_cover")) if isinstance(hourly, dict) else (None, None)
+    stamps: list[int] = []
+    values: list[float] = []
+    if isinstance(labels, list) and isinstance(clouds, list):
+      for label, cloud in zip(labels, clouds, strict=False):
+        try:
+          stamp = int(datetime.strptime(label, "%Y-%m-%dT%H:%M").replace(tzinfo=UTC).timestamp())
+        except (TypeError, ValueError):
+          break
+        if not is_number(cloud) or (stamps and stamp - stamps[-1] != 3600):
+          break
+        stamps.append(stamp)
+        values.append(cloud)
+    if not stamps:
+      self.logger.warning("Open-Meteo answer has no usable hourly clouds; forecast not stored")
+      return
+    forecast = PipelineState.init_pipeline(self, {"start": stamps[0] - 3600, "step": 3600, "clouds": values}, trigger="openmeteo_clouds")
+    with steps_base.section(forecast, log=True):
+      steps_entities.set_state(forecast, entity_id=tag)
+
   @staticmethod
   def _publish(state: PipelineState, sensors: tuple[Sensor, ...]) -> None:
     """Publish each reading from the buffer; a missing or failing reading is logged and does not stop the others.
@@ -228,7 +244,7 @@ class AppOpenMeteo(App):
     for key, entity in sensors:
       with steps_base.section(state, log=True):
         steps_buffer.dict_get(state, key=key, stop_type=StopType.SILENT)
-        set_sensor(state, entity_id=entity)
+        steps_entities.set_sensor(state, entity_id=entity)
 
   @staticmethod
   def _step_cloud(state: PipelineState) -> None:
@@ -285,4 +301,4 @@ class AppOpenMeteo(App):
     """
     state = PipelineState.init_pipeline(self, self.ctx.store.local_time.now().isoformat(), trigger=trigger)
     with steps_base.section(state, log=True):
-      set_timestamp(state, prefix="sensor.ometeo")
+      steps_entities.set_timestamp(state, prefix="sensor.ometeo")

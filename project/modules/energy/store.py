@@ -1,4 +1,13 @@
-﻿"""Result store: the latest result of every rule, shared by the rules of one controller."""
+﻿"""Store: the latest result of every rule, shared by the rules of one controller.
+
+Public API:
+
+  - ``Result``: one stored result.
+  - ``ResultStore``: keeps the latest result per rule name:
+
+    - ``put(name, value, tick, at, ttl)``: replace the result of a rule
+    - ``get(name)``: the latest result of a rule, or None when it has not produced one
+"""
 
 # =============================================================================
 # IMPORTS

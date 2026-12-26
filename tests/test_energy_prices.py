@@ -44,6 +44,7 @@ def calendar() -> dict[str, Any]:
 
 class FakeHass:
   """Record state writes and fired events without Home Assistant."""
+  entity_domains = "*"
 
   def __init__(self) -> None:
     """Create empty logs."""

@@ -29,7 +29,7 @@ operation
 | [Sequencer](sequencer.md) | See how the rules are built, ordered and run on a tick, and how stops and failures are handled. |
 | [Concepts](concepts.md) | Understand the tick, the three phases, quantities and the result store. |
 | [Configuration](configuration.md) | Write the settings file: topology, runtime settings and rule sections. |
-| [Calculators](calculators.md) | Look up what each calculator reads, its options and its result. |
+| [Calculators](calculators.md) | Look up what each calculator reads, its settings and its result. |
 | [Arbitrators](arbitrators.md) | Look up the decision chain that protects the peak and uses the surplus. |
 | [Actors](actors.md) | Look up what is written to Home Assistant and which events devices receive. |
 | [Operation](operation.md) | Tune, test and troubleshoot a running controller. |

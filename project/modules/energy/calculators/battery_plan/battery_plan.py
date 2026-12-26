@@ -1,12 +1,50 @@
-﻿"""Calculator ``battery_plan``: project the batteries over the next hours.
+"""Calculator ``battery_plan``: project the batteries over the next hours.
 
-Options: ``hours`` (default 24, at least 1), ``efficiency`` (default 0.9, above 0 up to 1), ``profile`` (default ``home_profile``), ``forecast``
-(default ``solar_forecast``) and ``tariff`` (default ``tariff``), the names of the calculators it reads, and ``measurements`` (default
-``measurements``). All four must be inputs. The batteries count as one pack; see ``plan.py``. Nothing is executed.
+Plans the charge of the batteries over a horizon. The batteries count as one pack (see ``plan.py``).
+Nothing is executed; an arbitrator such as ``plan_charge`` acts on the target.
 
-The result is ``{"plan": Plan or None, "target": {"mode": "charge" or "auto", "kw": float} or None}``. There is no plan while no battery has a known
-level, the profile has no data yet, or the PV forecast is stale. ``target`` is the slot that covers now: ``charge`` with the grid power to
-charge with, or ``auto``."""
+Public API:
+
+  - ``BatteryPlan``: the ``Rule`` that plans. Its result is:
+
+    ::
+
+      {
+        "plan": Plan or None,
+        "target": {"mode": "charge" or "auto", "kw": float} or None,
+      }
+
+    - ``plan``: the projection of the batteries as one pack over ``hours`` hours:
+
+      - ``slots``: for each time slot its start, the stored energy at its end (kWh),
+        the net grid energy (kWh, negative is export) and the grid energy used to charge (kWh)
+      - ``cost``: the total energy cost, None when a price is missing
+      - ``charge_hours``: the start times of the slots with grid charging
+
+      There is no plan while no battery has a known level, the profile has no data yet,
+      or the PV forecast is stale.
+    - ``target``: what to do in the slot that covers now, None without a plan:
+
+      - ``{"mode": "charge", "kw": x}``: charge from the grid with ``x`` kW
+      - ``{"mode": "auto", "kw": 0.0}``: no grid charging, the battery follows PV and home
+
+      ``plan_charge`` acts on it.
+
+Settings:
+
+  - ``hours``: the horizon, at least 1 (default 24).
+  - ``efficiency``: above 0 up to 1 (default 0.9).
+  - ``profile``, ``forecast``, ``tariff``, ``measurements``: the input names below.
+
+Behavior:
+
+  - All four inputs must be in ``input``. The names of the calculators it reads are set by the settings of the same name:
+
+    - ``profile`` (default ``home_profile``).
+    - ``forecast`` (default ``solar_forecast``).
+    - ``tariff`` (default ``tariff``).
+    - ``measurements`` (default ``measurements``).
+"""
 
 # =============================================================================
 # IMPORTS
@@ -14,11 +52,11 @@ charge with, or ``auto``."""
 # STANDARD LIBRARY
 from __future__ import annotations
 
-import math
 from typing import Any, ClassVar
 
 # OWN MODULES
 from core import AppContext
+from core.utils import is_number
 
 from ...config import RuleConfig
 from ...model import EnergyModel
@@ -34,7 +72,7 @@ class BatteryPlan(Rule):
   """Plan the grid charging of the batteries.
 
   Attributes:
-    _OPTIONS: Option keys accepted by this calculator.
+    _SETTINGS: Setting keys accepted by this calculator.
     _NAMES: Internal. Default input names by role.
     _SLOT_S: Internal. Number of seconds in one hourly slot.
     _names: Internal. Configured input names by role.
@@ -43,7 +81,7 @@ class BatteryPlan(Rule):
 
   _NAMES: ClassVar[dict[str, str]] = {"measurements": "measurements", "profile": "home_profile", "forecast": "solar_forecast", "tariff": "tariff"}
   _SLOT_S: ClassVar[int] = 3600
-  _OPTIONS: ClassVar[frozenset[str]] = frozenset({"hours", "efficiency", *_NAMES})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"hours", "efficiency", *_NAMES})
 
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the rule.
@@ -56,21 +94,21 @@ class BatteryPlan(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: An input or an option is invalid."""
+      ValueError: An input or a setting is invalid."""
     super().__init__(config, tick_seconds, model, ctx, store)
     where = f"calculators.{self.name}"
     problems: list[str] = []
-    self._names = {key: str(self._options.get(key, default)) for key, default in self._NAMES.items()}
+    self._names = {key: str(self._settings.get(key, default)) for key, default in self._NAMES.items()}
     for key, name in self._names.items():
       if name not in self.config.input:
         problems.append(f"{where}.input: {name} is needed ({key})")
-    hours = self._options.get("hours", 24)
-    if isinstance(hours, bool) or not isinstance(hours, int) or hours < 1:
-      problems.append(f"{where}.options.hours: must be a whole number of at least 1")
+    hours = self._settings.get("hours", 24)
+    if not is_number(hours, integer=True, minimum=1):
+      problems.append(f"{where}.settings.hours: must be a whole number of at least 1")
       hours = 24
-    efficiency = self._options.get("efficiency", 0.9)
-    if isinstance(efficiency, bool) or not isinstance(efficiency, (int, float)) or not math.isfinite(efficiency) or not 0 < efficiency <= 1:
-      problems.append(f"{where}.options.efficiency: must be a number above 0 and at most 1")
+    efficiency = self._settings.get("efficiency", 0.9)
+    if not is_number(efficiency, above=0, maximum=1):
+      problems.append(f"{where}.settings.efficiency: must be a number above 0 and at most 1")
       efficiency = 0.9
     if problems:
       raise ValueError("; ".join(problems))

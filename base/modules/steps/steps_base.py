@@ -1,6 +1,29 @@
-"""Define pipeline state, stop handling, and isolated sections.
+"""Steps base: pipeline state, stop handling and isolated sections.
 
-Processors read and write PipelineState; failures are represented by explicit stop types."""
+Processors read and write ``PipelineState``; failures are represented by explicit stop types.
+
+Public API:
+
+  - ``StopType``: how a section or processor stopped: ``OK``, ``ERROR``, ``SOFT``, ``SILENT`` or ``SPAWN``
+  - ``PipelineStop(message, stop_type)``: exception that carries a controlled stop and its classification
+  - ``PipelineState``: the mutable payload and bookkeeping shared by the processors:
+
+    - ``from_data(data, trigger="", context=None)``: state from a deep copy of the input data
+    - ``init_pipeline(app, data=None, trigger="", *, has_buffer=False)``: state of one app callback run, with the app state as context and the app logger
+  - ``section(state, *, log=False, stop=None, logger=None)``: context manager that runs a group of processors and records its outcome on the state
+  - ``asection(state, *, log=False, stop=None, logger=None)``: asynchronous twin of ``section`` for bodies that await
+  - ``report_link(state, name, event, message="")``: report an integration link event to the engine health
+  - ``apply_function(state, function, *args, skip_missing=True, stop_type=StopType.ERROR)``: store the result of a callable in ``state.data``
+
+Behavior:
+
+  - ``section`` resets ``state.stop`` and ``state.message`` and then runs the body. A ``PipelineStop`` is recorded with its own stop type, or with ``stop`` when given.
+    Any other exception is always recorded as ``ERROR``, so real bugs stay visible even when ``stop`` is ``SILENT``.
+  - ``log`` appends ``ERROR`` and ``SOFT`` outcomes to ``state.state["logs"]`` and writes them to the logger; ``SILENT`` is only a ``DEBUG`` line of the logger.
+  - ``asection`` never catches cancellation.
+  - ``report_link`` does nothing when the run has no engine. ``event`` is one of ``ok``, ``fail``, ``retry`` or ``reconnect``.
+  - ``apply_function`` sets ``state.data`` to None without calling the function when an argument is None and ``skip_missing`` is set.
+"""
 
 # =============================================================================
 # IMPORTS

@@ -1,4 +1,20 @@
-"""Small JSON state file with atomic writes."""
+"""Persist: small JSON state file with atomic writes.
+
+Public API:
+
+  - ``Persist(path, max_bytes=DEFAULT_MAX_BYTES, logger=None)``: one JSON-compatible value in a file:
+
+    - ``load(default=None)``: the stored value, or ``default`` when the file is missing, too large or not valid JSON
+    - ``save(value)``: write the value atomically; return whether it was written
+  - ``DEFAULT_MAX_BYTES``: the default size limit, 1000000 bytes.
+
+Behavior:
+
+  - ``load`` never raises for a missing, oversized or corrupt file; it logs a warning and returns the default.
+  - ``save`` writes a temporary file in the same directory and replaces the target, so a crash never leaves a partial file.
+  - ``save`` returns False when the value is not serializable, too large or the write failed; the previous file stays intact.
+  - Both calls block on disk I/O: run them from a synchronous callback or ``asyncio.to_thread``, never on the event loop.
+"""
 
 # =============================================================================
 # IMPORTS

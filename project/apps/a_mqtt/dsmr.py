@@ -1,4 +1,4 @@
-"""DSMR smart-meter MQTT application.
+"""DSMR: smart-meter MQTT application.
 
 Subscribes to the P1, water, and uptime topics, validates and parses telegram fields, applies tolerance gates, and publishes the readings
 to Home Assistant entities ``sensor.dsmr_*``.
@@ -29,6 +29,40 @@ Sample telegram (the month peak list ``0-0:98.1.0`` is one line in the real mess
   !C2E7
   !C2E7
   !2
+
+Public API:
+
+  - ``AppDsmr``: parses the meter messages into sensors:
+
+    - ``on_p1(data)``: parse one P1 telegram and publish its readings
+    - ``on_water(data)``: publish the water meter reading
+    - ``on_uptime(data)``: publish the uptime of the meter reader
+
+Settings:
+
+  - ``topics``: ``p1`` (``emon01/dev/p1_raw``, ``min_interval`` 15), ``water`` (``emon01/dev/water_cons``, 60) and ``uptime`` (``emon01/info/up_time``, 60): the filter and the
+    minimum seconds between two accepted messages.
+  - ``min_telegram_length``: a P1 message shorter than this many bytes is dropped as incomplete (default 1101; a complete telegram is longer than 1100 bytes).
+  - ``check_crc`` and ``calc_crc``: check or calculate the CRC of the telegram (both false, as in the AppDaemon configuration).
+  - ``tolerance``: the largest change between two readings of a signal that is not a spike: ``cons_t1``, ``cons_t2``, ``prod_t1``, ``prod_t2``, ``quart_run``, ``power_cons``
+    and ``power_prod`` (5 each), ``current`` (10), ``voltage`` (250), ``sw_tariff`` and ``sw_pos`` (1 each).
+
+Events:
+
+  - The MQTT topics of ``topics``, listened to: the message is in ``data["payload"]``.
+  - ``sensor.dsmr_*``, written: the timestamp, ``elek_cons_t1``, ``elek_cons_t2``, ``elek_cons``, ``elek_prod_t1``, ``elek_prod_t2``, ``elek_prod``, ``elek_sw_tariff``,
+    ``power_cons``, ``power_prod``, ``elek_current``, ``elek_voltage``, ``elek_sw_pos``, ``elek_quart_run``, ``elek_quart_month``, ``elek_quart_mean``, ``elek_quart_rmean``,
+    ``gas_cons``, ``water_cons`` and ``uptime``.
+  - ``sensor.dsmr_elek_quart_month``, written: the state is the current month peak in kW. The attributes are ``time``, ``peaks`` (a list of ``{m, t, v}`` with the month,
+    the time and the peak), ``mpeak`` (the mean of the 13 month peaks) and ``rpeak`` (the running mean of the latest 13 peaks).
+  - ``sensor.dsmr_gas_cons``, written: the state is the reading in m3 and the attribute ``time`` is its time.
+
+Behavior:
+
+  - A message that is not a complete telegram is dropped without logging: it must be long enough and have four parts split at ``!``.
+  - A reading that is missing or outside its tolerance (a spike) is skipped and does not stop the others.
+  - The month peaks must be 13 and inside the range from 13 months before to one month after the start of this month; otherwise the step stops with an error.
+  - The consumption and production totals add the two tariffs.
 """
 
 # =============================================================================
@@ -45,10 +79,9 @@ from typing import Any
 
 # OWN MODULES
 from core import App, AppConfig
-from core.time_util import LocalTime
-from integrations.hass.steps import set_sensor, set_sensor_attr, set_timestamp
+from core.utils_time import LocalTime
 from integrations.mqtt import TrigMqtt
-from modules.steps import steps_base, steps_conversion, steps_regex, steps_tolerance
+from modules.steps import steps_base, steps_conversion, steps_entities, steps_regex, steps_tolerance
 from modules.steps.steps_base import PipelineState, PipelineStop, StopType
 
 # =============================================================================
@@ -160,65 +193,65 @@ class AppDsmr(App):
     with steps_base.section(state, log=True):
       steps_regex.tstamp_re(state, pattern=r"0-0:1\.0\.0\((\d{12}[SW])\)", parse=to_tstamp)
       state.data = local_time.tstamp_to_timestr(state.data)
-      set_timestamp(state, prefix="sensor.dsmr")
+      steps_entities.set_timestamp(state, prefix="sensor.dsmr")
     # consumption T1, T2, total
     with steps_base.section(state, log=True, stop=StopType.SILENT):
       steps_regex.float_re(state, pattern=r"1-0:1\.8\.1\((\d{6}\.\d{3})\*kWh\)", digits=3)
       gates["cons_t1"](state)
       state.state["cons_t1"] = state.data
-      set_sensor(state, entity_id="sensor.dsmr_elek_cons_t1")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_elek_cons_t1")
     with steps_base.section(state, log=True, stop=StopType.SILENT):
       steps_regex.float_re(state, pattern=r"1-0:1\.8\.2\((\d{6}\.\d{3})\*kWh\)", digits=3)
       gates["cons_t2"](state)
       state.state["cons_t2"] = state.data
-      set_sensor(state, entity_id="sensor.dsmr_elek_cons_t2")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_elek_cons_t2")
     with steps_base.section(state, log=True):
       steps_base.apply_function(state, lambda first, second: round(first + second, 3), state.state.get("cons_t1"), state.state.get("cons_t2"))
-      set_sensor(state, entity_id="sensor.dsmr_elek_cons")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_elek_cons")
     # production T1, T2, total
     with steps_base.section(state, log=True, stop=StopType.SILENT):
       steps_regex.float_re(state, pattern=r"1-0:2\.8\.1\((\d{6}\.\d{3})\*kWh\)", digits=3)
       gates["prod_t1"](state)
       state.state["prod_t1"] = state.data
-      set_sensor(state, entity_id="sensor.dsmr_elek_prod_t1")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_elek_prod_t1")
     with steps_base.section(state, log=True, stop=StopType.SILENT):
       steps_regex.float_re(state, pattern=r"1-0:2\.8\.2\((\d{6}\.\d{3})\*kWh\)", digits=3)
       gates["prod_t2"](state)
       state.state["prod_t2"] = state.data
-      set_sensor(state, entity_id="sensor.dsmr_elek_prod_t2")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_elek_prod_t2")
     with steps_base.section(state, log=True):
       steps_base.apply_function(state, lambda first, second: round(first + second, 3), state.state.get("prod_t1"), state.state.get("prod_t2"))
-      set_sensor(state, entity_id="sensor.dsmr_elek_prod")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_elek_prod")
     # immediate readings: tariff, power, current, voltage, switch position
     with steps_base.section(state, log=True, stop=StopType.SILENT):
       steps_regex.int_re(state, pattern=r"0-0:96\.14\.0\((000[12])\)")
       gates["sw_tariff"](state)
-      set_sensor(state, entity_id="sensor.dsmr_elek_sw_tariff")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_elek_sw_tariff")
     with steps_base.section(state, log=True, stop=StopType.SILENT):
       steps_regex.float_re(state, pattern=r"1-0:1\.7\.0\((\d{2}\.\d{3})\*kW\)", digits=3)
       gates["power_cons"](state)
-      set_sensor(state, entity_id="sensor.dsmr_power_cons")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_power_cons")
     with steps_base.section(state, log=True, stop=StopType.SILENT):
       steps_regex.float_re(state, pattern=r"1-0:2\.7\.0\((\d{2}\.\d{3})\*kW\)", digits=3)
       gates["power_prod"](state)
-      set_sensor(state, entity_id="sensor.dsmr_power_prod")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_power_prod")
     with steps_base.section(state, log=True, stop=StopType.SILENT):
       steps_regex.float_re(state, pattern=r"1-0:31\.7\.0\((\d{3}\.\d{2})\*A\)", digits=3)
       gates["current"](state)
-      set_sensor(state, entity_id="sensor.dsmr_elek_current")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_elek_current")
     with steps_base.section(state, log=True, stop=StopType.SILENT):
       steps_regex.float_re(state, pattern=r"1-0:32\.7\.0\((\d{3}\.\d)\*V\)", digits=3)
       gates["voltage"](state)
-      set_sensor(state, entity_id="sensor.dsmr_elek_voltage")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_elek_voltage")
     with steps_base.section(state, log=True, stop=StopType.SILENT):
       steps_regex.int_re(state, pattern=r"0-0:96\.3\.10\(([012])\)")
       gates["sw_pos"](state)
-      set_sensor(state, entity_id="sensor.dsmr_elek_sw_pos")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_elek_sw_pos")
     # quarter-hourly run and peaks
     with steps_base.section(state, log=True, stop=StopType.SILENT):
       steps_regex.float_re(state, pattern=r"1-0:1\.4\.0\((\d{2}\.\d{3})\*kW\)", digits=3)
       gates["quart_run"](state)
-      set_sensor(state, entity_id="sensor.dsmr_elek_quart_run")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_elek_quart_run")
     with steps_base.section(state, log=True, stop=StopType.SILENT):
       self._step_month_peaks(state, to_tstamp, local_time)
       state.state["qpeak"] = state.data
@@ -227,15 +260,15 @@ class AppDsmr(App):
       self._step_sensor_peak(state, "sensor.dsmr_elek_quart_month", local_time)
     with steps_base.section(state, log=True):
       state.data = state.state.get("meanpeak")
-      set_sensor(state, entity_id="sensor.dsmr_elek_quart_mean")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_elek_quart_mean")
     with steps_base.section(state, log=True):
       state.data = state.state.get("runmeanpeak")
-      set_sensor(state, entity_id="sensor.dsmr_elek_quart_rmean")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_elek_quart_rmean")
     # gas meter reading
     with steps_base.section(state, log=True):
       steps_regex.float_and_tstamp_re(state, pattern=r"0-1:24\.2\.3\((\d{12}[SW])\)\(([\d.]+)\*m3\)", digits=3, parse=to_tstamp)
       steps_base.apply_function(state, lambda reading: {"state": reading["v"], "attr": {"time": reading["t"]}}, state.data)
-      set_sensor_attr(state, entity_id="sensor.dsmr_gas_cons")
+      steps_entities.set_sensor_attr(state, entity_id="sensor.dsmr_gas_cons")
 
   def on_water(self, data: dict[str, Any]) -> None:
     """Publish the water meter reading.
@@ -246,7 +279,7 @@ class AppDsmr(App):
     state = PipelineState.init_pipeline(self, data["payload"], trigger="dsmr_water")
     with steps_base.section(state, log=True):
       steps_conversion.to_int(state)
-      set_sensor(state, entity_id="sensor.dsmr_water_cons")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_water_cons")
 
   def on_uptime(self, data: dict[str, Any]) -> None:
     """Publish the uptime of the meter reader.
@@ -257,7 +290,7 @@ class AppDsmr(App):
     state = PipelineState.init_pipeline(self, data["payload"], trigger="dsmr_uptime")
     with steps_base.section(state, log=True):
       steps_conversion.to_int(state)
-      set_sensor(state, entity_id="sensor.dsmr_uptime")
+      steps_entities.set_sensor(state, entity_id="sensor.dsmr_uptime")
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Local steps
@@ -324,7 +357,7 @@ class AppDsmr(App):
     if run_mean_peak is not None:
       state.state["runmeanpeak"] = run_mean_peak
     state.data = {"state": value["v"], "attr": {"time": value["t"], "peaks": peaks, "mpeak": mean_peak, "rpeak": run_mean_peak}}
-    set_sensor_attr(state, entity_id=sensor_id)
+    steps_entities.set_sensor_attr(state, entity_id=sensor_id)
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Local helper methods

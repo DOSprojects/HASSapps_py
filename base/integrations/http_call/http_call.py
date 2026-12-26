@@ -1,7 +1,21 @@
-"""
-Asynchronous outbound HTTP integration.
+"""HTTP call: asynchronous outbound HTTP integration.
 
 Sends requests with ``httpx``, decodes response bodies, and applies retry and host-breaker policies.
+
+Public API:
+
+  - ``HttpResponse``: a decoded HTTP response.
+  - ``request(method, url, *, query=None, headers=None, json_body=None, timeout=10, retries=0, retry_delay=1, fail_after=3, retry=5, retry_max=120, max_bytes=None, attempts=None)``:
+    send a request, decode the response and retry transient GET failures.
+  - ``start_from_config(engine, store)``: apply the ``integrations.http_call`` settings; the requests themselves keep no connection.
+
+Settings:
+
+  - ``max_response_bytes``: the largest response body (default 10000000).
+
+Behavior:
+
+  - Raises ``ValueError`` when the method or the timeout, retry, size or host-breaker settings are invalid, or the response body is too large.
 """
 
 # =============================================================================

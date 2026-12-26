@@ -1,19 +1,49 @@
-"""
-Application model of the runtime.
+"""Application model of the runtime: configuration, context, trigger handles and the ``App`` base class.
 
-Holds the static configuration of an application type (`AppConfig`), the mutable runtime data of one instance (`AppContext`),
-the trigger handle registry and the `App` base class that project applications subclass.
+Public API:
+
+  - ``AppConfig``: frozen static configuration shared by every instance of one application type:
+
+    - ``log_file``, ``log_level``, ``log_size``, ``log_generations``: the log of the app (``None`` sizes use the ``engine.logs`` defaults)
+    - ``heartbeat_timeout``, ``lastrun_timeout``: seconds without heartbeat or callback run before the health supervisor restarts the app; 0 disables
+    - ``settings``, ``commands``: app specific settings and commands
+    - ``monitor_prefix``: prefix of the monitor entities of the app
+  - ``AppContext``: mutable runtime data of one instance (``name``, ``engine``, ``config``, ``store``, ``active``, ``handles``, ``state``, ``logger``,
+    ``app_lock``). The engine creates it.
+  - ``TriggerHandle``: a registered trigger (``key``, ``trigger`` and the engine ``handle`` used to cancel it).
+  - ``add_handle(app, key, trigger, callback)``: register a trigger; an existing trigger with the same key is replaced and cancelled.
+  - ``delete_handle(app, key)``: cancel and remove one trigger; an unknown key is ignored.
+  - ``delete_all_handles(app)``: cancel every trigger of an app.
+  - ``App``: base class of the applications. Subclasses override ``app_config``, ``initialize`` and ``terminate``:
+
+    - ``initialize()``: called by the engine after the integrations started; register triggers and create state here
+    - ``terminate()``: release resources; the engine cancels the triggers afterwards
+    - ``add_handle``, ``delete_handle``, ``delete_all_handles``: the functions above, bound to the app
+    - ``heartbeat()``: tell the health supervisor that the app is alive
+    - ``logger``: the logger of the app, a plain named logger when the engine attached none
+    - ``entities``: the ``Entities`` router for reading and writing entity states in any backend
+    - ``hass``: the Home Assistant client from the app state for calls that only Home Assistant has (services, events); raises ``RuntimeError`` when that integration is not configured
+
+Behavior:
+
+  - Callbacks have the form ``callback(app, data)``, synchronous or asynchronous; the engine serializes them per app with ``AppContext.app_lock``.
+  - ``AppContext.active`` is cleared when the app stops; running triggers end when it is cleared.
+  - ``AppContext.state`` holds a copy of the started integrations, the ``entities`` router and the ``link`` function.
+  - ``delete_all_handles`` attempts every trigger and raises the first error afterwards.
 """
 
 # =============================================================================
 # IMPORTS
 # =============================================================================
+from __future__ import annotations
+
 # STANDARD LIBRARY
 import logging
 from dataclasses import dataclass, field
 from typing import Any
 
 # OWN MODULES
+from .entities import Entities
 from .project_store import ProjectStore
 from .triggers import Callback, Trigger
 
@@ -171,8 +201,13 @@ class App:
     return logging.getLogger(self.ctx.name) if self.ctx.logger is None else self.ctx.logger
 
   @property
+  def entities(self) -> Entities:
+    """Entity states of every backend: read, write and typed readers, chosen by the domain of the entity ID."""
+    return self.ctx.state.get("entities") or Entities(self.ctx.state)
+
+  @property
   def hass(self) -> Any:
-    """Home Assistant client for direct calls that have no pipeline step.
+    """Home Assistant client for direct calls that only Home Assistant has, such as services and events.
 
     Raises:
       RuntimeError: If the Home Assistant integration is not configured.

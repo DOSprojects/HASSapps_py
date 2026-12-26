@@ -2,7 +2,7 @@
 
 A step is one small action on a value: read registers, convert a number, suppress a spike, publish a sensor.
 An app callback chains steps to turn an incoming event or a device answer into Home Assistant sensors.
-The step modules are `steps_base`, `steps_buffer`, `steps_common`, `steps_conversion`, `steps_detect`, `steps_interval`, `steps_meteo`, `steps_regex`, `steps_signal`, `steps_stat` and `steps_tolerance` in `modules.steps`, and the steps that belong to an integration: `integrations.hass.steps`, `integrations.modbus.steps`, `integrations.http_call.steps`, `integrations.mqtt.steps`, `integrations.database.steps`, `integrations.timeseries.steps` and `integrations.serial.steps`.
+The step modules are `steps_base`, `steps_buffer`, `steps_common`, `steps_conversion`, `steps_detect`, `steps_interval`, `steps_meteo`, `steps_regex`, `steps_signal`, `steps_stat` and `steps_tolerance` in `modules.steps`, and the steps that belong to an integration: `modules.steps.steps_entities`, `integrations.modbus.steps`, `integrations.http_call.steps`, `integrations.mqtt.steps`, `integrations.database.steps`, `integrations.timeseries.steps` and `integrations.serial.steps`.
 
 ## Why steps
 
@@ -133,7 +133,7 @@ Signal conditioning: `merge_signals`, `digital_filter`, `analog_threshold`, `tim
 
 | Module | Steps | Purpose |
 |---|---|---|
-| `integrations.hass.steps` | `get_state`, `set_sensor`, `set_sensor_attr`, `set_binary_sensor`, `set_refresh`, `set_timestamp` | Read or publish a Home Assistant entity. |
+| `modules.steps.steps_entities` | `get_state`, `set_state`, `set_sensor`, `set_sensor_attr`, `set_binary_sensor`, `set_refresh`, `set_timestamp` | Read or publish an entity; `get_state` and `set_state` use `mem` for `mem.` IDs and Home Assistant otherwise. |
 | `integrations.http_call.steps` | `fetch_http` | Fetch a URL into `data`. |
 | `integrations.mqtt.steps` | `write_data` | Publish `data` to a topic. |
 | `integrations.modbus.steps` | `read_buffer`, `write_data`, `write_bool` | Async: read registers into the buffer; write `data` to a register or a coil. |

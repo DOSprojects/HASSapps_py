@@ -1,7 +1,29 @@
-"""Energy controller application.
+"""Energy controller: run the energy rules on the base tick.
 
-Application side of the energy library (project/modules/energy): owns the base tick, the Home Assistant client and the logging. The rules
-are configured in energy_controller.yaml next to this file; the sequencer of the library runs them in phases on every tick.
+Application side of the energy library (``project/modules/energy``): owns the base tick, the Home Assistant client and the logging. The rules
+are configured in ``energy_controller.yaml`` next to this file; the sequencer of the library runs them in phases on every tick.
+
+Public API:
+
+  - ``AppEnergyController``: builds the sequencer from the settings and runs it:
+
+    - ``on_energy_tick(data)``: run one tick of the sequencer
+
+Settings:
+
+  - ``settings.tick_seconds``: seconds between two ticks (default 5).
+  - ``topology``, ``entities``, ``calculators``, ``arbitrators``, ``actors``: the sections of the rules, empty by default and set in ``energy_controller.yaml``.
+
+Events:
+
+  - Listens to ``TrigEvery`` every ``tick_seconds`` seconds: the base tick.
+  - Listens to every event that a rule subscribes to and hands the payload to that rule.
+  - Listens to every state tag that a rule subscribes to and hands the new value (``data["new"]``) to that rule.
+
+Behavior:
+
+  - ``initialize`` parses the settings, builds the energy model and the sequencer, and validates the model; an invalid setting, topology or rule raises ``ValueError``.
+  - The tick counter starts at 0 and increases on every tick; the sequencer receives it with the local time as integer timestamp.
 """
 
 # =============================================================================
@@ -12,7 +34,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from core import App, AppConfig, TrigEvent, TrigEvery
+from core import App, AppConfig, TrigEvent, TrigEvery, TrigState
 from energy.config import Config
 from energy.model import EnergyModel
 from energy.registry import COMMANDING, REGISTRY
@@ -38,6 +60,7 @@ class AppEnergyController(App):
       log_level="INFO",
       settings={
         "topology": {},
+        "entities": {},
         "settings": {"tick_seconds": 5},  # the sections below are set in energy_controller.yaml next to this file
         "calculators": {},
         "arbitrators": {},
@@ -58,6 +81,8 @@ class AppEnergyController(App):
     # Register event callbacks for each rule that listens to an event.
     for event, rules in self.ctx.state["sequencer"].event_rules().items():
       self.add_handle(f"event_{event}", TrigEvent(event), self._event_callback(rules))
+    for tag, rules in self.ctx.state["sequencer"].state_rules().items():
+      self.add_handle(f"state_{tag}", TrigState(tag), self._state_callback(rules))
     # Register the base tick callback.
     self.add_handle("tick", TrigEvery(1, config.tick_seconds), AppEnergyController.on_energy_tick)
 
@@ -66,8 +91,20 @@ class AppEnergyController(App):
     """Return the callback that hands the payload of an event to the rules that listen to it."""
 
     async def callback(_: Any, data: dict[str, Any]) -> None:
+      """Pass the event payload to every listening rule."""
       for rule in rules:
         rule.on_event(data)
+
+    return callback
+
+  @staticmethod
+  def _state_callback(rules: list[Rule]) -> Callable[[Any, dict[str, Any]], Awaitable[None]]:
+    """Return the callback that hands the new value of a state tag to the rules that subscribe to it."""
+
+    async def callback(_: Any, data: dict[str, Any]) -> None:
+      """Pass the new tag value to every subscribed rule."""
+      for rule in rules:
+        rule.on_event(data["new"])
 
     return callback
 

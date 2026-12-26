@@ -1,19 +1,44 @@
-﻿"""Actor ``device_commands``: carry out the actions of the last arbitrator.
+"""Actor ``device_commands``: carry out the actions of the last arbitrator.
 
-Its one input is an arbitrator whose result has ``actions``, ``reason``, ``peak``, ``limit`` and ``active`` (for example ``peak_guard``). For every
-action it fires the event ``<prefix>_<device>`` with the payload ``{device, verb, target_kw, loop, reason, ts}``; the device apps listen to it.
-An action equal to the last one sent for its device is sent again only after ``resend`` seconds. It also writes the decision to the state
-entity, ``<arbitrator>:<reason>`` with the actions as attributes.
+Turns the decision of the arbitrators into events for the device apps, and records the decision in a state entity.
 
-Options: ``prefix`` (default ``energy_action``; empty sends no event, the actions are only logged), ``resend`` (seconds, default 900) and
-``entity`` (default ``sensor.ems_balance_state``; empty writes no state)."""
+Public API:
 
+  - ``DeviceCommands``: the ``Rule`` that sends the events and writes the state:
+
+    - For every action the event ``<prefix>_<device>`` with the payload ``{device, verb, target_kw, loop, reason, ts}``.
+      The device apps listen to it.
+    - The state entity gets ``<arbitrator>:<reason>`` with the actions as attributes.
+
+Settings:
+
+  - ``prefix``: event name prefix (default ``energy_action``).
+    Empty sends no event; the actions are only logged.
+  - ``resend``: seconds before an unchanged action is sent again (default 900).
+  - ``entity``: state entity of the decision (default ``sensor.ems_balance_state``).
+    Empty writes no state.
+
+Events:
+
+  - ``<prefix>_<device>``: fired for every action. The payload keys are ``device``, ``verb``, ``target_kw``, ``loop``, ``reason`` and ``ts``.
+
+Behavior:
+
+  - The input is one arbitrator (for example ``peak_guard``) whose result has ``actions``, ``reason``, ``peak``, ``limit`` and ``active``.
+  - An action equal to the last one sent for its device is sent again only after ``resend`` seconds.
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
 from typing import Any, ClassVar
 
 # OWN MODULES
 from core import AppContext
+from core.entities import Entities
+from core.utils import is_number
 
 from ...config import RuleConfig
 from ...model import EnergyModel
@@ -21,11 +46,14 @@ from ...rule import PipelineState, Rule
 from ...store import ResultStore
 
 
+# =============================================================================
+# CLASSES
+# =============================================================================
 class DeviceCommands(Rule):
   """Send the actions of the last arbitrator to the devices.
 
   Attributes:
-    _OPTIONS: Option keys the rule accepts.
+    _SETTINGS: Setting keys the rule accepts.
     commands: True because this actor commands devices.
     _prefix: Event name prefix.
     _resend: Minimum interval before repeating an action.
@@ -34,7 +62,7 @@ class DeviceCommands(Rule):
 
   """
 
-  _OPTIONS: ClassVar[frozenset[str]] = frozenset({"prefix", "resend", "entity"})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"prefix", "resend", "entity"})
   commands: ClassVar[bool] = True
 
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
@@ -48,18 +76,18 @@ class DeviceCommands(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: The rule does not have exactly one input, or an option is invalid."""
+      ValueError: The rule does not have exactly one input, or a setting is invalid."""
     super().__init__(config, tick_seconds, model, ctx, store)
     if len(self.config.input) != 1:
       raise ValueError(f"actors.{self.name}.input: needs exactly one input, the last arbitrator")
-    prefix = self._options.get("prefix", "energy_action")
-    resend = self._options.get("resend", 900)
-    entity = self._options.get("entity", "sensor.ems_balance_state")
+    prefix = self._settings.get("prefix", "energy_action")
+    resend = self._settings.get("resend", 900)
+    entity = self._settings.get("entity", "sensor.ems_balance_state")
     problems = [
-      f"actors.{self.name}.options.{key}: must be text" for key, value in (("prefix", prefix), ("entity", entity)) if not isinstance(value, str)
+      f"actors.{self.name}.settings.{key}: must be text" for key, value in (("prefix", prefix), ("entity", entity)) if not isinstance(value, str)
     ]
-    if isinstance(resend, bool) or not isinstance(resend, (int, float)) or resend < 0:
-      problems.append(f"actors.{self.name}.options.resend: must be a number of seconds of at least 0")
+    if not is_number(resend, minimum=0):
+      problems.append(f"actors.{self.name}.settings.resend: must be a number of seconds of at least 0")
     if problems:
       raise ValueError("; ".join(problems))
     self._prefix, self._resend, self._entity = prefix.strip(), float(resend), entity.strip()
@@ -88,7 +116,7 @@ class DeviceCommands(Rule):
       if self.config.observe:
         self._logger.info("%s: observe: set_state %s %s %s", self.name, self._entity, f"{self.config.input[0]}:{decision['reason']}", attributes)
       else:
-        await self.ctx.state["hass"].set_state(self._entity, f"{self.config.input[0]}:{decision['reason']}", attributes=attributes)
+        await Entities(self.ctx.state).set_state(self._entity, f"{self.config.input[0]}:{decision['reason']}", attributes=attributes)
 
   def _send(self, decision: dict[str, Any], action: dict[str, Any]) -> None:
     """Fire the event of one action, unless it repeats the last one sent within ``resend`` seconds.

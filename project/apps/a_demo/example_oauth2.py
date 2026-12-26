@@ -1,11 +1,29 @@
-"""OAuth2 demo app against the public Duende IdentityServer demo.
+"""Example OAuth2: demo app against the public Duende IdentityServer demo.
 
-Gets a token with the `client_credentials` grant through the `oauth2` integration and calls the protected `/api/test` endpoint on a timer.
-A `401` invalidates the token so the next call refreshes it. The demo client (`m2m` / `secret`, scope `api`) is public, so nothing secret
-is stored; the tokens are kept in `project/_config/tokens/duende_demo.json`.
+Gets a token with the ``client_credentials`` grant through the ``oauth2`` integration and calls the protected ``/api/test`` endpoint on a timer.
+A ``401`` invalidates the token so the next call refreshes it. The demo client (``m2m`` / ``secret``, scope ``api``) is public, so nothing secret
+is stored; the tokens are kept in ``project/_config/tokens/duende_demo.json``.
 
-Needs `oauth2` in the integrations of `project.yaml`. The oauth2 integration is imported when the app initializes, so importing this module
+Needs ``oauth2`` in the integrations of ``project.yaml``. The oauth2 integration is imported when the app initializes, so importing this module
 does not need its cryptography dependencies.
+
+Public API:
+
+  - ``AppExampleOAuth2``: polls a protected API with a Bearer token:
+
+    - ``on_poll(data)``: call the API and log the number of claims
+
+Settings:
+
+  - ``provider``: ``token_url`` (default the Duende demo token endpoint), ``client_id`` (``m2m``), ``client_secret`` (``secret``) and ``scopes`` (``["api"]``).
+  - ``api``: the URL to call (default ``https://demo.duendesoftware.com/api/test``).
+  - ``timeout``: request timeout in seconds (default 8).
+  - ``poll.offset`` and ``poll.interval``: the offset and the interval in seconds of the poll timer (defaults 2 and 300).
+
+Behavior:
+
+  - The session is kept in ``ctx.state["oauth"]``; the first poll fetches a token when none is held.
+  - A ``401`` invalidates the token. Any failure (OAuth, HTTP, OS or value error) is logged as a warning, and the next timer run tries again.
 """
 
 # =============================================================================
@@ -55,7 +73,7 @@ class AppExampleOAuth2(App):
     settings = self.ctx.config.settings
     provider = Provider(**{**settings["provider"], "scopes": tuple(settings["provider"]["scopes"])})
     path = self.ctx.engine.store.project_root / "project" / "_config" / "tokens" / "duende_demo.json"
-    self.ctx.state["oauth"] = Session(provider, path)
+    self.ctx.state["oauth"] = Session(provider, path, engine=self.ctx.engine)
     self.add_handle("poll", TrigEvery(settings["poll"]["offset"], settings["poll"]["interval"]), AppExampleOAuth2.on_poll)
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

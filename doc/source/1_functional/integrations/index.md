@@ -6,6 +6,8 @@ An integration wraps one external system or protocol. It owns the connection, th
 |---|---|
 | [hass](hass.md) | Home Assistant websocket and REST client. |
 | [hass_sim](hass_sim.md) | Home Assistant simulator for tests and local runs. |
+| [mem](mem.md) | In-memory tagged state with change events. |
+| [entities](entities.md) | One facade and steps for entity states in Home Assistant or mem, chosen by the domain. |
 | [mqtt](mqtt.md) | MQTT client. |
 | [http_call](http_call.md) | Outgoing HTTP requests. |
 | [http_listen](http_listen.md) | Incoming HTTP listener. |
@@ -22,6 +24,8 @@ An integration wraps one external system or protocol. It owns the connection, th
 
 hass
 hass_sim
+mem
+entities
 mqtt
 http_call
 http_listen

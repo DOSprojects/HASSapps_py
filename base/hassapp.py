@@ -1,10 +1,30 @@
-"""
-HASSapps process entry point.
+"""HASSapps: process entry point.
 
 Loads the project configuration and secrets, starts the configured integrations and applications,
 and runs the engine until SIGINT or SIGTERM requests a clean shutdown.
 
-Use this module as the container entry point: `python base/hassapp.py`.
+Use this module as the container entry point: ``python base/hassapp.py``.
+
+Public API:
+
+  - ``build_store(root)``: load ``project.yaml`` and ``secrets.yaml`` and resolve the secret references into a ``ProjectStore``
+  - ``install_signal_handlers(stop)``: set the stop event on SIGINT and SIGTERM
+  - ``arm_exit_watchdog(logger, delay)``: end the process with exit code 1 after ``delay`` seconds
+  - ``run(root, stop=None, exit_on_hang=False)``: run the project until shutdown is requested; return the exit code
+  - ``amain(root)``: install the signal handlers and run the project
+  - ``main()``: run the project located above the base directory; return 1 when startup failed
+
+Settings:
+
+  - ``engine.worker_count``: size of the worker pool of the engine; default 8.
+  - ``engine.supervisor.shutdown_timeout``: seconds the shutdown may take; default 8.0. With ``exit_on_hang`` the watchdog adds 5 s.
+
+Behavior:
+
+  - Integrations start before the apps, because apps copy the integrations into their state at start.
+  - The exit code is 0 after a requested stop and 1 when the engine ended on its own or startup failed.
+  - A blocked worker thread or executor keeps Python alive, so the watchdog ends the process when shutdown overruns.
+  - On Windows the selector event loop is used, because aiomqtt (paho) needs ``add_reader`` and ``add_writer``.
 """
 
 # =============================================================================
@@ -78,6 +98,7 @@ def arm_exit_watchdog(logger: logging.Logger, delay: float) -> None:
   """
 
   def force_exit() -> None:
+    """Log the overrun and end the process without waiting for the remaining threads."""
     logger.critical("Shutdown did not finish within %s s; exiting the process", delay)
     logging.shutdown()
     os._exit(1)

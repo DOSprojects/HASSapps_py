@@ -14,6 +14,7 @@ from project.apps.a_demo.example1 import SENSOR_ID, AppExample1
 
 class FakeHass:
   """Return a fixed temperature state without connecting to Home Assistant."""
+  entity_domains = "*"
 
   def get_state(self, entity_id: str) -> dict[str, Any] | None:
     """Return a Celsius sensor state for the requested entity."""

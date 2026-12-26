@@ -1,8 +1,43 @@
-"""Solis hybrid-inverter Modbus application.
+"""Solis: hybrid-inverter Modbus application.
 
 Polls the inverter, PV, battery, grid, energy and charge schedule register blocks over Modbus TCP, publishes the decoded telemetry to the
 ``sensor.solis_*`` and ``binary_sensor.solis_*`` entities and writes single registers for commands in the input text ``input_text.solis_cmd``,
 written as ``command:value`` (for example ``set_c_cur:16``).
+
+Public API:
+
+  - ``AppSolis``: polls the inverter and writes its charge schedule registers:
+
+    - ``on_solis_energy_status(data)``: poll the PV totals, inverter status, temperature, frequency and faults (registers 33029 to 33121)
+    - ``on_solis_pv_ac(data)``: poll the PV strings and the inverter AC values (registers 33049 to 33084)
+    - ``on_solis_battery_energy(data)``: poll the battery, home, backup, grid power and energy totals (registers 33133 to 33180)
+    - ``on_solis_grid(data)``: poll the grid voltage, current and power (registers 33251 to 33274)
+    - ``on_solis_schedule(data)``: poll the charge schedule: mode bits, charge and discharge currents and times (registers 43110 to 43150)
+    - ``on_solis_command(data)``: write one register for a command ``name:value``
+
+Settings:
+
+  - ``modbus``: the connection: ``host`` (default ``192.168.0.198``, required), ``port`` (8899), ``device_id`` (1), ``timeout`` in seconds (4), ``retries`` (2) and ``retry_delay`` (1.5) per request,
+    ``request_gap`` in seconds between requests (0.5), and ``fail_after`` (2), ``retry`` (10), ``retry_max`` (120) and ``retry_stable`` (60) for a link that is down.
+  - ``polls``: ``offset`` and ``interval`` in seconds of the timer of each register block: ``energy_status`` (2 and 121), ``pv_ac`` (4 and 31), ``battery_energy`` (1 and 32),
+    ``grid`` (3 and 20) and ``schedule`` (6 and 120).
+  - ``commands.command_entity``: the command entity (``input_text.solis_cmd``).
+  - ``monitor_prefix``: ``solis``, the prefix of the timestamp sensors.
+
+Events:
+
+  - ``input_text.solis_cmd``, listened to: the new value is the command ``name:value``. The names are ``set_c_cur``, ``set_c_hstrt``, ``set_c_mstrt``, ``set_c_hend``,
+    ``set_c_mend``, ``set_d_cur``, ``set_d_hstrt``, ``set_d_mstrt``, ``set_d_hend``, ``set_d_mend`` and ``set_mode``, each with its own holding register (43110 to 43150).
+  - ``sensor.solis_*``, written: the telemetry of the register blocks, including ``sensor.solis_battery_power`` and the timestamp sensors.
+  - ``binary_sensor.solis_*``, written: the schedule mode bits ``s_gridcharge``, ``s_battwakeup``, ``s_offgrid``, ``s_tcharge`` and ``s_spontaneous``.
+
+Behavior:
+
+  - The registers of a block are read with one request. A failed poll is logged and publishes nothing; a field that fails is logged and does not stop the others.
+  - The battery power is signed with the battery direction register.
+  - Unknown command names are ignored, and a value that is no integer is logged as an error and not written.
+  - The health report expects the link ``modbus:<host>:<port>`` every five times the shortest poll interval.
+  - ``initialize`` raises ``ValueError`` when no host is configured; ``terminate`` closes the connection.
 """
 
 # =============================================================================
@@ -16,10 +51,9 @@ from typing import Any
 
 # OWN MODULES
 from core import App, AppConfig, TrigEvery, TrigState
-from integrations.hass.steps import set_binary_sensor, set_sensor, set_timestamp
 from integrations.modbus import Connection
 from integrations.modbus import steps as modbus_steps
-from modules.steps import steps_base, steps_buffer
+from modules.steps import steps_base, steps_buffer, steps_entities
 
 # =============================================================================
 # GLOBALS
@@ -287,7 +321,7 @@ class AppSolis(App):
         steps_buffer.set_buffer_pos(state, 25)
         steps_buffer.read_sint32_scale(state, scale=0.001, digits=3)
         state.data *= direction
-        set_sensor(state, entity_id="sensor.solis_battery_power")
+        steps_entities.set_sensor(state, entity_id="sensor.solis_battery_power")
       AppSolis._publish(state, BATTERY_FIELDS_AFTER_POWER)
       self._publish_timestamp()
 
@@ -316,7 +350,7 @@ class AppSolis(App):
           steps_buffer.set_buffer_pos(state, 1)
           steps_buffer.read_uint16(state)
           state.data = (state.data & (1 << bit)) != 0
-          set_binary_sensor(state, entity_id=entity)
+          steps_entities.set_binary_sensor(state, entity_id=entity)
       AppSolis._publish(state, SCHEDULE_FIELDS)
       self._publish_timestamp()
 
@@ -381,7 +415,7 @@ class AppSolis(App):
           _PLAIN[kind](state)
         else:
           _SCALED[kind](state, scale=scale, digits=digits)
-        set_sensor(state, entity_id=entity)
+        steps_entities.set_sensor(state, entity_id=entity)
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Local helper methods
@@ -398,4 +432,4 @@ class AppSolis(App):
     """Publish the timestamp and refresh sensors of the app."""
     state = steps_base.PipelineState.init_pipeline(self, self.ctx.store.local_time.iso(), trigger="timestamp")
     with steps_base.section(state, log=True):
-      set_timestamp(state, prefix=f"sensor.{self.ctx.config.monitor_prefix}")
+      steps_entities.set_timestamp(state, prefix=f"sensor.{self.ctx.config.monitor_prefix}")

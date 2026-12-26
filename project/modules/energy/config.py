@@ -1,10 +1,32 @@
-﻿"""Settings of the energy controller: read the yaml dict and validate it.
+"""Config: settings of the energy controller: read the yaml dict and validate it.
 
-The settings have a ``topology`` and ``settings`` (the ``tick_seconds`` clock and Home Assistant helper entities), plus three rule sections: ``calculators``,
-``arbitrators`` and ``actors``. A section maps
-an instance name to ``use`` (the registered class, default the name), ``mode``, ``n_ticks`` (or ``every_seconds`` for a calculator), ``input``, ``provides`` and
-``_OPTIONS``. A rule provides one quantity, named by the required ``provides``, and reads the quantities named in ``input``, so a reader never names a producer.
-``Config.parse`` collects every problem and raises them together; it does not build any rule."""
+Public API:
+
+  - ``RuleConfig``: one enabled rule as configured.
+  - ``Config``: the validated settings:
+
+    - ``section(role)``: the rules of one section in running order
+    - ``parse(settings, known, commanding=())``: validate the settings and return them in running order
+
+Settings:
+
+  - ``topology``, ``settings`` (the ``tick_seconds`` clock) and ``entities`` (runtime setting name to Home Assistant helper entity).
+  - Three rule sections: ``calculators``, ``arbitrators`` and ``actors``.
+    A section maps an instance name to:
+
+    - ``rule``: the registered rule, default the name
+    - ``mode``: required
+    - ``n_ticks`` or ``n_seconds``: exactly one (calculators only)
+    - ``input``
+    - ``provides``: required
+    - ``settings``
+
+Behavior:
+
+  - A rule provides one quantity, named by the required ``provides``, and reads the quantities named in ``input``,
+    so a reader never names a producer.
+  - ``Config.parse`` collects every problem and raises them together; it does not build any rule.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -16,14 +38,16 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from core.utils import is_number
+
 # OWN MODULES
 
 # =============================================================================
 # GLOBALS
 # =============================================================================
 ROLES = ("calculators", "arbitrators", "actors")
-TOP_KEYS = {"topology", "settings", *ROLES}
-ENTRY_KEYS = {"use", "mode", "n_ticks", "every_seconds", "input", "provides", "options"}
+TOP_KEYS = {"topology", "settings", "entities", *ROLES}
+ENTRY_KEYS = {"rule", "mode", "n_ticks", "n_seconds", "input", "provides", "settings"}
 # the roles a rule may read as input; a later phase is never readable
 READABLE = {"calculators": {"calculators"}, "arbitrators": {"calculators", "arbitrators"}, "actors": set(ROLES)}
 MIN_TICK_SECONDS = 1.0
@@ -38,22 +62,22 @@ class RuleConfig:
   Attributes:
     name: Instance name, unique over all sections.
     role: Section of the rule: ``calculators``, ``arbitrators`` or ``actors``.
-    use: Name of the registered class.
+    rule: Name of the registered rule.
     n_ticks: The rule takes part in every n-th base tick; None for a free-timed calculator.
-    every_seconds: Period of a free-timed calculator; None for a tick-driven rule.
+    n_seconds: Period of a free-timed calculator; None for a tick-driven rule.
     input: Quantities it reads; each is provided by exactly one other rule.
     provides: The quantity it provides, the name under which its result is stored and read.
-    options: Settings owned by the rule.
+    settings: Settings owned by the rule.
     observe: True for an actor in mode ``observe``: it runs, but its writes and events are only logged."""
 
   name: str
   role: str
-  use: str
+  rule: str
   n_ticks: int | None
-  every_seconds: float | None
+  n_seconds: float | None
   input: tuple[str, ...]
   provides: str
-  options: dict[str, Any]
+  settings: dict[str, Any]
   observe: bool = False
 
 # =============================================================================
@@ -110,10 +134,16 @@ class Config:
       problems.append(f"unknown settings {', '.join(unknown)}")
     runtime = settings.get("settings", {})
     if not isinstance(runtime, dict):
-      problems.append("settings: must be a mapping of setting names to helper entities")
+      problems.append("settings: must be a mapping")
       runtime = {}
     tick = cls._tick_seconds(runtime.get("tick_seconds"), problems)
-    runtime = {key: value for key, value in runtime.items() if key != "tick_seconds"}
+    unknown = sorted(str(key) for key in runtime if key != "tick_seconds")
+    if unknown:
+      problems.append(f"settings: unknown keys {', '.join(unknown)}")
+    entities = settings.get("entities", {})
+    if not isinstance(entities, dict):
+      problems.append("entities: must be a mapping of setting names to helper entities")
+      entities = {}
     topology = settings.get("topology")
     if not isinstance(topology, dict) or not topology:
       problems.append("topology: required, a mapping of kinds to devices")
@@ -138,7 +168,7 @@ class Config:
     problems.extend(cls._commanding_problems(ordered, set(commanding)))
     if problems:
       raise ValueError("Invalid energy settings: " + "; ".join(problems))
-    return cls(tick, dict(topology), ordered, dict(runtime))
+    return cls(tick, dict(topology), ordered, dict(entities))
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Private methods
@@ -150,7 +180,7 @@ class Config:
     Args:
       value: The configured tick.
       problems: List to which problems are appended."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < MIN_TICK_SECONDS:
+    if not is_number(value, minimum=MIN_TICK_SECONDS):
       problems.append(f"settings.tick_seconds: required, a number of at least {MIN_TICK_SECONDS:g}")
       return MIN_TICK_SECONDS
     return float(value)
@@ -175,9 +205,12 @@ class Config:
     unknown = sorted(str(key) for key in raw if key not in ENTRY_KEYS)
     if unknown:
       problems.append(f"{where}: unknown keys {', '.join(unknown)}")
-    mode = raw.get("mode", "on")
+    mode = raw.get("mode")
     observe = False
-    if mode in ("on", True):
+    if mode is None:
+      problems.append(f"{where}.mode: required")
+      enabled = False
+    elif mode in ("on", True):
       enabled = True
     elif mode in ("off", False):
       enabled = False
@@ -186,18 +219,20 @@ class Config:
     else:
       problems.append(f"{where}.mode: must be {'on, observe or off' if role == 'actors' else 'on or off'}")
       enabled = False
-    use = str(raw.get("use", name))
-    if enabled and use not in known.get(role, ()):
-      problems.append(f"{where}.use: unknown {use!r}; known: {', '.join(sorted(known.get(role, ()))) or 'none'}")
-    n_ticks, every = raw.get("n_ticks"), raw.get("every_seconds")
-    if n_ticks is not None and every is not None:
-      problems.append(f"{where}: n_ticks and every_seconds exclude each other")
-    if every is not None and role != "calculators":
-      problems.append(f"{where}.every_seconds: only a calculator may run free-timed")
-    if n_ticks is not None and (isinstance(n_ticks, bool) or not isinstance(n_ticks, int) or n_ticks < 1):
+    rule = str(raw.get("rule", name))
+    if enabled and rule not in known.get(role, ()):
+      problems.append(f"{where}.rule: unknown {rule!r}; known: {', '.join(sorted(known.get(role, ()))) or 'none'}")
+    n_ticks, n_seconds = raw.get("n_ticks"), raw.get("n_seconds")
+    if n_ticks is None and n_seconds is None:
+      problems.append(f"{where}: needs one of n_ticks or n_seconds")
+    elif n_ticks is not None and n_seconds is not None:
+      problems.append(f"{where}: n_ticks and n_seconds exclude each other")
+    if n_seconds is not None and role != "calculators":
+      problems.append(f"{where}.n_seconds: only a calculator may run free-timed")
+    if n_ticks is not None and not is_number(n_ticks, integer=True, minimum=1):
       problems.append(f"{where}.n_ticks: must be a whole number of at least 1")
-    if every is not None and (isinstance(every, bool) or not isinstance(every, (int, float)) or every <= 0):
-      problems.append(f"{where}.every_seconds: must be a positive number")
+    if n_seconds is not None and not is_number(n_seconds, above=0):
+      problems.append(f"{where}.n_seconds: must be a positive number")
     inputs = raw.get("input", [])
     if not isinstance(inputs, list) or not all(isinstance(item, str) for item in inputs):
       problems.append(f"{where}.input: must be a list of quantity names")
@@ -209,17 +244,17 @@ class Config:
     elif not isinstance(provides, str) or not provides.strip():
       problems.append(f"{where}.provides: must be a quantity name")
       provides = name
-    options = raw.get("options", {})
-    if options is None:
-      options = {}
-    if not isinstance(options, dict):
-      problems.append(f"{where}.options: must be a mapping")
-      options = {}
+    settings = raw.get("settings", {})
+    if settings is None:
+      settings = {}
+    if not isinstance(settings, dict):
+      problems.append(f"{where}.settings: must be a mapping")
+      settings = {}
     if not enabled or len(problems) > count:
       return None
     return RuleConfig(
-      name, role, use, None if every is not None else (n_ticks or 1),
-      None if every is None else float(every), tuple(inputs), provides.strip(), options, observe,
+      name, role, rule, n_ticks,
+      None if n_seconds is None else float(n_seconds), tuple(inputs), provides.strip(), settings, observe,
     )
 
   @staticmethod
@@ -287,7 +322,7 @@ class Config:
     read_by_arbitrators = {item for rule_config in rule_configs if rule_config.role == "arbitrators" for item in rule_config.input}
     problems: list[str] = []
     for rule_config in rule_configs:
-      if rule_config.role != "actors" or rule_config.use not in commanding:
+      if rule_config.role != "actors" or rule_config.rule not in commanding:
         continue
       for item in rule_config.input:
         if item not in arbitrators:

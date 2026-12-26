@@ -1,18 +1,62 @@
-﻿"""Arbitrator ``peak_guard``: protect the quarter peak.
+"""Arbitrator ``peak_guard``: protect the quarter peak.
 
-Protection starts when the predicted quarter average of the grid reaches ``enter`` and ends at or below ``release`` (hysteresis). Above the guard it
-stops battery charging, then discharges the batteries, then switches off controllable loads, with at most ``max_fast_actions`` actions per tick.
-Control is blocked while the balance mode is missing or ``manual_idle``.
+Keeps the predicted quarter average of the grid below the limit. It only decides; a commanding actor carries the actions out.
 
-It only decides. A commanding actor carries the actions out. Inputs (all three are required): the measurements, the ``peak_limit`` calculator and a
-``quarterpeak_predict`` calculator that follows the grid. Options name them: ``measurements`` (default ``measurements``), ``limit`` (default
-``peak_limit``), ``peak`` (default ``quarterpeak_grid``), ``grid`` (the grid device in that peak result, default ``grid``) and ``mode`` (the setting
-with the balance mode, default ``mode``); and tune it: ``max_fast_actions`` (2), ``tactical_hold_s`` (120) and ``min_remaining_s`` (60). A load is
-controllable when its ``functions`` list holds ``consumer_ctrl``; a battery and a solar device belong to the inverter named in their ``inverter`` key.
+Public API:
 
-The result is ``{"reason", "actions", "active", "peak", "limit", "hold_until", "load_off_ts"}``. An action is ``{"device", "verb", "target"}`` with the
-verb ``discharge``, ``idle`` (a battery group, ``target`` in kW) or ``off`` (a load). ``hold_until`` is the time until which the other rules wait
-after an action (0 for none) and ``load_off_ts`` the time this rule last switched off each load. Without all inputs nothing is stored."""
+  - ``PeakGuard``: the ``Rule`` that decides. Its result is:
+
+    ::
+
+      {"reason", "actions", "active", "peak", "limit", "hold_until", "load_off_ts"}
+
+    - ``reason``: why the tick decided as it did:
+
+      - ``manual_idle``: the balance mode is missing or ``manual_idle``, nothing is done
+      - ``below_threshold``: protection is not active
+      - ``watch``: active, but the prediction is not above the guard yet
+      - ``peak_protect``: active and at least one action was taken
+      - ``no_capacity``: active and above the guard, but no battery or load can help
+    - ``actions``: the list of actions of this tick, empty for none.
+      An action is ``{"device", "verb", "target"}``.
+      The verb is ``discharge`` or ``idle`` (an inverter with batteries, ``target`` in kW)
+      or ``off`` (a load, ``target`` 0).
+    - ``active``: whether protection is active now (hysteresis between ``enter`` and ``release``).
+    - ``peak``: the predicted quarter average of the grid, in kW.
+    - ``limit``: the limit of ``quarterpeak_limit``, in kW.
+    - ``hold_until``: the time until which the other rules wait after an action
+      (Unix seconds, 0 for none).
+    - ``load_off_ts``: the time this rule last switched off each load (device id to Unix seconds).
+
+Settings:
+
+  - Naming the inputs:
+
+    - ``measurements`` (default ``measurements``)
+    - ``limit`` (default ``quarterpeak_limit``)
+    - ``peak`` (default ``quarterpeak_grid``)
+    - ``grid``: the grid device in that peak result (default ``grid``).
+    - ``mode``: the setting with the balance mode (default ``mode``).
+  - Tuning:
+
+    - ``max_fast_actions`` (2)
+    - ``tactical_hold_s`` (120)
+    - ``min_remaining_s`` (60)
+
+Behavior:
+
+  - Protection starts when the predicted quarter average of the grid reaches ``enter``
+    and ends at or below ``release`` (hysteresis).
+  - Above the guard it stops battery charging, then discharges the batteries,
+    then switches off controllable loads,
+    with at most ``max_fast_actions`` actions per tick.
+  - Control is blocked while the balance mode is missing or ``manual_idle``.
+  - A load is controllable when its ``functions`` list holds ``consumer_ctrl``.
+    A battery and a solar device belong to the inverter named in their ``inverter`` key.
+  - All three inputs are required: the measurements, the ``quarterpeak_limit`` calculator
+    and a ``quarterpeak_predict`` calculator that follows the grid.
+    Without all inputs nothing is stored.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -20,10 +64,10 @@ after an action (0 for none) and ``load_off_ts`` the time this rule last switche
 # STANDARD LIBRARY
 from __future__ import annotations
 
-import math
 from typing import Any, ClassVar
 
 from core import AppContext
+from core.utils import is_number
 
 # OWN MODULES
 from modules.steps.steps_base import PipelineState, PipelineStop, StopType
@@ -45,11 +89,11 @@ class PeakGuard(Rule):
   Attributes:
     _QUARTER_S: Length of a quarter-hour interval in seconds.
     _EPS: Smallest meaningful power difference.
-    _NUMBERS: Default numeric options.
+    _NUMBERS: Default numeric settings.
     _NAMES: Default input and setting names.
-    _OPTIONS: Option keys the rule accepts.
+    _SETTINGS: Setting keys the rule accepts.
     _names: Resolved input and setting names.
-    _numbers: Resolved numeric options.
+    _numbers: Resolved numeric settings.
     _out_max: Maximum inverter output by inverter.
     _batteries: Battery owner and limits by battery.
     _solar: Solar devices by inverter.
@@ -63,9 +107,9 @@ class PeakGuard(Rule):
   _QUARTER_S: ClassVar[int] = 900
   _EPS: ClassVar[float] = 0.05
   _NUMBERS: ClassVar[dict[str, float]] = {"max_fast_actions": 2, "tactical_hold_s": 120, "min_remaining_s": 60}
-  _NAMES: ClassVar[dict[str, str]] = {"measurements": "measurements", "limit": "peak_limit", "peak": "quarterpeak_grid", "grid": "grid", "mode": "mode"}
+  _NAMES: ClassVar[dict[str, str]] = {"measurements": "measurements", "limit": "quarterpeak_limit", "peak": "quarterpeak_grid", "grid": "grid", "mode": "mode"}
 
-  _OPTIONS: ClassVar[frozenset[str]] = frozenset({*_NUMBERS, *_NAMES})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({*_NUMBERS, *_NAMES})
 
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the rule with no protection active.
@@ -78,24 +122,24 @@ class PeakGuard(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: An input, an option or a device setting is invalid."""
+      ValueError: An input, a setting or a device setting is invalid."""
     super().__init__(config, tick_seconds, model, ctx, store)
     where = f"arbitrators.{self.name}"
     problems: list[str] = []
-    self._names = {key: str(self._options.get(key, default)) for key, default in self._NAMES.items()}
+    self._names = {key: str(self._settings.get(key, default)) for key, default in self._NAMES.items()}
     for key in ("measurements", "limit", "peak"):
       if self._names[key] not in self.config.input:
         problems.append(f"{where}.input: {self._names[key]} is needed ({key})")
     if self._names["mode"] not in self._model.settings:
-      problems.append(f"{where}.options.mode: {self._names['mode']} is not in the settings")
+      problems.append(f"{where}.settings.mode: {self._names['mode']} is not in the settings")
     self._numbers: dict[str, float] = {}
     for key, default in self._NUMBERS.items():
-      value = self._options.get(key, default)
-      valid = not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) and value >= (0 if key == "tactical_hold_s" else 1)
+      value = self._settings.get(key, default)
+      valid = is_number(value, minimum=0 if key == "tactical_hold_s" else 1)
       if not valid or (key == "max_fast_actions" and value != int(value)):
         kind = "whole " if key == "max_fast_actions" else ""
         minimum = 0 if key == "tactical_hold_s" else 1
-        problems.append(f"{where}.options.{key}: must be a {kind}number of at least {minimum}")
+        problems.append(f"{where}.settings.{key}: must be a {kind}number of at least {minimum}")
       self._numbers[key] = float(value) if valid else float(default)
     self._out_max: dict[str, float] = {}
     self._batteries: dict[str, tuple[str, float, float]] = {}
@@ -145,7 +189,7 @@ class PeakGuard(Rule):
     Returns:
       The numeric limit, or 0.0 when invalid."""
     value = (info["config"].get("settings") or {}).get(key)
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if not is_number(value):
       problems.append(f"{where}.settings.{key}: must be a number")
       return 0.0
     return float(value)

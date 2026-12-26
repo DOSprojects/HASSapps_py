@@ -5,7 +5,7 @@
 ```text
 Home Assistant ─► state cache ─► measurements ─► calculators ─► arbitrator chain ─► actors ─┬─► Home Assistant sensors
                                       ▲                                                     └─► device events ─► device apps
-                       weather app ───┴─ clouds_forecast event ─► solar_forecast
+                       weather app ───┴─ mem.clouds_forecast tag ─► solar_forecast
 ```
 
 The controller never calls a device. Decisions are published as sensors and fired as events; a device app owns the command.
@@ -18,7 +18,8 @@ The `mode` helper changes what the rules do without a restart:
 |---|---|
 | `manual_idle` | The guard is blocked and nothing is switched. A missing mode counts as `manual_idle`. |
 | `quarter_peak_preset` | The peak limit is the value of the preset helper. |
-| `quarter_peak_target` | The peak limit is the year mean plus `target_margin`, at least `peak_floor`. |
+| `quarter_peak_year` | The peak limit is the year mean, at least `peak_floor`. |
+| `quarter_peak_month` | The peak limit is the highest quarter peak of the month so far, at least `peak_floor`. |
 | `night_tariff_boost` | `grid_charge` also charges from the grid during the low tariff. |
 
 The `policy` helper (`solar_first` or another value) decides whether `grid_charge` serves the solar surplus before the grid.
@@ -43,10 +44,10 @@ The Home Assistant packages define the helper entities and template sensors; see
 
 | Symptom | Check |
 |---|---|
-| The app does not start | The log lists every configuration problem. Typical: a missing `provides`, an unknown `use`, a missing device setting. |
+| The app does not start | The log lists every configuration problem. Typical: a missing `provides`, an unknown `rule`, a missing device setting. |
 | Nothing is switched | The `mode` helper is `manual_idle` or missing; the guard is in its hold; check `sensor.ems_balance_state` for the reason. |
 | A rule seems idle | Its input is older than `max_age_ticks` and counts as missing; check the producer's `n_ticks` and that its health counters do not show failures. |
-| No solar forecast | The project `location` is missing, there is no `solar` device, or the weather app does not fire `clouds_forecast` (a warning is logged). |
+| No solar forecast | The project `location` is missing, there is no `solar` device, or the weather app does not store `mem.clouds_forecast` (the `mem` integration is not running, a warning is logged). |
 | No plan | No battery has `energy` and a level, the home profile has no data yet, or the PV forecast is stale. |
 | A device does not react | Check that `prefix` matches the device app's `action_event`, and that the device app listens for `<prefix>_<device>`. |
 

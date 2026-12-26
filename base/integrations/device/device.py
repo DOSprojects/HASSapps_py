@@ -1,6 +1,21 @@
-"""Controllable RF and Modbus device semantics.
+"""Device: controllable RF and Modbus device semantics.
 
 The devices share command handling and state publication; each subclass only implements how the physical output is changed.
+
+Public API:
+
+  - ``DeviceMode``: the operating mode of a controllable device.
+  - ``Device``: the common state of a device; subclasses implement ``send_out``.
+
+    - ``send_out(value)``: change the physical output
+    - ``refresh()``: read the device state back when the device supports it
+    - ``attributes()``: the Home Assistant attributes of the device
+    - ``switch(value)``: change the output and record the resulting physical state
+  - ``DeviceRF``: an RF device that sends predefined commands for output changes.
+  - ``DeviceModbus``: a Modbus device that writes output commands and optionally reads the state back.
+  - ``process_command(device, command, publish_state=None)``: apply a numeric device command and optionally publish the resulting state.
+  - ``set_auto(device, value, publish_state=None)``: change the automatic-mode target and synchronize the controlled output.
+  - ``device_state(device)``: build the Home Assistant state and attributes of a device.
 """
 
 # =============================================================================

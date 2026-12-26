@@ -1,5 +1,24 @@
-"""Moon position, rise, set, culmination, age and phases."""
+"""Moon: position, rise, set, culmination, age and phases.
 
+Public API:
+
+  - ``Moon``: a ``Luminary``:
+
+    - ``mean_longitude()``, ``mean_elongation()``, ``mean_anomaly()``, ``argument_of_latitude()``: the mean arguments in radians
+    - ``latitude()``, ``longitude()``: the ecliptic latitude and the normalized ecliptic longitude in radians
+    - ``radius()``: the geocentric distance in kilometers
+    - ``horizontal_parallax()``: the horizontal parallax in radians
+    - ``seen_from(observer)``: equatorial and local data
+    - ``equatorial(observer)``: the topocentric equatorial position, corrected for the parallax of ``observer``
+    - ``rise_set_culm(observer, time, resolution=600)``: rise, set and culmination, found by scanning the day
+    - ``age()``: the lunar age in days, in [0, 28)
+    - ``phase()``: the lunar age in days and the index of the eight phases, 0 (new) to 7
+    - ``phase_time(phase)``: the corrected time of a new, first quarter, full or last quarter moon
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
 import math
@@ -10,6 +29,9 @@ from .data import MOON_ARGS_LAT, MOON_ARGS_LON, MOON_COEFF_LAT, MOON_COEFF_LON
 from .luminary import Luminary
 
 
+# =============================================================================
+# CLASSES
+# =============================================================================
 # -----------------------------------------------------------------------------
 # MOON
 # -----------------------------------------------------------------------------

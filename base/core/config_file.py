@@ -1,4 +1,20 @@
-"""Read YAML configuration files for the runtime."""
+"""Config file: read YAML configuration files for the runtime.
+
+Public API:
+
+  - ``load_yaml(path)``: read one YAML mapping file.
+  - ``app_yaml_path(app_file)``: the optional YAML file of an app, the app file with the suffix ``.yaml``.
+  - ``merge_settings(defaults, overrides, source)``: merge the settings of an app YAML file over the defaults of its ``AppConfig``.
+
+Behavior:
+
+  - ``load_yaml`` uses the safe loader, so only plain YAML is accepted. An empty file is an empty mapping.
+  - ``load_yaml`` raises ``FileNotFoundError`` for a missing file and ``ValueError`` for invalid YAML or a top level that is not a mapping.
+    The message names the file and the line, never the offending source text, because that can be a secret value.
+  - ``merge_settings`` merges mappings key by key at every depth; lists and scalars are replaced as a whole. It returns a new mapping.
+  - ``merge_settings`` raises ``ValueError`` for an unknown top-level key, so a typo is an error, and for a mapping replaced by a non-mapping or the reverse.
+    Keys below the top level are not checked, so a free-form mapping stays open.
+"""
 
 # =============================================================================
 # IMPORTS

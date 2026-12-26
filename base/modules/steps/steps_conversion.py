@@ -1,7 +1,24 @@
-"""Provide common value conversion processors.
+"""Steps conversion: common value conversion processors.
 
-Conversions replace PipelineState.data and raise the configured stop type when input cannot be represented. Every step reads ``value`` when it is given and
-state.data otherwise."""
+Conversions replace ``PipelineState.data`` and raise the configured stop type when input cannot be represented. Every step reads ``value`` when it is given and
+``state.data`` otherwise.
+
+Public API:
+
+  - ``to_bool(state, value=None, *, stop_type=StopType.ERROR)``: convert to a boolean
+  - ``to_int(state, value=None, *, stop_type=StopType.ERROR)``: convert to an integer
+  - ``to_float(state, *, digits, value=None, stop_type=StopType.ERROR)``: convert to a float rounded to ``digits`` decimals
+  - ``float_scale(state, *, scale, digits, value=None, stop_type=StopType.ERROR)``: multiply by ``scale`` and round
+  - ``float_o_scale(state, *, offset1, scale, offset2, digits, value=None, stop_type=StopType.ERROR)``: compute ``(input + offset1) * scale + offset2`` and round
+  - ``timestr_to_tstamp(state, *, pattern, offset=0, value=None, stop_type=StopType.ERROR)``: parse a time string with a ``strptime`` ``pattern`` into a Unix timestamp
+  - ``tstamp_to_timestr(state, *, offset=0, value=None, stop_type=StopType.ERROR)``: format a Unix timestamp as an ISO 8601 string with milliseconds
+
+Behavior:
+
+  - ``to_bool`` keeps a bool, reads a finite number as True when it is not zero, and accepts the text 1, true, on, 0, false or off (any case, surrounding spaces ignored).
+  - ``to_int`` truncates a number toward zero; text must be a whole number, so ``"3.0"`` fails.
+  - ``offset`` of the time steps is a fixed UTC offset in seconds east, not a time zone, so daylight saving is not applied.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -12,6 +29,8 @@ from __future__ import annotations
 import datetime
 import math
 from typing import Any
+
+from core.utils import parse_bool
 
 # OWN MODULES
 from .steps_base import PipelineState, PipelineStop, StopType
@@ -37,8 +56,8 @@ def to_bool(state: PipelineState, value: Any = None, *, stop_type: StopType = St
     state.data = source
   elif isinstance(source, (int, float)) and math.isfinite(source):
     state.data = source != 0
-  elif isinstance(source, str) and source.strip().lower() in {"1", "true", "on", "0", "false", "off"}:
-    state.data = source.strip().lower() in {"1", "true", "on"}
+  elif isinstance(source, str) and parse_bool(source) is not None:
+    state.data = parse_bool(source)
   else:
     raise PipelineStop(f"to_bool conversion failed, value={source!r}", stop_type)
 

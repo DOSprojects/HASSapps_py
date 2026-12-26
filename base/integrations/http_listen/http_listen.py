@@ -1,7 +1,28 @@
-"""
-Inbound HTTP endpoint integration.
+"""HTTP listen: inbound HTTP endpoint integration.
 
 Runs a small asynchronous HTTP server that authenticates, rate-limits, parses, and publishes endpoint payloads.
+
+Public API:
+
+  - ``HttpListenServer``: the async HTTP/1.1 endpoint server that publishes accepted payloads as events.
+
+    - ``add_endpoint(name, *, path, method="POST", min_interval=0, token=None, expect_every=0)``: register an authenticated, optionally rate-limited endpoint
+    - ``delete_endpoint(name)``: remove an endpoint and its engine health link
+    - ``start()``: start supervising the listener bind task
+    - ``stop()``: cancel supervision and close the listening socket
+    - ``bound_port()``: the TCP port the listener is bound to, which differs from ``port`` when that is 0
+  - ``TrigHttpListen``: a trigger that fires when a request is accepted on an endpoint; it adds the endpoint on creation and removes it on cancel.
+  - ``start_from_config(engine, store)``: create, register and start the listener from the YAML configuration.
+
+Settings:
+
+  - ``host``: the address to bind (default ``0.0.0.0``).
+  - ``retry``, ``retry_max``, ``retry_stable``: bind retry backoff in seconds (defaults 5.0, 60.0 and 30.0).
+  - ``max_body``: the largest request body in bytes (default 1048576).
+
+Behavior:
+
+  - Raises ``ValueError`` when the host, port, body limit or retry settings are invalid, when a path or interval is invalid, or when a route conflicts.
 """
 
 # =============================================================================

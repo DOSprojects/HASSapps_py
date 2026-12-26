@@ -1,8 +1,40 @@
-"""Docker and host statistics application.
+"""Server stats: Docker and host statistics application.
 
 Reads host memory, uptime, load and selected physical disks from ``/proc``, then queries the Docker Engine API for container status, health,
 restart count, CPU, memory, network and block-I/O metrics. Timer callbacks run in the worker pool and publish summary sensors and periodic
 log records. Docker socket access must be provided by the container runtime.
+
+Public API:
+
+  - ``AppServerStats``: collects and publishes the statistics:
+
+    - ``on_cpu_load(data)``: publish the 15 minute load average with the 1 and 5 minute averages as attributes
+    - ``on_stats(data)``: collect and publish the host and container statistics
+    - ``docker_get(url, path)``: get and decode a JSON answer from the Docker API
+
+Settings:
+
+  - ``docker_url``: the Docker API, ``unix://`` for a socket or ``http://`` and ``https://`` (default ``unix:///var/run/docker.sock``).
+  - ``interval_stats``: seconds between two statistics runs (default 900); also the period of the network and block-I/O rates.
+  - ``interval_cpu_load``: seconds between two CPU load runs (default 60).
+  - ``log_every``: the number of statistics runs per log record (default 100).
+  - ``hass_sensor_stats`` and ``hass_sensor_cpu_load``: the sensors (defaults ``sensor.server_stats`` and ``sensor.server_cpu_load``).
+  - ``disk_fstypes`` and ``disk_device_prefixes``: select the reported disks (defaults ``["ext4"]`` and ``["/dev/sd"]``).
+  - ``meminfo_fields``: maps the ``/proc/meminfo`` keys to names (default ``MemTotal``, ``MemAvailable``, ``MemFree``, ``SwapFree`` and ``SwapTotal``).
+
+Events:
+
+  - ``sensor.server_stats``, written: the state is the number of running containers. The attributes are ``containers_rows`` (one row per container with name, status,
+    health, restarts, uptime, CPU, memory and I/O rates) and the ``host_*`` values for memory (MB), uptime (days), load averages and disks (GB).
+  - ``sensor.server_cpu_load``, written: the state is the 15 minute load average; the attributes are ``load1`` and ``load5``.
+
+Behavior:
+
+  - The CPU load timer has offset 7 and the statistics timer offset 5. Both callbacks are plain functions, so they run in the worker pool.
+  - The Docker API is read with a timeout of 10 seconds and an answer is limited to 16 MiB; a container that fails is logged and skipped.
+  - When the Docker API is unavailable the host metrics are published alone; when the host metrics are unavailable the run is logged and nothing is published.
+  - The CPU percentage and the I/O rates are deltas since the previous run, so the first run gives no CPU value.
+  - The Docker client and the ``/proc`` directory can be replaced before start through ``state["docker_get"]`` and ``state["proc_root"]``.
 """
 
 # =============================================================================
@@ -22,8 +54,7 @@ import httpx
 
 # OWN MODULES
 from core import App, AppConfig, TrigEvery
-from integrations.hass.steps import set_sensor_attr
-from modules.steps import steps_base
+from modules.steps import steps_base, steps_entities
 from modules.steps.steps_base import PipelineState
 
 # =============================================================================
@@ -288,7 +319,7 @@ class AppServerStats(App):
     """
     state = PipelineState.init_pipeline(self, {"state": value, "attr": attrs}, trigger=trig)
     with steps_base.section(state, log=True):
-      set_sensor_attr(state, entity_id=entity)
+      steps_entities.set_sensor_attr(state, entity_id=entity)
 
   def _publish_cpu_load(self, host: dict[str, dict[str, Any]]) -> None:
     """Publish the 15 minute load average with the 1 and 5 minute averages as attributes.

@@ -14,7 +14,7 @@ from types import ModuleType, SimpleNamespace
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from core.time_util import LocalTime
+from core.utils_time import LocalTime
 
 
 class FakeModbus:
@@ -132,6 +132,7 @@ class FakeModbus:
 
 class FakeHass:
   """Record the states published by an application."""
+  entity_domains = "*"
 
   def __init__(self) -> None:
     """Start without states."""

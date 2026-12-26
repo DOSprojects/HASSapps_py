@@ -1,8 +1,38 @@
-"""Energy prices application.
+"""Energy prices: keep the energy price file and make it editable from Home Assistant.
 
-Keeps the energy price file (electricity and gas contract prices per dated version, the low tariff calendar and the usage inputs) and makes it editable from Home Assistant:
-the editor panel fires the save event, this app validates the document, writes the file and answers with a result event. The current
+The file holds the electricity and gas contract prices per dated version, the low tariff calendar and the usage inputs.
+The editor panel fires the save event, this app validates the document, writes the file and answers with a result event. The current
 prices are published on ``sensor.ems_prices`` so the panel can load them without a second channel.
+
+Public API:
+
+  - ``AppEnergyPrices``: validates, stores and publishes the prices:
+
+    - ``on_prices_save(data)``: validate and store the document of a save event, publish it and fire the result event
+    - ``on_prices_publish(data)``: publish the stored prices, or the reason they cannot be read
+
+Settings:
+
+  - ``prices_file``: the price file, relative to the project root and kept inside it (default ``db_persistent/energy_prices.json``).
+  - ``save_event``: the event that carries a document to save (default ``energy_prices_save``).
+  - ``result_event``: the event that answers a save (default ``energy_prices_result``).
+  - ``publish_interval``: seconds between two publications (default 600).
+  - ``commands.prices``: the entity that holds the prices (``sensor.ems_prices``).
+
+Events:
+
+  - ``energy_prices_save`` (the ``save_event`` setting), listened to: the payload keys are ``electricity``, ``gas``, ``calendar``, ``usage``, optionally ``schema``, and ``request_id``.
+  - ``energy_prices_result`` (the ``result_event`` setting), fired after every save: the payload keys are ``request_id``, ``ok`` and ``errors``.
+  - ``plugin_started``, listened to: the prices are published again.
+  - ``sensor.ems_prices``, written: the state is the number of electricity and gas versions, or ``invalid`` when the stored file is invalid.
+    The attributes are ``icon``, ``schema``, ``electricity``, ``gas``, ``calendar`` and ``usage``, or ``icon`` and ``errors`` when invalid.
+
+Behavior:
+
+  - Home Assistant forgets states written through the REST API when it restarts, so the prices are published on every (re)connect and periodically.
+  - A ``request_id`` that is not a string or longer than 64 characters is replaced by an empty string in the result.
+  - A rejected document or a file that cannot be written is logged and answered with ``ok`` false and the problems in ``errors``; the file is read and written in a worker thread.
+  - An empty ``prices_file`` or one that escapes the project root raises ``ValueError`` at start.
 """
 
 # =============================================================================
@@ -99,7 +129,7 @@ class AppEnergyPrices(App):
       document = await asyncio.to_thread(store.load)
     except PriceError as error:
       self.logger.error("Stored prices invalid; problems=%d first=%s", len(error.problems), error.problems[0])
-      await self.hass.set_state(self.ctx.config.commands["prices"], "invalid", attributes={"icon": "mdi:cash-multiple", "errors": error.problems}, replace=True)
+      await self.entities.set_state(self.ctx.config.commands["prices"], "invalid", attributes={"icon": "mdi:cash-multiple", "errors": error.problems}, replace=True)
       return
     await self._publish(document)
 
@@ -127,7 +157,7 @@ class AppEnergyPrices(App):
     """Publish the price document on the prices sensor; the state is the number of versions."""
     attributes = {"icon": "mdi:cash-multiple", "schema": SCHEMA, **{key: document[key] for key in DOCUMENT_KEYS}}
     count = len(document["electricity"]) + len(document["gas"])
-    await self.hass.set_state(self.ctx.config.commands["prices"], count, attributes=attributes, replace=True)
+    await self.entities.set_state(self.ctx.config.commands["prices"], count, attributes=attributes, replace=True)
 
   async def _answer(self, request_id: str, problems: list[str]) -> None:
     """Fire the result event; ``ok`` is true when there are no problems."""

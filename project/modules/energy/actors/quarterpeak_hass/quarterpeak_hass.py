@@ -1,10 +1,28 @@
-﻿"""Actor ``quarterpeak_hass``: publish the quarter-hour peaks as Home Assistant sensors.
+"""Actor ``quarterpeak_hass``: publish the quarter-hour peaks as Home Assistant sensors.
 
-It has one or more inputs, arbitrators that pass on the ``quarterpeak_predict`` results. It only reports; it does not command a device. For each device
-it writes the output entities named in the calculator options: the running energy (with the 30 second history in ``idx``, ``ac`` and ``ap``),
-the prediction and the previous prediction (attributes ``l`` and ``a``), and the mean power when that entity is set. Use ``n_ticks`` to
-limit the number of writes."""
+Reports the quarter peaks. It does not command a device.
 
+Public API:
+
+  - ``QuarterpeakHass``: the ``Rule`` that writes, for each device:
+
+    - the running energy, with the 30 second history in the attributes ``idx``, ``ac`` and ``ap``;
+    - the prediction and the previous prediction, with the attributes ``l`` and ``a``;
+    - the mean power, when that entity is set.
+
+Settings:
+
+  - None. The entities are the output entities named in the settings of the ``quarterpeak_predict`` calculator.
+  - ``n_ticks``: use it to limit the number of writes.
+
+Behavior:
+
+  - The input is one or more arbitrators that pass on the ``quarterpeak_predict`` results.
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
 import asyncio
@@ -12,6 +30,7 @@ from typing import Any
 
 # OWN MODULES
 from core import AppContext
+from core.entities import Entities
 
 from ...config import RuleConfig
 from ...model import EnergyModel
@@ -19,6 +38,9 @@ from ...rule import PipelineState, Rule
 from ...store import ResultStore
 
 
+# =============================================================================
+# CLASSES
+# =============================================================================
 class QuarterpeakHass(Rule):
   """Write the quarter peak sensors."""
 
@@ -62,7 +84,7 @@ class QuarterpeakHass(Rule):
         self._logger.info("%s: observe: set_state %s %s %s", self.name, entity, value, attributes)
       return
     outcomes = await asyncio.gather(
-      *(self.ctx.state["hass"].set_state(entity, value, attributes=attributes) for entity, value, attributes in sets),
+      *(Entities(self.ctx.state).set_state(entity, value, attributes=attributes) for entity, value, attributes in sets),
       return_exceptions=True,
     )
     for outcome in outcomes:

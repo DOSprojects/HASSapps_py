@@ -1,9 +1,29 @@
-﻿"""Cost ledger: running grid cost and savings per day and month.
+"""Ledger: running grid cost and savings per day and month.
 
-It integrates powers over the time between two readings. The cost is the import energy times the import price minus the export energy times the
-export price. The savings compare it with a home without battery, and with a home without PV and battery. Energy without a price is counted apart in
-``unpriced_kwh``, never as free. Powers are in kW, energies in kWh and prices per kWh."""
+Public API:
 
+  - ``Totals``: the sums of grid energy and costs for one calendar day or month:
+
+    - ``to_state()``: the sums as a JSON-compatible mapping
+    - ``from_state(state)``: restore totals from a mapping, using zero for missing or non-finite fields
+  - ``CostLedger``: accumulates power readings into current-day and current-month totals:
+
+    - ``add(moment, grid_in, grid_out, home, pv, import_price, export_price)``: integrate one power reading over the interval since the previous reading
+    - ``to_state()``: the ledger as a JSON-compatible mapping
+    - ``load_state(state, moment)``: restore serialized totals that belong to the supplied current day and month
+
+Behavior:
+
+  - It integrates powers over the time between two readings.
+  - The cost is the import energy times the import price minus the export energy times the export price.
+  - The savings compare it with a home without battery, and with a home without PV and battery.
+  - Energy without a price is counted apart in ``unpriced_kwh``, never as free.
+  - Powers are in kW, energies in kWh and prices per kWh.
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
 import math
@@ -11,6 +31,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from datetime import datetime
 from typing import Any, ClassVar
+
+from core.utils import is_number
 
 
 # =============================================================================
@@ -56,7 +78,7 @@ class Totals:
     Returns:
       A totals instance populated with valid numeric fields."""
     values = state if isinstance(state, Mapping) else {}
-    return cls(**{name: float(values[name]) if _is_number(values.get(name)) else 0.0 for name in cls.FIELDS})
+    return cls(**{name: float(values[name]) if is_number(values.get(name)) else 0.0 for name in cls.FIELDS})
 
 
 class CostLedger:
@@ -176,12 +198,3 @@ class CostLedger:
     return True
 
 
-def _is_number(value: Any) -> bool:
-  """Return whether a value is a finite integer or float, excluding booleans.
-
-  Args:
-    value: Candidate numeric value.
-
-  Returns:
-    True for finite non-boolean numbers."""
-  return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)

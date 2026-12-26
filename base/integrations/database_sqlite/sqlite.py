@@ -1,7 +1,28 @@
-"""Provide the SQLite backend for the database integration.
+"""SQLite: the SQLite backend for the database integration.
 
 The backend registers as ``sqlite`` for ``integrations.database``. Statements run in worker threads through ``asyncio.to_thread``, one at a time
 per connection, so the event loop never blocks on the file.
+
+Public API:
+
+  - ``SqliteBackend``: one SQLite file connection, shared by all callers of the connection.
+
+    - ``create(name, options, project_root)``: open the SQLite file of one connection
+    - ``execute(sql, params=(), *, timeout=5)``: run a statement that returns no rows and commit it
+    - ``query(sql, params=(), *, timeout=5, limit=1000, max_bytes=1048576)``: run a query and return each row as a column-name dictionary
+    - ``close()``: interrupt a running statement and close the file
+  - ``start_from_config(engine, store)``: register the ``sqlite`` backend for ``integrations.database``.
+
+Settings:
+
+  - ``path``: the database file, required. A relative path resolves from the project root and its folder is created.
+  - ``busy_timeout``: seconds to wait for a locked file (default 5).
+  - ``pragmas``: settings applied after opening, each as ``name=value``, for example ``journal_mode=WAL``.
+
+Behavior:
+
+  - Statements of one connection run one at a time in worker threads.
+  - Closing twice is harmless.
 """
 
 # =============================================================================

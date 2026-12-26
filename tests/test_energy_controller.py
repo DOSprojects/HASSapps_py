@@ -10,14 +10,15 @@ from typing import Any, cast
 from unittest.mock import patch
 
 from core import Engine, ProjectStore
-from core.time_util import LocalTime
-from integrations.hass import StateReaders
+from core.utils_time import LocalTime
 
 from project.apps.a_controller.energy_controller import AppEnergyController
 
 
-class FakeHass(StateReaders):
+class FakeHass:
   """Hold entity states and record state writes without Home Assistant."""
+
+  entity_domains = "*"
 
   def __init__(self, states: dict[str, str]) -> None:
     """Create the readable states and an empty write log."""
@@ -60,13 +61,13 @@ class EnergyControllerTests(unittest.IsolatedAsyncioTestCase):
     self.assertIn("sensor.ems_quart_grid_predict", hass.written)
     self.assertIn("sensor.ems_quart_grid_pwr_mean", hass.written)
 
-  async def test_the_forecast_event_reaches_the_solar_forecast_rule(self) -> None:
-    """Verify the cloud event is subscribed and handed to the rule."""
+  async def test_the_forecast_tag_reaches_the_solar_forecast_rule(self) -> None:
+    """Verify the cloud tag is subscribed and its new value is handed to the rule."""
     app = await self.register(FakeHass({}))
-    self.assertIn("event_clouds_forecast", app.ctx.handles)
+    self.assertIn("state_mem.clouds_forecast", app.ctx.handles)
     rule = next(rule for rule in app.ctx.state["sequencer"].rules if rule.name == "solar_forecast")
     with patch.object(rule, "on_event") as handler:
-      await AppEnergyController._event_callback([rule])(app, {"clouds": [0]})
+      await AppEnergyController._state_callback([rule])(app, {"new": {"clouds": [0]}})
     handler.assert_called_once_with({"clouds": [0]})
 
   async def test_the_tick_counter_advances(self) -> None:

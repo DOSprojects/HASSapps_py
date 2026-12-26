@@ -1,6 +1,17 @@
-"""Provide a minimum-interval gate for pipelines.
+"""Steps interval: minimum-interval gate for pipelines.
 
-The processor passes the first value, then stops values that arrive before the interval has elapsed."""
+The processor passes the first value, then stops values that arrive before the interval has elapsed.
+
+Public API:
+
+  - ``ProcInterval(interval, stop_type=StopType.SILENT, clock=time.monotonic)``: the gate; call it with the pipeline state
+  - ``min_interval(interval, *, stop_type=StopType.SILENT, clock=time.monotonic)``: create a gate that passes at most one value per ``interval`` seconds
+
+Behavior:
+
+  - A value that is too early raises ``PipelineStop`` with the configured stop type; the state is not modified.
+  - ``clock`` is a monotonic clock in seconds that tests replace.
+"""
 
 # =============================================================================
 # IMPORTS

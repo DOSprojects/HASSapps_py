@@ -1,5 +1,19 @@
-"""Planet positions from the VSOP87 series and the Pluto series."""
+"""Planet: planet positions from the VSOP87 series and the Pluto series.
 
+Public API:
+
+  - ``Planet``:
+
+    - ``latitude()``: the ecliptic latitude in radians
+    - ``longitude()``: the normalized ecliptic longitude in radians, in [0, 2π)
+    - ``radius()``: the distance to the Sun in astronomical units
+    - ``ecliptic()``: the heliocentric latitude, longitude and radius vector
+    - ``seen_from(observer, earth)``: geocentric, equatorial and local data
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
 import math
@@ -9,6 +23,9 @@ from .core import PLANETS, TWOPI, AstroObserver, AstroTime, Ecliptic
 from .data import PLUTO_ARG, PLUTO_LAT, PLUTO_LON, PLUTO_RAD, VSOP87
 
 
+# =============================================================================
+# CLASSES
+# =============================================================================
 # -----------------------------------------------------------------------------
 # PLANETS
 # -----------------------------------------------------------------------------

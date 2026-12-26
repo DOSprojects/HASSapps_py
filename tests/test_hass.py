@@ -13,11 +13,14 @@ from typing import Any
 
 import websockets
 from core import Engine, ProjectStore
-from integrations.hass import HassError, HomeAssistantClient, StateReaders
+from core.entities import Entities
+from integrations.hass import HassError, HomeAssistantClient
 
 
-class CachedStates(StateReaders):
+class CachedStates:
   """Serve fixed states to the typed readers."""
+
+  entity_domains = "*"
 
   def __init__(self, states: dict[str, dict[str, Any]]) -> None:
     self.states = states
@@ -31,10 +34,10 @@ class StateReaderTests(unittest.TestCase):
 
   def test_each_reader_converts_its_type_and_rejects_the_rest(self) -> None:
     """Verify numbers, whole numbers, switches, texts and times, and that unusable states give None."""
-    readers = CachedStates({
+    readers = Entities({"hass": CachedStates({
       "sensor.f": {"state": " 2.5 "}, "sensor.i": {"state": "3.0"}, "sensor.nan": {"state": "nan"}, "sensor.on": {"state": "On"}, "sensor.off": {"state": "false"},
       "sensor.t": {"state": "2024-01-01T00:00:00Z"}, "sensor.naive": {"state": "2024-01-01T00:00:00"}, "sensor.gone": {"state": "unavailable"}, "sensor.text": {"state": "Boost"},
-    })
+    })})
     self.assertEqual(readers.get_float("sensor.f"), 2.5)
     self.assertEqual(readers.get_int("sensor.i"), 3)
     self.assertIsNone(readers.get_int("sensor.f"))
@@ -53,7 +56,7 @@ class StateReaderTests(unittest.TestCase):
 
   def test_max_age_is_measured_from_last_updated_and_now(self) -> None:
     """Verify an old state or one without last_updated is too old, measured against the given time."""
-    readers = CachedStates({"sensor.a": {"state": "1", "last_updated": "2024-01-01T00:00:00+00:00"}, "sensor.b": {"state": "1"}})
+    readers = Entities({"hass": CachedStates({"sensor.a": {"state": "1", "last_updated": "2024-01-01T00:00:00+00:00"}, "sensor.b": {"state": "1"}})})
     start = 1704067200.0
     self.assertEqual(readers.get_float("sensor.a", max_age=60, now=start + 30), 1.0)
     self.assertIsNone(readers.get_float("sensor.a", max_age=60, now=start + 90))

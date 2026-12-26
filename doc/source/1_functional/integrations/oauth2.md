@@ -48,6 +48,8 @@ Provider construction rejects an empty token URL or client ID and negative skew.
 
 The integration does not impose a response-size limit beyond the underlying Authlib/httpx client and does not log token values. Apps decide how OAuth errors are logged; `example_oauth2.py` warning-logs a truncated reason and invalidates on HTTP 401.
 
+When `Session` gets `engine=`, it registers the health link `oauth2:<token host>` and marks it `ok` after a token request or refresh succeeds and `fail` when one fails. Without `engine` nothing is reported.
+
 ## Testing
 
 `tests/integrations/test_oauth2.py` uses temporary token files and verifies persisted-token authorization, invalidation, malformed storage and provider validation. Provider HTTP behavior can be tested with an async fake client or local token endpoint; tests should inspect error codes and never print token contents.

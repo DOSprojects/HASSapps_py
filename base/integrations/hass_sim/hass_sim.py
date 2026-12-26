@@ -1,7 +1,19 @@
-"""
-In-memory Home Assistant simulator.
+"""Home Assistant simulator: in-memory entity state for tests and demonstrations.
 
 Provides deterministic, callback-driven entity state for tests and demonstrations without a live server.
+
+Public API:
+
+  - ``LibHassSim``: the in-memory entity store with connection and change callbacks.
+
+    - ``is_connected()``: whether the simulator is connected
+    - ``connect()``: mark it connected and notify its callback
+    - ``disconnect()``: mark it disconnected and notify its callback
+    - ``configured_entities()``: the configured entity IDs in sorted order
+    - ``get_state(entity_id)``: one entity state, generating an initial value when needed
+    - ``get_states()``: the current state of every configured entity
+    - ``set_state(entity_id, value, *, attributes=None)``: set a value and notify the change callback when it changes
+    - ``randomize()``: assign a new domain-appropriate random value to every entity
 """
 
 # =============================================================================
@@ -13,8 +25,6 @@ import random
 from collections.abc import Callable
 from typing import Any
 
-from integrations.hass.values import StateReaders
-
 OnChange = Callable[[str, Any, Any, dict[str, Any]], Any]
 OnConnection = Callable[[bool], Any]
 
@@ -22,10 +32,8 @@ OnConnection = Callable[[bool], Any]
 # =============================================================================
 # SIMULATOR
 # =============================================================================
-class LibHassSim(StateReaders):
+class LibHassSim:
   """In-memory Home Assistant entity store with connection and change callbacks.
-
-  It has the same typed readers as the client. The simulated states carry no ``last_updated``, so a ``max_age`` reads as too old.
 
   Attributes:
     entities: Configured entity IDs mapped to normalized domains.

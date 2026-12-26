@@ -1,6 +1,85 @@
-"""Coordinate application lifecycles, events, callbacks, and health supervision.
+"""Engine: coordinate application lifecycles, events, callbacks, and health supervision.
 
 The engine runs asynchronous triggers and named events while serializing callbacks per application and supervising runtime health.
+
+Public API:
+
+  - ``Engine(store=None, worker_count=8)``: the runtime. ``worker_count`` bounds the shared thread pool for synchronous callbacks.
+  - ``EngineEvent``: immutable named event (``name``, ``data``).
+  - ``AppEntry``: registration and runtime state of one application (type, config, instance, context, stats, source file).
+  - Lifecycle:
+
+    - ``run_engine()``: dispatch queued events and run the health and reload supervisors until the shutdown sentinel arrives
+    - ``stop_engine()``: stop the apps and integrations, cancel the supervisors and drain the callback tasks; idempotent
+    - ``register_app(name, app_type, file=None)``: create, initialize and return an app; the name must be unique
+    - ``start_app(name)``, ``stop_app(name, timeout=None)``, ``reload_app(name, timeout=None)``
+  - Events:
+
+    - ``fire_event(name, data=None)``: queue a named event; ignored once shutdown has begun
+    - ``add_event_listener(app_name, event_name, callback)``: returns a listener id
+    - ``remove_event_listener(listener_id)``: an unknown id is ignored
+  - Health:
+
+    - ``health_snapshot(live=None)``: apps, callback counters (``triggers``), ``links`` and ``failed_apps``
+    - ``health_command("app:restart")`` and ``health_command("app:snapshot")``
+    - ``add_health_hook(key, callback)``, ``remove_health_hook(key)``: callbacks that receive each snapshot, synchronous or asynchronous
+    - ``check_health()``: restart at most one stalled app
+    - ``heartbeat(app)``: record that an app is alive
+  - Links:
+
+    - ``link_expect``, ``link_ok``, ``link_fail``, ``link_unavailable``, ``link_reconnect``, ``link_retry``, ``link_remove``, ``link_snapshot``
+    - ``link_event(name, event, message="")``: ``ok``, ``fail``, ``retry`` or ``reconnect``, for pipeline steps
+  - ``integrations``: started integrations by name, copied into the state of each app at start.
+  - ``failed_apps``: error text by app file that failed to load.
+  - ``app_levels``: log level by resolved app file, from runtime.yaml.
+  - ``integration_logger(name)``: the log ``integrations/<name>.log``.
+
+Settings:
+
+  - ``engine.max_queued_per_app``: queued plus running callbacks allowed per app (default 50; 0 or less means no limit).
+  - ``engine.file_watch_interval``: seconds between checks of the app files and runtime.yaml (default is ``engine.supervisor.file_watch_interval``, then 0,
+    which disables watching).
+  - ``engine.supervisor`` holds the numbers below:
+
+    - ``shutdown_timeout``: seconds for the whole shutdown (default 8)
+    - ``shutdown_grace``: seconds active callbacks may keep running during shutdown (default 5)
+    - ``scheduler_interval``: seconds between health cycles (default 60)
+    - ``startup_check_delay``: seconds before the first health cycle (default 0)
+    - ``log_interval``: health cycles between the status lines in the health log (default 10)
+    - ``restart_delay``: seconds before a stalled app is restarted again (default 120)
+    - ``restart_lock_timeout``: seconds a restart waits for the app lock (default 30)
+    - ``restart_throttle``: factor applied to the restart delay after each restart (default 2)
+    - ``restart_max``: upper bound of the restart delay in seconds (default 7200)
+  - ``logs.log_health`` and ``logs.log_level``: file and level of the health log (defaults ``health.log`` and ``INFO``).
+  - The ``AppConfig`` of an app holds ``heartbeat_timeout`` and ``lastrun_timeout``. The sibling YAML file of an app file overrides its settings.
+
+Events:
+
+  - ``app_control``: handled by the engine itself. Payload ``app`` (the app name) and ``action`` (``start``, ``stop`` or ``reload``);
+    an unknown app or action is logged as an error.
+  - ``state_changed``: matched by ``TrigState`` listeners on the payload key ``entity``, and the value of ``new`` against the wanted state
+    (a callable must return ``True``). ``min_interval`` of the trigger drops the events that arrive within the interval.
+  - Any other name is delivered to the ``TrigEvent`` listeners with that exact name. The callback receives the payload dictionary.
+
+Behavior:
+
+  - One event loop does the work. Synchronous callbacks run in the bounded shared thread pool, asynchronous ones as loop tasks. Neither blocks the loop.
+  - Callbacks of one app never overlap: each holds ``app_lock`` for the whole call, also while it awaits. Other apps continue.
+  - A callback queued for an app that has stopped is discarded. When the queue limit is reached the event is dropped with a warning.
+  - A callback exception is logged with the app logger. It is counted as ``error``, unless it has a ``stop_type`` of ``soft``, ``silent`` or ``spawn``.
+    ``soft`` is logged as info and ``silent`` as debug.
+  - Timers and scheduled triggers enqueue their callback through the same queue and stop when the app is no longer active.
+    A ``TrigTask`` receives a ``cancel`` event in its payload that is set when the trigger is cancelled.
+  - ``stop_app`` waits for the active callback (at most ``timeout`` seconds, otherwise it raises ``AppLockTimeout``), calls ``terminate``, cancels
+    the triggers and closes the app logger. ``reload_app`` reloads the source file and settings, and restores the old ones when that fails.
+  - The health supervisor reloads a stalled app. The restart delay grows by ``restart_throttle`` up to ``restart_max`` and resets when the app is healthy.
+    A restart that fails sets the status ``restart_failed``.
+  - A hook exception is logged and does not stop the health loop. Each cycle touches ``heartbeat`` in the log directory.
+    The daily counter baseline is reset when the local day changes.
+  - The reload supervisor watches the app files, their YAML files and runtime.yaml. Changed apps are reloaded, new apps are loaded and removed apps
+    are stopped. Changed log levels are applied. Errors are logged.
+  - Shutdown steps share one deadline. A step that does not finish in time is abandoned with a warning. Callbacks still running after the grace period
+    are cancelled.
 """
 
 # =============================================================================
@@ -24,6 +103,7 @@ from typing import Any
 # OWN MODULES
 from .app import App, AppConfig, AppContext, delete_all_handles
 from .config_file import app_yaml_path, load_yaml, merge_settings
+from .entities import Entities
 from .health import AppLockTimeout, AppStats, LinkRegistry, StopType
 from .logging import apply_log_levels, build_app_logger, close_logger, integration_logger, parse_level, read_log_levels
 from .project_store import ProjectStore, SecretError, resolve_secrets
@@ -464,12 +544,14 @@ class Engine:
     entry = self.apps[name]
     if entry.app is not None:
       raise RuntimeError(f"App '{name}' already running")
+    state: dict[str, Any] = {**self.integrations, "link": self.link_event}
+    state["entities"] = Entities(state)  # over the app state, so a backend added to it is found too
     context = AppContext(
       name,
       self,
       entry.config,
       self.store,
-      state={**self.integrations, "link": self.link_event},
+      state=state,
       logger=build_app_logger(self.store, replace(entry.config, log_level=self._app_level(entry)), name),
     )
     context.app_lock = asyncio.Lock()

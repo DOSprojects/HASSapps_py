@@ -1,18 +1,35 @@
-﻿"""Energy topology model.
+﻿"""Model: energy topology model.
 
-A topology maps a kind (grid, inverter, solar, battery, home) to named devices. A device has a ``datasource`` of field name to sensor entity.
-The model keeps only that. Every other key of a device (``settings``, ``inverter``, ``functions``) belongs to the rule that uses it and is
-available in ``devices[id]["config"]``.
+Public API:
 
-``EnergyModel`` collects configuration problems instead of failing at the first one; ``validate`` raises them all. It does not talk to Home
-Assistant."""
+  - ``EnergyModel``: registers the devices of a topology:
 
+    - ``field_type(field)``: the value type of a datasource field: ``float``, ``bool`` or ``timestamp``; a field that is not in ``_FIELD_TYPES`` is a ``float``
+    - ``validate()``: fail when the topology has configuration problems
+
+Behavior:
+
+  - A topology maps a kind (grid, inverter, solar, battery, home) to named devices.
+    A device has a ``datasource`` of field name to sensor entity.
+  - The model keeps only that. Every other key of a device (``settings``, ``inverter``, ``functions``) belongs to the rule that uses it and is
+    available in ``devices[id]["config"]``.
+  - ``EnergyModel`` collects configuration problems instead of failing at the first one; ``validate`` raises them all.
+  - It does not talk to Home Assistant.
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
 from typing import Any, ClassVar
 
 # Value type of every datasource field in use: ``float`` (the default for a field not listed), ``bool`` (a switch) or ``timestamp`` (Unix time).
 
+
+# =============================================================================
+# CLASSES
+# =============================================================================
 class EnergyModel:
   """Register the devices of a topology.
 
@@ -32,6 +49,7 @@ class EnergyModel:
     "cap_pct": "float",
     "tariff": "float",
     "year_mean": "float",
+    "month_peak": "float",
     "tstamp": "timestamp",
     "active": "bool",
   }

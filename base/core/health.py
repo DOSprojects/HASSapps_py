@@ -1,11 +1,42 @@
-"""Track application callback health and external integration links.
+"""Health: track application callback health and external integration links.
 
 The runtime records callback outcomes, timing, restarts, and link connectivity for monitoring.
+
+Public API:
+
+  - ``StopType``: outcome of a callback: ``ok``, ``error``, ``soft``, ``silent`` or ``spawn``.
+  - ``AppLockTimeout``: ``TimeoutError`` raised when an application callback keeps its lock too long (``app``, ``seconds``).
+  - ``AppStats``: counts, status and timing of one application:
+
+    - ``mark_started()``: status ``running``, with the heartbeat and run times reset to now
+    - ``record_callback_result(callback, stop_type)``: count one outcome in the totals and per callback name, and set the last run time
+    - ``get_callback_counts(counters)``: ``run`` (the total), ``ok``, ``fail``, ``soft``, ``silent`` and ``spawn``
+    - ``get_app_health_snapshot(name)``: a report row with status, ``stopinfo``, ``today``, ``restarts``, ``last_run`` and ``heartbeat`` ages in seconds
+  - ``LinkState``: health of one external link (status, message, reconnect and retry counters, success and failure counts):
+
+    - ``get_link_health_snapshot()``: the report row of the link
+  - ``LinkRegistry``: the links by name:
+
+    - ``expect_link(name, expect_every=None)``: get or create a link and mark it expected
+    - ``remove_link(name)``
+    - ``mark_healthy(name, message)``, ``mark_failed(name, message)``, ``mark_unavailable(name, message)``
+    - ``increment_reconnects(name)``, ``increment_retries(name)``
+    - ``get_all_link_health_snapshots()``: the rows sorted by link name
+
+Behavior:
+
+  - Timestamps are monotonic seconds. An age of ``-1`` in a snapshot means the event never happened.
+  - A link that is marked before it is expected is created as expected. A new link has the status ``unknown``.
+  - An ``ok`` link without a success for longer than ``expect_every`` seconds reports ``stale``; 0 disables the check.
+  - ``LinkRegistry`` guards its links with a re-entrant lock, so integrations may call it from any thread.
+  - ``AppStats`` has no lock; the engine updates it from the event loop.
 """
 
 # =============================================================================
 # IMPORTS
 # =============================================================================
+from __future__ import annotations
+
 # STANDARD LIBRARY
 import threading
 from dataclasses import dataclass, field
@@ -123,6 +154,7 @@ class AppStats:
     """
 
     def age(timestamp: float) -> int:
+      """Return the seconds since a monotonic timestamp, or -1 when it was never set."""
       return -1 if timestamp == 0 else round(now - timestamp)
 
     now = monotonic()

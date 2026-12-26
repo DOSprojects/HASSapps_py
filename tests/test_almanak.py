@@ -1,7 +1,7 @@
 """Tests for the almanak and solar project modules, loaded the way the loader does."""
 
-import math
 import importlib
+import math
 import sys
 import unittest
 from datetime import datetime
@@ -16,7 +16,7 @@ from core.loader import load_component  # noqa: E402
 MODULE_DIR = ROOT / "project" / "modules"
 almanak = load_component("modules", "almanak", "project", MODULE_DIR)
 load_component("modules", "energy", "project", MODULE_DIR)
-energy = importlib.import_module("project_modules_energy.calculators.solar_forecast.solar")
+energy = importlib.import_module("project_modules_energy.calculators.solar_forecast.array_forecast")
 BRUSSELS = ZoneInfo("Europe/Brussels")
 
 

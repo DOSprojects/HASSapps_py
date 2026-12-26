@@ -1,4 +1,14 @@
-﻿"""Sequencer: build the rules from the settings and run them in phases on every base tick."""
+﻿"""Sequencer: build the rules from the settings and run them in phases on every base tick.
+
+Public API:
+
+  - ``Sequencer``:
+
+    - ``build(config, registry, ctx, model, logger)``: build every enabled rule of the settings
+    - ``event_rules()``: the rules that listen to each named event; used to register event callbacks in the controller app during initialization
+    - ``state_rules()``: the rules that subscribe to each state tag, for the state handles of the controller app
+    - ``run(tick, at)``: run one tick: every tick-driven rule whose ``n_ticks`` divides the counter, in running order
+"""
 
 # =============================================================================
 # IMPORTS
@@ -66,7 +76,7 @@ class Sequencer:
     problems: list[str] = []
     rules: list[Rule] = []
     for rule_config in config.rules:
-      rule_class = registry[rule_config.role][rule_config.use]
+      rule_class = registry[rule_config.role][rule_config.rule]
       try:
         rules.append(rule_class(rule_config, config.tick_seconds, model, ctx, ctx.state["results"]))
       except ValueError as error:
@@ -85,6 +95,17 @@ class Sequencer:
       if rule.event is not None:
         events.setdefault(rule.event, []).append(rule)
     return events
+
+  def state_rules(self) -> dict[str, list[Rule]]:
+    """Return the rules that subscribe to each state tag, for the state handles of the controller app.
+
+    Returns:
+      The rules per tag, in running order."""
+    tags: dict[str, list[Rule]] = {}
+    for rule in self.rules:
+      if rule.entity is not None:
+        tags.setdefault(rule.entity, []).append(rule)
+    return tags
 
   async def run(self, tick: int, at: float) -> None:
     """Run one tick: every tick-driven rule whose ``n_ticks`` divides the counter, in running order.

@@ -1,12 +1,37 @@
 """Database example: keep a history of the electricity month peaks and report the latest two records.
 
 One trigger fires when ``sensor.dsmr_elek_quart_month`` changes. The DSMR app publishes the month peaks as attributes of that sensor. The change
-appends one record to the ``peak_history`` table: the newest month, its peak and the mean of the latest 12 months. The trigger's ``min_interval``
-lets at most one change per hour through. Records are never updated or removed, so each one is a persistent entry. A timer reads the last two
-records back and logs them.
+appends one record to the ``peak_history`` table: the newest month, its peak and the mean of the latest 12 months. Records are never updated or
+removed, so each one is a persistent entry. A timer reads the last two records back and logs them.
 
 Needs a ``main`` connection under ``integrations.database.connections`` in ``project.yaml``, for example
 ``{main: {backend: sqlite, path: db_sqlite/hassapps.db}}``.
+
+Public API:
+
+  - ``AppExampleDatabase``: stores and reports the peak records:
+
+    - ``on_store(data)``: append a record with the newest month peak and the mean of the latest 12 months
+    - ``on_report(data)``: log the last two stored records
+
+Settings:
+
+  - ``database``: the name of the database connection (default ``main``).
+  - ``sensor``: the sensor that carries the month peaks (default ``sensor.dsmr_elek_quart_month``).
+  - ``min_interval``: seconds between two accepted changes of the sensor (default 60).
+  - ``report.offset`` and ``report.interval``: the offset and the interval in seconds of the report timer (defaults 15 and 60).
+
+Events:
+
+  - ``sensor.dsmr_elek_quart_month`` (the ``sensor`` setting), listened to: the ``peaks`` attribute of ``new_state`` holds the month peaks.
+    Each peak has the keys ``m`` (month), ``t`` (time) and ``v`` (value).
+
+Behavior:
+
+  - The ``peak_history`` table is created on first use. A record holds the logged time, the month, the peak time, the peak and ``mean12``.
+  - ``mean12`` is the mean of the latest 12 months, and None when fewer than 12 months are known.
+  - A state change without month peaks, or with malformed ones, stops the pipeline with an error and stores nothing.
+  - The report logs a message when no record is stored yet.
 """
 
 # =============================================================================

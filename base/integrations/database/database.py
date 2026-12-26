@@ -1,8 +1,34 @@
-"""Open named database connections and give applications async access to them.
+"""Database: open named database connections and give applications async access to them.
 
 The integration opens the connections under ``integrations.database``. A backend such as SQLite registers a factory under ``BACKENDS_KEY`` before
 this integration starts, so list the backend before ``database`` in ``integrations.core``. Every connection is wrapped so failed and slow statements
 are logged to the ``database`` integration log and the connection reports its health as engine link ``database:<name>``.
+
+Public API:
+
+  - ``DatabaseError``: a statement failed or returned more rows than allowed.
+  - ``DatabaseBackend``: the contract of a backend, async access to one connection.
+
+    - ``execute(sql, params=(), *, timeout=5)``: run a statement that returns no rows and commit it
+    - ``query(sql, params=(), *, timeout=5, limit=1000, max_bytes=1048576)``: run a query and return each row as a column-name dictionary
+    - ``close()``: close the connection
+  - ``Database``: wraps one backend connection with the same ``execute``, ``query`` and ``close``.
+  - ``DatabaseManager``: holds the started connections by name.
+
+    - ``register_backend(engine, backend, factory)``: make a backend available to the connections
+    - ``get_database(app, name)``: the started connection for an application
+    - ``stop()``: close every connection
+  - ``start_from_config(engine, store)``: open the connections under ``integrations.database.connections``.
+
+Settings:
+
+  - ``connections.<name>.backend``: the registered backend that serves the connection.
+  - ``connections.<name>.slow_query``: seconds after which a statement is logged as slow (default 1.0).
+
+Behavior:
+
+  - Failed and slow statements are logged to the ``database`` integration log.
+  - Each connection reports its health as engine link ``database:<name>``.
 """
 
 # =============================================================================
@@ -20,6 +46,7 @@ from typing import Any
 
 # OWN MODULES
 from core import Engine, ProjectStore
+from core.utils import shorten
 
 # =============================================================================
 # GLOBALS
@@ -160,20 +187,14 @@ class Database:
       result = await call
     except (DatabaseError, TimeoutError) as error:
       reason = str(error) or "timed out"
-      logger.warning("Database %s %s failed after %.2fs: %s | %s", self.name, operation, monotonic() - started, reason, _shorten(sql))
+      logger.warning("Database %s %s failed after %.2fs: %s | %s", self.name, operation, monotonic() - started, reason, shorten(sql))
       self._engine.link_fail(self._link, reason[:300])
       raise
     elapsed = monotonic() - started
     if elapsed > self._slow_query:
-      logger.warning("Database %s %s took %.2fs: %s", self.name, operation, elapsed, _shorten(sql))
+      logger.warning("Database %s %s took %.2fs: %s", self.name, operation, elapsed, shorten(sql))
     self._engine.link_ok(self._link)
     return result
-
-
-def _shorten(sql: str, length: int = 200) -> str:
-  """Return the statement text on one line, cut to ``length`` characters for logging."""
-  text = " ".join(sql.split())
-  return text if len(text) <= length else f"{text[:length]}..."
 
 
 # =============================================================================

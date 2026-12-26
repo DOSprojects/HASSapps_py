@@ -1,5 +1,19 @@
-"""Sun position, apparent coordinates and equation of time."""
+"""Sun: position, apparent coordinates and equation of time.
 
+Public API:
+
+  - ``Sun``: a ``Luminary``:
+
+    - ``ecliptic()``: the geocentric ecliptic coordinates, derived from the Earth
+    - ``seen_from(observer)``: equatorial and local data
+    - ``declination()``: the apparent declination in radians
+    - ``right_ascension()``: the apparent right ascension in radians
+    - ``equatorial(observer)``: the apparent equatorial position; the parallax is ignored for the Sun
+"""
+
+# =============================================================================
+# IMPORTS
+# =============================================================================
 from __future__ import annotations
 
 import math
@@ -8,6 +22,9 @@ from .core import EARTH_OBLIQUITY, PI, TWOPI, AstroObserver, Ecliptic, Equatoria
 from .luminary import Luminary
 
 
+# =============================================================================
+# CLASSES
+# =============================================================================
 # -----------------------------------------------------------------------------
 # SUN
 # -----------------------------------------------------------------------------

@@ -1,6 +1,39 @@
-"""Configure application and engine logging.
+"""Logging: configure application, engine and integration logging.
 
 Loggers write timestamped, source-labeled records to rotating UTF-8 files under the project log directory.
+
+Public API:
+
+  - ``build_app_logger``: create or replace the logger ``hassapps.<name>`` of an application, with a rotating file handler and optionally a console handler.
+  - ``setup_main_logger``: configure the engine logger (``main.log``, also on the console), the library loggers and the live levels.
+  - ``integration_logger``: the logger of one integration, written to ``integrations/<name>.log``; created on first use.
+  - ``read_log_levels``: the effective levels as a dict with ``engine``, ``integrations``, ``integration_levels`` and ``libraries``.
+  - ``apply_log_levels``: apply those levels to the loggers that exist now; loggers built later pick them up too.
+  - ``close_integration_loggers``: close every integration logger and detach the library forwarders.
+  - ``close_logger``: close and detach every handler of one logger.
+  - ``parse_level``: convert a level name (case-insensitive: ``DEBUG``, ``INFO``, ``WARN``, ``WARNING``, ``ERROR``, ``CRITICAL``) or number to its integer value.
+
+Settings:
+
+  - ``engine.logs`` in project.yaml:
+
+    - ``log_dir``: directory of the log files (``log``, relative to the project root)
+    - ``log_main``: file of the engine log (``log_file``, otherwise ``main.log``)
+    - ``log_level``: level of the engine and the default of the others (``INFO``)
+    - ``log_integration_level``: default level of the integration logs (``log_level``)
+    - ``log_size``: maximum file size, in bytes or as text ending in ``MB`` (1 MB)
+    - ``log_generations``: number of rotated files kept (1)
+    - ``external_libraries``: per third-party logger name a mapping with ``level`` (``WARNING``) and optionally ``integration``, the integration log that receives its records
+  - ``log_levels`` in runtime.yaml: ``engine``, ``integrations`` (one level, or a mapping with ``default`` and per integration a level) and ``libraries``; they override project.yaml.
+  - Per application (``AppConfig``): ``log_file``, ``log_level``, ``log_size`` and ``log_generations`` override the defaults.
+
+Behavior:
+
+  - Each record reads ``date time LEVEL source: message``.
+  - Logging never propagates to the root logger of an application or engine logger.
+  - Filenames are resolved below the log directory; leading path separators are removed.
+  - The levels of runtime.yaml win over the configured level for the engine, health and integration loggers.
+  - An unknown level, a negative or malformed size and a malformed section raise ``ValueError``.
 """
 
 # =============================================================================
@@ -18,6 +51,7 @@ from typing import Any
 from .app import AppConfig
 from .config_file import load_yaml
 from .project_store import ProjectStore
+from .utils import size_bytes
 
 # =============================================================================
 # GLOBALS
@@ -51,7 +85,7 @@ def build_app_logger(store: ProjectStore, config: AppConfig, name: str, *, conso
     std_logging.Logger: Configured logger with one rotating UTF-8 file handler and optionally a console handler.
   """
   logs = store.logs
-  default_size = _parse_size(logs.get("log_size", 1_048_576))
+  default_size = size_bytes(logs.get("log_size", 1_048_576))
   default_generations = int(logs.get("log_generations", 1))
   filename = config.log_file or f"{name.lower()}.log"
   path = _log_path(store, filename)
@@ -91,7 +125,7 @@ def setup_main_logger(store: ProjectStore) -> std_logging.Logger:
   config = AppConfig(
     log_file=str(logs.get("log_main", logs.get("log_file", "main.log"))),
     log_level=str(logs.get("log_level", "INFO")),
-    log_size=_parse_size(logs.get("log_size", 1_048_576)),
+    log_size=size_bytes(logs.get("log_size", 1_048_576)),
     log_generations=int(logs.get("log_generations", 1)),
   )
   apply_log_levels(read_log_levels(store))
@@ -311,26 +345,5 @@ class _ForwardHandler(std_logging.Handler):
     self.integration = integration
 
   def emit(self, record: std_logging.LogRecord) -> None:
+    """Forward one record to the logger of the integration."""
     integration_logger(self.store, self.integration).handle(record)
-
-
-def _parse_size(size: Any) -> int:
-  """Convert a log-size setting to bytes.
-
-  Args:
-    size (Any): Non-negative byte count or a size string ending in ``MB``.
-
-  Returns:
-    int: Maximum log file size in bytes.
-
-  Raises:
-    ValueError: The size is negative or has an unsupported format.
-  """
-  if isinstance(size, int):
-    if size < 0:
-      raise ValueError("Log size must not be negative")
-    return size
-  text = str(size)
-  if text.endswith("MB"):
-    return round(float(text[:-2]) * 1_048_576)
-  raise ValueError(f"Invalid log size '{size}'")

@@ -54,6 +54,8 @@ The integration has no retry loop or reconnect task; recovery is lazy on the nex
 
 `SerialError` identifies open, read and write failures. Successful opens are logged at info level with the connection name and port. Close failures are warnings and do not replace the original operation result. Pipeline steps preserve the serial error text in their `PipelineStop`.
 
+Each configured connection registers the health link `serial:<name>` at startup. A successful write or read marks it `ok`, a failed one marks it `fail`.
+
 ## Testing
 
 Tests replace `serial_asyncio.open_serial_connection` with async fakes. They verify line framing, writes, lazy opening, reopening after a failed drain, framing validation, missing ports, and conversion of port errors to pipeline stops. No serial hardware is required.

@@ -1,7 +1,20 @@
-"""Async Modbus TCP client.
+"""Modbus: async Modbus TCP client.
 
 The client wraps ``pymodbus``. One lock per connection serializes requests, so a caller awaits its own answer. The wrapper adds bounded
 retries, bounded reconnect backoff, and counters for link-health reporting.
+
+Public API:
+
+  - ``ModbusError``: a transport, protocol or device failure of a Modbus operation.
+  - ``Status``: a snapshot of the connection health, with ``retry()`` (failed request attempts) and ``reconn()`` (reconnect cycles).
+  - ``Connection``: a lazy async Modbus TCP connection with bounded retries and failure backoff.
+
+    - ``close()``: close the active connection and release its socket
+    - ``status()``: the connection status and retry counters
+    - ``counters()``: the retry and reconnect totals
+    - ``read_registers(function, first, last)``: read a validated range of registers
+    - ``write_registers(address, values)``: write one or more holding registers
+    - ``write_coil(address, value)``: write one coil value
 """
 
 # =============================================================================
@@ -155,6 +168,7 @@ class Connection:
       raise ModbusError("invalid register range or function code")
 
     async def operation(client: AsyncModbusTcpClient) -> Any:
+      """Read the register range with the holding or input function."""
       read = client.read_holding_registers if function == 3 else client.read_input_registers
       return await read(first, count=count, device_id=self.device_id)
 
@@ -179,6 +193,7 @@ class Connection:
       raise ModbusError("invalid register write")
 
     async def operation(client: AsyncModbusTcpClient) -> Any:
+      """Write one register or a block of registers."""
       if len(words) == 1:
         return await client.write_register(address, words[0], device_id=self.device_id)
       return await client.write_registers(address, words, device_id=self.device_id)
@@ -199,6 +214,7 @@ class Connection:
       raise ModbusError("invalid coil address")
 
     async def operation(client: AsyncModbusTcpClient) -> Any:
+      """Write one coil."""
       return await client.write_coil(address, value, device_id=self.device_id)
 
     await self._request(operation)

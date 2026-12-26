@@ -1,13 +1,38 @@
-"""Trigger and Home Assistant integration example.
+"""Example 1: trigger and Home Assistant integration example.
 
 Demonstrates event, state, timer, and delayed callbacks against a Home Assistant client.
-"""
 
-from typing import Any
+Public API:
+
+  - ``AppExample1``: registers four triggers and logs what they deliver:
+
+    - ``on_ping(data)``: log the payload of the ``ping`` event
+    - ``on_temp(data)``: log the old and new value of ``sensor.temp``
+    - ``on_tick(data)``: log each firing of the repeating timer
+    - ``on_once(data)``: read and log ``sensor.athome_circuit_0_current_flow_temperature``
+
+Settings:
+
+  - None: the application has no ``settings`` of its own; the sensor to read is the constant ``SENSOR_ID``.
+
+Events:
+
+  - ``ping``, listened to: the payload is logged as it is.
+  - ``sensor.temp``, listened to: the payload keys used are ``old`` and ``new``.
+
+Behavior:
+
+  - The repeating timer is ``TrigEvery(1, 30)`` and the one-shot delayed trigger is ``TrigAfter(5)``.
+  - ``on_once`` logs a warning, and stops, when no Home Assistant client is configured or the sensor is unknown.
+"""
 
 # =============================================================================
 # IMPORTS
 # =============================================================================
+from __future__ import annotations
+
+from typing import Any
+
 from core import App, AppConfig, TrigAfter, TrigEvent, TrigEvery, TrigState
 
 # =============================================================================
@@ -74,11 +99,11 @@ class AppExample1(App):
     Args:
       _ (dict[str, Any]): Delayed-trigger payload, unused by this callback.
     """
-    hass = self.ctx.state.get("hass")
-    if hass is None:
+    try:
+      sensor = self.entities.get_state(SENSOR_ID)
+    except RuntimeError:
       self.logger.warning("Home Assistant client not configured")
       return
-    sensor = hass.get_state(SENSOR_ID)
     if sensor is None:
       self.logger.warning("sensor not found; entity_id=%s", SENSOR_ID)
       return

@@ -1,8 +1,20 @@
-﻿"""Base class of every rule: calculators, arbitrators and actors.
+"""Rule: base class of every rule: calculators, arbitrators and actors.
 
-A rule is a step: ``_run(self, state)``, sync or async, called through ``execute``, with ``ctx`` and ``logger`` as in ``App``. It reads the latest
-results of its named inputs,
-writes its own result (also visible in ``state.data[quantity]``), and knows no other rule. A phase rule must be quick and never wait on slow I/O."""
+Public API:
+
+  - ``Rule``: the base class:
+
+    - ``name``: the instance name of the rule
+    - ``execute(tick, at, state)``: run the rule for one tick: note the tick and the run state, reset the stop state, then call ``_run``, awaiting it when it is a coroutine
+    - ``on_event(data)``: handle the named event (see ``event``) or the new value of the state tag (see ``entity``) the rule listens to; a rule that sets one overrides this
+
+Behavior:
+
+  - A rule is a step: ``_run(self, state)``, sync or async, called through ``execute``, with ``ctx`` and ``logger`` as in ``App``.
+  - It reads the latest results of its named inputs,
+    writes its own result (also visible in ``state.data[quantity]``), and knows no other rule.
+  - A phase rule must be quick and never wait on slow I/O.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -16,6 +28,7 @@ from typing import Any, ClassVar
 
 # OWN MODULES
 from core import AppContext
+from core.utils import is_number
 from modules.steps.steps_base import PipelineState, PipelineStop, StopType
 
 from .config import RuleConfig
@@ -30,20 +43,21 @@ class Rule:
   """Base class of a rule.
 
   Attributes:
-    _OPTIONS: Option keys the rule accepts; the base class rejects any other key.
+    _SETTINGS: Setting keys the rule accepts; the base class rejects any other key.
     _DEFAULT_AGE_PERIODS: Number of producer periods before a result is stale.
     commands: True for an actor that commands a device; such an actor may read only the last arbitrator.
     event: Name of an event on the event bus that the rule listens to, None for none. The controller calls ``on_event`` with its payload.
+        entity: State tag (for example ``mem.x``) that the rule subscribes to, None for none. The controller calls ``on_event`` with the new value.
     ctx: Context of the controller app (app state, event bus, project store).
     config: The configuration of this rule (role, name, inputs, ``provides``, schedule).
     name: Instance name of the rule (read-only property).
     _tick: For subclasses. Counter of the tick being run.
     _at: For subclasses. Timestamp of that tick.
-    _options: For subclasses. The options of the rule, without the ones the base class handles.
+    _settings: For subclasses. The settings of the rule, without the ones the base class handles.
     _model: For subclasses. The shared topology model.
     _logger: For subclasses. Logger of the controller app (read-only property).
     _store: Internal. The shared result store, used by ``_store_result`` and ``_read_input``.
-    _max_age: Internal. Own limit in ticks for the age of an input result (option ``max_age_ticks``), None for the default.
+    _max_age: Internal. Own limit in ticks for the age of an input result (setting ``max_age_ticks``), None for the default.
     _ttl: Internal. Age in ticks after which a result of this rule counts as missing.
     _pipeline: Internal. The run state of the tick, whose ``data`` mirrors the results put so far.
 
@@ -52,7 +66,7 @@ class Rule:
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Class-level constants
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  _OPTIONS: ClassVar[frozenset[str]] = frozenset()
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset()
   _DEFAULT_AGE_PERIODS: ClassVar[int] = 2
   commands: ClassVar[bool] = False
 
@@ -70,23 +84,24 @@ class Rule:
       store: The shared result store.
 
     Raises:
-      ValueError: An option is unknown or invalid."""
-    options = dict(config.options)
-    max_age = options.pop("max_age_ticks", None)
-    unknown = sorted(str(key) for key in options if key not in self._OPTIONS)
+      ValueError: a setting is unknown or invalid."""
+    settings = dict(config.settings)
+    max_age = settings.pop("max_age_ticks", None)
+    unknown = sorted(str(key) for key in settings if key not in self._SETTINGS)
     if unknown:
-      raise ValueError(f"{config.role}.{config.name}.options: unknown keys {', '.join(unknown)}")
-    if max_age is not None and (isinstance(max_age, bool) or not isinstance(max_age, int) or max_age < 1):
-      raise ValueError(f"{config.role}.{config.name}.options.max_age_ticks: must be a whole number of at least 1")
+      raise ValueError(f"{config.role}.{config.name}.settings: unknown keys {', '.join(unknown)}")
+    if max_age is not None and not is_number(max_age, integer=True, minimum=1):
+      raise ValueError(f"{config.role}.{config.name}.settings.max_age_ticks: must be a whole number of at least 1")
     self.ctx, self.config, self._model, self._store = ctx, config, model, store
-    self._options = options
+    self._settings = settings
     self._max_age = max_age
-    period = config.n_ticks if config.n_ticks is not None else max(1, round((config.every_seconds or tick_seconds) / tick_seconds))
+    period = config.n_ticks if config.n_ticks is not None else max(1, round((config.n_seconds or tick_seconds) / tick_seconds))
     self._ttl = period * self._DEFAULT_AGE_PERIODS
     self._tick = 0
     self._at = 0.0
     self._pipeline = PipelineState({}, trigger=config.name)
     self.event: str | None = None
+    self.entity: str | None = None
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Public methods
@@ -113,10 +128,10 @@ class Rule:
       await outcome
 
   def on_event(self, data: dict[str, Any]) -> None:
-    """Handle the named event the rule listens to (see ``event``); a rule that sets ``event`` overrides this.
+    """    Handle the named event (see ``event``) or the new value of the state tag (see ``entity``) the rule listens to; a rule that sets one overrides this.
 
     Args:
-      data: Event payload.
+          data: Event payload, or the new value of the tag.
 
     Raises:
       NotImplementedError: The rule does not override this method."""

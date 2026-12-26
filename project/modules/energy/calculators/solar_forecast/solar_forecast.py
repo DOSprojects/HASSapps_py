@@ -1,14 +1,47 @@
-﻿"""Calculator ``solar_forecast``: the expected PV power from the cloud forecast of the weather app.
+"""Calculator ``solar_forecast``: the expected PV power from the cloud forecast of the weather app.
 
-The weather app publishes the clouds in a named event (see the payload contract in ``solar.py``). The rule keeps the last valid payload and, on every
-tick, gives the power expected now. An invalid payload is logged and the old forecast stays. The forecast counts as stale when it is older than
-``max_age``.
+Public API:
 
-It has no input. It needs at least one ``solar`` device with its panel settings and an inverter, and the project ``location``. Options: ``event``
-(name of the event, default ``clouds_forecast``) and ``max_age`` (seconds, default 21600).
+  - ``SolarForecastRule``: the ``Rule`` that keeps the forecast. Its result is:
 
-The result is ``{"expected": kW or None, "current": bool, "source": SolarForecast}``. ``expected`` is None while the forecast is stale or missing;
-``source`` lets a rule that looks ahead ask for the power or energy of a later moment."""
+    ::
+
+      {
+        "expected": kW or None,
+        "current": bool,
+        "source": SolarForecast,
+      }
+
+    - ``expected``: the PV power in kW that the panels give now under the forecast clouds.
+      It is None while the forecast is stale or missing.
+    - ``current``: True while a forecast exists and is not older than ``max_age``.
+    - ``source``: the forecast itself,
+      so a rule that looks ahead (``battery_plan``) can ask for the power or energy of a later moment.
+    - The power already accounts for the inverter limit of each panel group.
+  - ``on_event(data)``: accept a cloud forecast and retain the previous forecast when it is invalid.
+
+Settings:
+
+  - ``max_age``: seconds (default 21600).
+  - ``tag``: ``mem`` tag that the weather app fills (default ``mem.clouds_forecast``).
+    The rule subscribes to it and, on its first tick, reads the last stored forecast,
+    so it does not wait for the next update after a controller reload.
+    The ``mem`` integration must run.
+
+Events:
+
+  - The ``mem`` state change of ``tag``, whose payload is the cloud forecast of the weather app
+    (see the payload contract in ``real_forecast.py``).
+
+Behavior:
+
+  - It has no inputs.
+    It needs at least one ``solar`` device with its panel settings and an inverter,
+    and the project ``location``.
+  - The rule keeps the last valid payload and, on every tick, gives the power expected now.
+  - An invalid payload is logged and the old forecast stays.
+  - The forecast counts as stale when it is older than ``max_age``.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -16,17 +49,18 @@ The result is ``{"expected": kW or None, "current": bool, "source": SolarForecas
 # STANDARD LIBRARY
 from __future__ import annotations
 
-import math
+import re
 from typing import Any, ClassVar
 
 # OWN MODULES
 from core import AppContext
+from core.utils import is_number
 
 from ...config import RuleConfig
 from ...model import EnergyModel
 from ...rule import PipelineState, Rule
 from ...store import ResultStore
-from .solar import SolarForecast
+from .real_forecast import SolarForecast
 
 
 # =============================================================================
@@ -36,12 +70,18 @@ class SolarForecastRule(Rule):
   """Turn the cloud forecast into the expected PV power.
 
   Attributes:
-    _OPTIONS: Option keys accepted by this calculator.
+    _SETTINGS: Setting keys accepted by this calculator.
     forecast: PV forecast built from the configured solar topology.
     event: Name of the event carrying cloud forecast payloads."""
 
-  _OPTIONS: ClassVar[frozenset[str]] = frozenset({"event", "max_age"})
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Class-level constants
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"tag", "max_age"})
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the rule and the forecaster for the configured solar devices.
 
@@ -53,15 +93,15 @@ class SolarForecastRule(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: An option, the topology, or the project location is invalid."""
+      ValueError: a setting, the topology, or the project location is invalid."""
     super().__init__(config, tick_seconds, model, ctx, store)
     where = f"calculators.{self.name}"
     problems: list[str] = []
-    event, max_age = self._options.get("event", "clouds_forecast"), self._options.get("max_age", 6 * 3600)
-    if not isinstance(event, str) or not event.strip():
-      problems.append(f"{where}.options.event: must be an event name")
-    if isinstance(max_age, bool) or not isinstance(max_age, (int, float)) or not math.isfinite(max_age) or max_age <= 0:
-      problems.append(f"{where}.options.max_age: must be a number of seconds above 0")
+    tag, max_age = self._settings.get("tag", "mem.clouds_forecast"), self._settings.get("max_age", 6 * 3600)
+    if not isinstance(tag, str) or not re.fullmatch(r"mem\.[a-z0-9_]+", tag):
+      problems.append(f"{where}.settings.tag: must be a mem tag like mem.clouds_forecast")
+    if not is_number(max_age, above=0):
+      problems.append(f"{where}.settings.max_age: must be a number of seconds above 0")
     location = self.ctx.store.config.get("location") or {}
     if not all(isinstance(location.get(key), (int, float)) for key in ("latitude", "longitude")):
       problems.append(f"{where}: the project location needs a latitude and a longitude")
@@ -77,8 +117,27 @@ class SolarForecastRule(Rule):
     if forecast is None:
       raise ValueError(f"{where}: the topology has no solar device")
     self.forecast = forecast
-    self.event = event.strip()
+    self.entity = self.tag = tag
+    self._seeded = False
+    self._max_age = float(max_age)
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Main execution
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  def _run(self, state: PipelineState) -> None:
+    """Store the PV power expected at the current tick.
+
+    Args:
+      state: Pipeline state shared with the other rules."""
+    now = int(self._at)
+    if not self._seeded:
+      self._seed()
+    current = self.forecast.is_current(now)
+    self._store_result({"expected": self.forecast.power_at(now) if current else None, "current": current, "source": self.forecast})
+
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Public methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def on_event(self, data: dict[str, Any]) -> None:
     """Accept a cloud forecast and retain the previous forecast when it is invalid.
 
@@ -89,11 +148,13 @@ class SolarForecastRule(Rule):
     except ValueError as error:
       self._logger.warning("%s ignores the cloud forecast: %s", self.name, error)
 
-  def _run(self, state: PipelineState) -> None:
-    """Store the PV power expected at the current tick.
-
-    Args:
-      state: Pipeline state shared with the other rules."""
-    now = int(self._at)
-    current = self.forecast.is_current(now)
-    self._store_result({"expected": self.forecast.power_at(now) if current else None, "current": current, "source": self.forecast})
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Local helper methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  def _seed(self) -> None:
+    """Load the last forecast from ``mem`` once, when the integration runs and holds a recent one."""
+    self._seeded = True
+    store = self.ctx.state.get("mem")
+    payload = store.get_value(self.tag, max_age=self._max_age) if store is not None else None
+    if payload is not None:
+      self.on_event(payload)

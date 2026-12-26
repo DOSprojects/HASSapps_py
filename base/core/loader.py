@@ -1,7 +1,34 @@
-"""Load applications and integrations from project configuration.
+"""Loader: load applications and integrations from project configuration.
 
 The loader validates configured paths and names, imports components, and starts configured integrations. Modules are plain libraries that
 apps import; they are not configured.
+
+Public API:
+
+  - ``load_configured_apps(engine, app_dir, config_path)``: read the ``apps`` list of the YAML file and load its application files.
+  - ``parse_apps(config, app_dir)``: return the files in load order and the log level per resolved file path.
+  - ``load_app_files(engine, app_dir, files)``: import each file and register every ``App`` subclass it defines.
+  - ``get_configured_component_names(store, section, group)``: the configured names of one group.
+  - ``load_component(kind, name, group, directory)``: import one core or project integration.
+  - ``start_configured_integrations(engine, store)``: import the configured integrations and start those that expose ``start_from_config``.
+
+Settings:
+
+  - ``apps``: a list in runtime.yaml, required. An entry is a file path, or a mapping with ``file`` and an optional ``log_level``.
+    Relative paths are resolved against ``app_dir``.
+  - ``integrations.core`` and ``integrations.project``: lists of integration names, started in that order and in their listed order.
+
+Behavior:
+
+  - A file that is missing, fails to import, defines no ``App`` subclass or fails in ``initialize`` is logged with its traceback and recorded in
+    ``engine.failed_apps``. The remaining files still load. A later successful load removes the failure.
+  - Each ``App`` subclass defined in an app file is registered under its class name.
+  - Core integrations are imported as ``integrations.<name>``. Project integrations are taken from ``<name>/__init__.py`` or ``<name>.py`` in the
+    project integration directory and fail with ``ImportError`` when absent.
+  - ``start_from_config(engine, store)`` of an integration is called synchronously.
+  - ``parse_apps`` raises ``ValueError`` for a missing ``apps`` list, an invalid entry or an unknown log level.
+    ``get_configured_component_names`` raises it when a group is not a list of strings.
+  - The YAML file is read in a worker thread so that the event loop is not blocked.
 """
 
 # =============================================================================

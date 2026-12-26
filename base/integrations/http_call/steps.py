@@ -1,7 +1,12 @@
-"""HTTP call pipeline steps.
+"""HTTP call steps: pipeline steps for calling a web service.
 
 Steps for pipelines that call a web service. A failed request or a rejected payload ends the run with the given stop type.
 The steps are coroutines: await them from an asynchronous callback or pipeline.
+
+Public API:
+
+  - ``fetch_http(*, url, state, stop_type=StopType.ERROR, method="GET", query=None, headers=None, json_body=None, timeout=10, retries=0, retry_delay=1, fail_after=3, retry=5, retry_max=120, accept=None)``:
+    fetch a URL and put the decoded response in the pipeline state
 """
 
 # =============================================================================

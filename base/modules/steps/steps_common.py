@@ -1,9 +1,16 @@
-"""Provide the helpers shared by the stateful processors in ``steps_stat``, ``steps_detect`` and ``steps_signal``.
+"""Steps common: helpers shared by the stateful processors in ``steps_stat``, ``steps_detect`` and ``steps_signal``.
 
-Contents:
-  - ``Clock``: type of a callable that returns the current Unix timestamp in seconds.
-  - ``get_input`` and ``get_number``: read the input of a processor.
-  - ``period_start``: start timestamp of a time period."""
+Public API:
+
+  - ``Clock``: type of a callable that returns the current Unix timestamp in seconds
+  - ``get_input(step, state)``: the fixed ``input`` of a processor when set, otherwise ``state.data``
+  - ``get_number(step, state, name, stop_type)``: that input as a float; raises ``PipelineStop`` with ``stop_type`` when it is missing or not a number
+  - ``period_start(timestamp, interval, fixed)``: the start timestamp of the period that begins at a timestamp
+
+Behavior:
+
+  - ``period_start`` aligns the start to a multiple of ``interval`` when ``fixed`` is set; otherwise, and when ``interval`` is 0 or less, it returns the timestamp.
+"""
 
 # =============================================================================
 # IMPORTS

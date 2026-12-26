@@ -1,7 +1,28 @@
-"""Provide stateful accumulators, rolling windows, and period aggregates.
+"""Steps stat: stateful accumulators, rolling windows and period aggregates.
 
-Each processor keeps its own history and writes a derived value to PipelineState.data. A processor reads its fixed ``input`` when one is configured and
-state.data otherwise. Factories create the processors; ``clock`` arguments return the current Unix timestamp in seconds and let tests control time."""
+Each processor keeps its own history and writes a derived value to ``PipelineState.data``. Factories create the processors.
+
+Public API:
+
+  - ``Totalise``, ``RollingAverage``, ``AggregateRun``, ``AggregateSimple``, ``Difference``, ``Derivate``, ``Predict``: the processors; call them with the
+    pipeline state
+  - ``totalise(*, value=None, maxvalue=9007199254740990.0)``: running total of the input that wraps by subtracting ``maxvalue`` while it is exceeded
+  - ``rolling_average(*, size, digits, value=None)``: the average of the most recent ``size`` inputs, rounded to ``digits``
+  - ``aggregate_run(*, size=1, value=None, stop_type=StopType.ERROR)``: the tuple (total, minimum, maximum) of the most recent ``size`` samples
+  - ``aggregate_simple(*, value=None, flow=False, interval=0, fixed=True, clock=now_tstamp)``: the tuple (total, minimum, maximum) of the inputs within a time period
+  - ``difference(*, size=2, value=None, stop_type=StopType.ERROR)``: the change of the rolling average between successive inputs
+  - ``derivate(*, size=2, value=None, stop_type=StopType.ERROR, clock=now_tstamp)``: the change of the rolling average per second
+  - ``predict(*, value=None, flow=False, interval=0, fixed=True, clock=now_tstamp)``: estimate the total at the end of a period from the latest value or rate
+
+Behavior:
+
+  - A processor reads its fixed ``input`` (the ``value`` argument) when one is configured and ``state.data`` otherwise.
+  - ``clock`` arguments return the current Unix timestamp in seconds and let tests control time.
+  - ``rolling_average`` counts the missing samples as 0.0 until the window is full; ``totalise`` leaves the total unchanged for a missing input.
+  - ``aggregate_simple`` and ``predict`` start a new period every ``interval`` seconds, aligned to multiples of ``interval`` when ``fixed`` is set; with an
+    interval of 0 every call starts a new period. With ``flow`` the inputs are rates, divided by the seconds since the previous input.
+  - A missing or non-numeric input of the windowed processors raises ``PipelineStop`` with ``stop_type``.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -13,7 +34,7 @@ import math
 from dataclasses import dataclass, field
 
 # OWN MODULES
-from core.time_util import now_tstamp
+from core.utils_time import now_tstamp
 from .steps_base import PipelineState, StopType
 from .steps_common import Clock, get_input, get_number, period_start
 

@@ -6,7 +6,7 @@ The `hass` integration is the authenticated Home Assistant client. It keeps a We
 
 ## Configuration and startup
 
-Add `hass` to `integrations.core`. Its `integrations.hass` mapping requires `url` and `token`; `url` must start with `http://` or `https://`. The optional keys are:
+Add `hass` to `integrations.core`; the client is `integrations/hass/hass.py` and is the default backend (`entity_domains = "*"`) of [entities](entities.md). Its `integrations.hass` mapping requires `url` and `token`; `url` must start with `http://` or `https://`. The optional keys are:
 
 | Key | Behaviour |
 |---|---|
@@ -35,11 +35,11 @@ integrations:
     max_pending: 200
 ```
 
-`start_from_config` validates the mapping, creates and registers `HomeAssistantClient`, then starts its reconnect task. A missing section, `url`, or `token`, an invalid event list, or invalid watch mapping stops startup with `ValueError`.
+`start_from_config` of `entities` validates the mapping, creates and registers `HomeAssistantClient`, then starts its reconnect task. A missing section, `url`, or `token`, an invalid event list, or invalid watch mapping stops startup with `ValueError`.
 
 ## What apps receive
 
-The client exposes cached state through `get_state(entity_id)`, `get_states(domain=None)`, `entity_exists`, `config`, and `service_defs`. A state record contains Home Assistant's `entity_id`, `state`, `attributes`, and other returned fields.
+The client exposes cached state through `get_state(entity_id)`, `get_states(domain=None)`, `entity_exists`, `config`, and `service_defs`. The cache and its lookups come from the shared base `EntityStore`, which `mem` also uses. A state record contains Home Assistant's `entity_id`, `state`, `attributes`, and other returned fields.
 
 ```python
 sensor = self.hass.get_state("sensor.temp")
@@ -47,7 +47,7 @@ if sensor is not None:
   self.logger.info("temperature %s", sensor["state"])
 ```
 
-For a typed value use the readers `get_string`, `get_float`, `get_int`, `get_bool`, `get_time` and `get_timestamp`. Each returns `None` when the entity is unknown, `unavailable` or `unknown`, or the state cannot be converted. The keyword `max_age` (seconds, measured from `last_updated`) also gives `None` for a state that is too old, and `now` sets the time that age is measured against. `get_bool` accepts `on`/`off` and `true`/`false`, `get_int` only whole numbers, and a time without offset is read as UTC. The simulator `LibHassSim` has the same readers.
+For a typed value use the readers `get_string`, `get_float`, `get_int`, `get_bool`, `get_time` and `get_timestamp`. Each returns `None` when the entity is unknown, `unavailable` or `unknown`, or the state cannot be converted. The keyword `max_age` (seconds, measured from `last_updated`) also gives `None` for a state that is too old, and `now` sets the time that age is measured against. `get_bool` accepts `on`/`off`, `true`/`false` and `1`/`0`, `get_int` only whole numbers, and a time without offset is read as UTC. The simulator `LibHassSim` has the same readers.
 
 ```python
 power = self.hass.get_float("sensor.power", max_age=60)
@@ -71,7 +71,7 @@ self.add_handle("temp", TrigState("sensor.temp"), App.on_temp)
 
 The integration's steps are used with the pipeline API described in [steps](../modules/steps.md):
 
-- `get_state(state, entity_id=...)` reads the cached state value and stops `SOFT` when the entity is unknown.
+- `get_state` and `set_state` are in `modules.steps.steps_entities`, like the steps below.
 - `set_sensor(state, entity_id=...)` publishes the pipeline value.
 - `set_sensor_attr(state, entity_id=...)` publishes `data["state"]` and `data["attr"]`; without a state it keeps the cached state.
 - `set_binary_sensor(state, entity_id=...)` publishes a boolean as `on` or `off`.

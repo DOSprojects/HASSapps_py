@@ -1,4 +1,23 @@
-"""Sunrise and sunset calculation and the ``TrigSun`` trigger."""
+"""Sun: sunrise and sunset calculation and the ``TrigSun`` trigger.
+
+Public API:
+
+  - ``TrigSun(event, offset=0.0)``: trigger that runs a callback every day at ``sunrise`` or ``sunset``, shifted by ``offset`` minutes (negative runs earlier)
+  - ``next_fire(trigger, store, after)``: the aware UTC time of the next event after a moment, shifted by the trigger offset
+  - ``sun_task(trigger, callback)``: the asynchronous task callback that schedules ``callback(app, data)`` at every event; register it with
+    ``app.add_handle(key, trigger, sun_task(trigger, callback))``
+  - ``sun_time(date, latitude, longitude, event)``: the aware UTC time of sunrise or sunset on a date, or None when the sun does not rise or set
+
+Settings:
+
+  - ``location.latitude`` and ``location.longitude``: the position of the project, read from the project configuration by ``next_fire``.
+
+Behavior:
+
+  - ``TrigSun`` and ``sun_time`` raise ``ValueError`` for an event other than ``sunrise`` or ``sunset``.
+  - ``next_fire`` raises ``KeyError`` when the location is not configured and ``ValueError`` when no event follows within 3 days, as in polar day or night.
+  - The task ends when the trigger is cancelled or the app is no longer active.
+"""
 
 # =============================================================================
 # IMPORTS
@@ -13,6 +32,7 @@ from typing import Any
 
 from core import ProjectStore, TrigTask, cancellable_sleep, iscancelled
 from core.triggers import Callback
+from core.utils import cosd, sind, tand
 
 # =============================================================================
 # GLOBALS
@@ -127,27 +147,15 @@ def sun_time(date: dt.date, latitude: float, longitude: float, event: str) -> dt
   lng_hour = longitude / 15
   t = date.timetuple().tm_yday + ((6 if rising else 18) - lng_hour) / 24
   anomaly = 0.9856 * t - 3.289
-  sun_lng = (anomaly + 1.916 * _sind(anomaly) + 0.020 * _sind(2 * anomaly) + 282.634) % 360
-  ra = math.degrees(math.atan(0.91764 * math.tan(math.radians(sun_lng)))) % 360
+  sun_lng = (anomaly + 1.916 * sind(anomaly) + 0.020 * sind(2 * anomaly) + 282.634) % 360
+  ra = math.degrees(math.atan(0.91764 * tand(sun_lng))) % 360
   ra += math.floor(sun_lng / 90) * 90 - math.floor(ra / 90) * 90
-  sin_dec = 0.39782 * _sind(sun_lng)
+  sin_dec = 0.39782 * sind(sun_lng)
   cos_dec = math.cos(math.asin(sin_dec))
-  cos_h = (math.cos(math.radians(ZENITH)) - sin_dec * _sind(latitude)) / (cos_dec * math.cos(math.radians(latitude)))
+  cos_h = (cosd(ZENITH) - sin_dec * sind(latitude)) / (cos_dec * cosd(latitude))
   if abs(cos_h) > 1:
     return None
   hour_angle = (360 - math.degrees(math.acos(cos_h)) if rising else math.degrees(math.acos(cos_h))) / 15
   utc_hours = (hour_angle + ra / 15 - 0.06571 * t - 6.622 - lng_hour) % 24
   midnight = dt.datetime(date.year, date.month, date.day, tzinfo=dt.UTC)
   return midnight + dt.timedelta(milliseconds=round(utc_hours * 3_600_000))
-
-
-def _sind(degrees: float) -> float:
-  """Return the sine of an angle in degrees.
-
-  Args:
-    degrees (float): Angle in degrees.
-
-  Returns:
-    float: Sine of the angle.
-  """
-  return math.sin(math.radians(degrees))

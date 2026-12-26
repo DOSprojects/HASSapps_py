@@ -1,6 +1,11 @@
-"""Pipeline steps for serial connections.
+"""Serial steps: pipeline steps for serial connections.
 
 ``write_bytes`` sends the pipeline data and leaves it unchanged. ``read_line`` reads one line and replaces the data with it, without the line ending.
+
+Public API:
+
+  - ``write_bytes(*, connection, state, timeout=5, stop_type=StopType.ERROR)``: write the pipeline data to the port; text is sent as UTF-8
+  - ``read_line(*, connection, state, timeout=5, stop_type=StopType.ERROR)``: read one line from the port and replace the pipeline data with its text
 """
 
 # =============================================================================

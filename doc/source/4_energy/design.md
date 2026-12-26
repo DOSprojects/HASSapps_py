@@ -37,7 +37,7 @@ The consequences are:
 - the callbacks of all rules are serialized by the one app lock and share one bounded queue;
 - a restart of the controller restarts every rule.
 
-A rule should move to its own app only if a slow rule causes dropped ticks in the shared queue, or if the safeguard must survive a failure of the rest of the chain. To keep this possible, a rule uses only its context, its options, its inputs and the result store. It never touches the controller or another rule.
+A rule should move to its own app only if a slow rule causes dropped ticks in the shared queue, or if the safeguard must survive a failure of the rest of the chain. To keep this possible, a rule uses only its context, its settings, its inputs and the result store. It never touches the controller or another rule.
 
 ## Time and age
 
@@ -55,4 +55,4 @@ A rule that fails is logged and counted in the health data, and the tick goes on
 
 ## Settings belong to their rule
 
-The topology describes only the device tree and its data sources. Everything that belongs to one rule, such as the quarter-peak settings of a device, lives in that rule's `options`, keyed by device id, and is checked by that rule. A rule rejects option keys it does not know. `mode: off` skips a rule without deleting it.
+The topology describes only the device tree and its data sources. Everything that belongs to one rule, such as the quarter-peak settings of a device, lives in that rule's `settings`, keyed by device id, and is checked by that rule. A rule rejects setting keys it does not know. `mode: off` skips a rule without deleting it.

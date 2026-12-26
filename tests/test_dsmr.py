@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from core.time_util import LocalTime
+from core.utils_time import LocalTime
 
 ZONE = ZoneInfo("Europe/Brussels")
 SETTINGS = type("Config", (), {"settings": {"check_crc": False, "calc_crc": False}})()
@@ -77,6 +77,7 @@ dsmr = _load()
 
 class FakeHass:
   """Record Home Assistant states and attributes in memory."""
+  entity_domains = "*"
 
   def __init__(self) -> None:
     self.states: dict[str, Any] = {}
