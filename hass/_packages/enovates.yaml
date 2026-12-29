@@ -1,0 +1,124 @@
+input_text:
+  enovates_cmd:
+    max: 32
+    initial: ''
+template:
+- sensor:
+  - name: enovates_timestamp
+    unique_id: enovates_timestamp
+    state: '{{ states("sensor.enovates_timestamp") if has_value("sensor.enovates_timestamp")
+      else none }}'
+    icon: mdi:calendar-clock
+    device_class: timestamp
+  - name: enovates_refresh
+    unique_id: enovates_refresh
+    state: '{{ states("sensor.enovates_refresh") if has_value("sensor.enovates_refresh")
+      else none }}'
+    icon: mdi:timer-refresh-outline
+    device_class: duration
+    state_class: measurement
+    unit_of_measurement: s
+  - name: enovates_status
+    unique_id: enovates_status
+    state: '{{ states("sensor.enovates_status") if has_value("sensor.enovates_status")
+      else none }}'
+    icon: fas:charging-station
+    state_class: measurement
+  - name: enovates_version
+    unique_id: enovates_version
+    state: '{{ states("sensor.enovates_version") if has_value("sensor.enovates_version")
+      else none }}'
+    icon: fas:charging-station
+    state_class: measurement
+  - name: enovates_occp_state
+    unique_id: enovates_occp_state
+    state: '{{ states("sensor.enovates_occp_state") if has_value("sensor.enovates_occp_state")
+      else none }}'
+    icon: fas:charging-station
+    state_class: measurement
+  - name: enovates_load_shedding
+    unique_id: enovates_load_shedding
+    state: '{{ states("sensor.enovates_load_shedding") if has_value("sensor.enovates_load_shedding")
+      else none }}'
+    icon: fas:charging-station
+    state_class: measurement
+  - name: enovates_load_state
+    unique_id: enovates_load_state
+    state: '{{ states("sensor.enovates_load_state") if has_value("sensor.enovates_load_state")
+      else none }}'
+    icon: fas:charging-station
+    state_class: measurement
+  - name: enovates_cont_state
+    unique_id: enovates_cont_state
+    state: '{{ states("sensor.enovates_cont_state") if has_value("sensor.enovates_cont_state")
+      else none }}'
+    icon: fas:charging-station
+    state_class: measurement
+  - name: enovates_led_idx
+    unique_id: enovates_led_idx
+    state: '{{ states("sensor.enovates_led_idx") if has_value("sensor.enovates_led_idx")
+      else none }}'
+    icon: mdi:led-off
+    state_class: measurement
+  - name: enovates_current
+    unique_id: enovates_current
+    state: '{{ states("sensor.enovates_current") if has_value("sensor.enovates_current")
+      else none }}'
+    icon: mdi:current-ac
+    device_class: current
+    state_class: measurement
+    unit_of_measurement: A
+  - name: enovates_voltage
+    unique_id: enovates_voltage
+    state: '{{ states("sensor.enovates_voltage") if has_value("sensor.enovates_voltage")
+      else none }}'
+    icon: mdi:sine-wave
+    device_class: voltage
+    state_class: measurement
+    unit_of_measurement: V
+  - name: enovates_power
+    unique_id: enovates_power
+    state: '{{ states("sensor.enovates_power") if has_value("sensor.enovates_power")
+      else none }}'
+    icon: fas:charging-station
+    device_class: power
+    state_class: measurement
+    unit_of_measurement: kW
+  - name: enovates_wallbox_current
+    unique_id: enovates_wallbox_current
+    state: '{{ states("sensor.enovates_wallbox_current") if has_value("sensor.enovates_wallbox_current")
+      else none }}'
+    icon: fas:charging-station
+    device_class: current
+    state_class: measurement
+    unit_of_measurement: A
+  - name: enovates_e_total
+    unique_id: enovates_e_total
+    state: '{{ states("sensor.enovates_e_total") if has_value("sensor.enovates_e_total")
+      else none }}'
+    icon: fas:charging-station
+    device_class: energy
+    state_class: measurement
+    unit_of_measurement: kWh
+  - name: enovates_mode3_state
+    unique_id: enovates_mode3_state
+    state: '{{ states("sensor.enovates_mode3_state") if has_value("sensor.enovates_mode3_state")
+      else none }}'
+    icon: fas:charging-station
+    state_class: measurement
+  - name: enovates_current_set
+    unique_id: enovates_current_set
+    state: '{{ states("sensor.enovates_current_set") if has_value("sensor.enovates_current_set")
+      else none }}'
+    icon: mdi:current-ac
+    device_class: current
+    state_class: measurement
+    unit_of_measurement: A
+  - name: enovates_power_set
+    unique_id: enovates_power_set
+    state: '{{ states("sensor.enovates_power_set") if has_value("sensor.enovates_power_set")
+      else none }}'
+    icon: fas:charging-station
+    device_class: power
+    state_class: measurement
+    unit_of_measurement: kW

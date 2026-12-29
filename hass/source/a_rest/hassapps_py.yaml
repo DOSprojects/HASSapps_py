@@ -1,0 +1,7 @@
+# Monitor package configuration for Home Assistant.
+package_name: hassapps_py
+entities:
+  input_text:
+    hassapps_py_cmd: {max: 64, initial: ''}
+  binary_sensor:
+    hassapps_py_status: {icon: mdi:state-machine}

@@ -1,0 +1,56 @@
+# Open-Meteo package configuration for Home Assistant.
+package_name: openmeteo
+entities:
+  sensor:
+    # Timestamp
+    ometeo_timestamp: {icon: mdi:calendar-clock, device_class: timestamp}
+    ometeo_refresh: {icon: mdi:timer-refresh-outline, device_class: duration, state_class: measurement, unit_of_measurement: s}
+    # Current weather
+    ometeo_temp: {icon: mdi:thermometer, device_class: temperature, state_class: measurement, unit_of_measurement: °C}
+    ometeo_humidity: {icon: fapro:hygrometer, device_class: humidity, state_class: measurement, unit_of_measurement: '%'}
+    ometeo_dewpoint: {icon: mdi:thermometer-water, device_class: temperature, state_class: measurement, unit_of_measurement: °C}
+    ometeo_tempf: {icon: mdi:thermometer-alert, device_class: temperature, state_class: measurement, unit_of_measurement: °C}
+    ometeo_precipitation_prob: {icon: fas:cloud-rain, state_class: measurement, unit_of_measurement: '%'}
+    ometeo_precipitation: {icon: mdi:weather-rainy, state_class: measurement, unit_of_measurement: mm}
+    ometeo_wid: {icon: mdi:cloud-search-outline, state_class: measurement}
+    ometeo_pressure: {icon: fapro:atmospheric-pressure, device_class: pressure, state_class: measurement, unit_of_measurement: hPa}
+    ometeo_clouds: {icon: mdi:cloud-percent-outline, state_class: measurement, unit_of_measurement: '%'}
+    ometeo_visibility: {icon: mdi:panorama-outline, state_class: measurement, unit_of_measurement: m}
+    ometeo_evapotransp: {icon: mdi:heat-wave, state_class: measurement, unit_of_measurement: mm}
+    ometeo_evapotransp_et0: {icon: mdi:heat-wave, state_class: measurement, unit_of_measurement: mm}
+    ometeo_windspeed: {icon: fapro:windgauge, device_class: speed, state_class: measurement, unit_of_measurement: km/h}
+    ometeo_winddirection: {icon: fapro:windrose, state_class: measurement, unit_of_measurement: °}
+    ometeo_windcardinal: {icon: fapro:windrose}
+    ometeo_windgust: {icon: fapro:windsock, state_class: measurement, unit_of_measurement: km/h}
+    ometeo_temperature_soil0: {icon: mdi:coolant-temperature, device_class: temperature, state_class: measurement, unit_of_measurement: °C}
+    ometeo_moisture_soil01: {icon: mdi:coolant-temperature, state_class: measurement, unit_of_measurement: m³/m³}
+    ometeo_uvi: {icon: mdi:emoticon-cool, state_class: measurement}
+    ometeo_cape: {icon: mdi:heat-pump-outline, state_class: measurement, unit_of_measurement: J/kg}
+    ometeo_height_freeze: {icon: mdi:snowflake-alert, state_class: measurement, unit_of_measurement: m}
+    ometeo_shortwave_radiation: {icon: mdi:weather-sunny, device_class: irradiance, state_class: measurement, unit_of_measurement: W/m²}
+    ometeo_direct_radiation: {icon: mdi:weather-sunny, device_class: irradiance, state_class: measurement, unit_of_measurement: W/m²}
+    ometeo_diffuse_radiation: {icon: mdi:weather-sunny, device_class: irradiance, state_class: measurement, unit_of_measurement: W/m²}
+    ometeo_direct_normal_irradiance: {icon: mdi:weather-sunny, device_class: irradiance, state_class: measurement, unit_of_measurement: W/m²}
+    ometeo_global_tilted_irradiance: {icon: mdi:weather-sunny, device_class: irradiance, state_class: measurement, unit_of_measurement: W/m²}
+    ometeo_terrestrial_radiation: {icon: mdi:weather-sunny, device_class: irradiance, state_class: measurement, unit_of_measurement: W/m²}
+    # Air quality
+    oairq_quality: {icon: fapro:airq_q, device_class: aqi}
+    oairq_quality_pm10: {icon: fapro:airq_pm10, device_class: pm10}
+    oairq_quality_pm2_5: {icon: fapro:airq_pm25, device_class: pm25}
+    oairq_quality_no2: {icon: fapro:airq_no2, device_class: nitrogen_dioxide}
+    oairq_quality_so2: {icon: fapro:airq_so2, device_class: sulphur_dioxide}
+    oairq_quality_o3: {icon: fapro:airq_o3, device_class: ozone}
+    oairq_pm10: {icon: fapro:airq_pm10, device_class: pm10, state_class: measurement, unit_of_measurement: µg/m³}
+    oairq_pm2_5: {icon: fapro:airq_pm25, device_class: pm25, state_class: measurement, unit_of_measurement: µg/m³}
+    oairq_co: {icon: fapro:airq_co, device_class: carbon_monoxide, state_class: measurement, unit_of_measurement: µg/m³}
+    oairq_co2: {icon: fapro:airq_co2, device_class: carbon_dioxide, state_class: measurement, unit_of_measurement: ppm}
+    oairq_no2: {icon: fapro:airq_no2, device_class: nitrogen_dioxide, state_class: measurement, unit_of_measurement: µg/m³}
+    oairq_so2: {icon: fapro:airq_so2, device_class: sulphur_dioxide, state_class: measurement, unit_of_measurement: µg/m³}
+    oairq_nh3: {icon: fapro:airq_nh3, device_class: volatile_organic_compounds, state_class: measurement, unit_of_measurement: µg/m³}
+    oairq_o3: {icon: fapro:airq_o3, device_class: ozone, state_class: measurement, unit_of_measurement: µg/m³}
+    oairq_od_aerosol: {icon: fapro:airq_fog, state_class: measurement}
+    oairq_dust: {icon: fapro:airq_pm25, device_class: volatile_organic_compounds, state_class: measurement, unit_of_measurement: µg/m³}
+    oairq_p_els: {icon: fapro:airq_birch, device_class: volatile_organic_compounds, state_class: measurement, unit_of_measurement: grains/m³}
+    oairq_p_berk: {icon: fapro:airq_birch, device_class: volatile_organic_compounds, state_class: measurement, unit_of_measurement: grains/m³}
+    oairq_p_gras: {icon: fapro:airq_grass, device_class: volatile_organic_compounds, state_class: measurement, unit_of_measurement: grains/m³}
+    oairq_p_bijvoet: {icon: fapro:airq_pollen, device_class: volatile_organic_compounds, state_class: measurement, unit_of_measurement: grains/m³}

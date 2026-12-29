@@ -1,0 +1,25 @@
+# Enovates package configuration for Home Assistant.
+package_name: enovates
+entities:
+  input_text:
+    enovates_cmd: {max: 32, initial: ''}
+  sensor:
+    # Timestamp
+    enovates_timestamp: {icon: mdi:calendar-clock, device_class: timestamp}
+    enovates_refresh: {icon: mdi:timer-refresh-outline, device_class: duration, state_class: measurement, unit_of_measurement: s}
+    # Wallbox
+    enovates_status: {icon: fas:charging-station, state_class: measurement}
+    enovates_version: {icon: fas:charging-station, state_class: measurement}
+    enovates_occp_state: {icon: fas:charging-station, state_class: measurement}
+    enovates_load_shedding: {icon: fas:charging-station, state_class: measurement}
+    enovates_load_state: {icon: fas:charging-station, state_class: measurement}
+    enovates_cont_state: {icon: fas:charging-station, state_class: measurement}
+    enovates_led_idx: {icon: mdi:led-off, state_class: measurement}
+    enovates_current: {icon: mdi:current-ac, device_class: current, state_class: measurement, unit_of_measurement: A}
+    enovates_voltage: {icon: mdi:sine-wave, device_class: voltage, state_class: measurement, unit_of_measurement: V}
+    enovates_power: {icon: fas:charging-station, device_class: power, state_class: measurement, unit_of_measurement: kW}
+    enovates_wallbox_current: {icon: fas:charging-station, device_class: current, state_class: measurement, unit_of_measurement: A}
+    enovates_e_total: {icon: fas:charging-station, device_class: energy, state_class: measurement, unit_of_measurement: kWh}
+    enovates_mode3_state: {icon: fas:charging-station, state_class: measurement}
+    enovates_current_set: {icon: mdi:current-ac, device_class: current, state_class: measurement, unit_of_measurement: A}
+    enovates_power_set: {icon: fas:charging-station, device_class: power, state_class: measurement, unit_of_measurement: kW}

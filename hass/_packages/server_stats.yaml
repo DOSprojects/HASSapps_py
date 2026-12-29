@@ -1,0 +1,14 @@
+template:
+- sensor:
+  - name: server_stats
+    unique_id: server_stats
+    state: '{{ states("sensor.server_stats") if has_value("sensor.server_stats") else
+      none }}'
+    icon: mdi:docker
+    state_class: measurement
+  - name: server_cpu_load
+    unique_id: server_cpu_load
+    state: '{{ states("sensor.server_cpu_load") if has_value("sensor.server_cpu_load")
+      else none }}'
+    icon: mdi:cpu-64-bit
+    state_class: measurement

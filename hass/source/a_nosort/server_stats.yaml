@@ -1,0 +1,6 @@
+# Docker stats package configuration for Home Assistant.
+package_name: server_stats
+entities:
+  sensor:
+    server_stats: {icon: mdi:docker, state_class: measurement}
+    server_cpu_load: {icon: mdi:cpu-64-bit, state_class: measurement}

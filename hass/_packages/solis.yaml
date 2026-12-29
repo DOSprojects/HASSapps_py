@@ -1,0 +1,541 @@
+input_text:
+  solis_cmd:
+    max: 32
+    initial: ''
+template:
+- sensor:
+  - name: solis_timestamp
+    unique_id: solis_timestamp
+    state: '{{ states("sensor.solis_timestamp") if has_value("sensor.solis_timestamp")
+      else none }}'
+    icon: mdi:calendar-clock
+    device_class: timestamp
+  - name: solis_refresh
+    unique_id: solis_refresh
+    state: '{{ states("sensor.solis_refresh") if has_value("sensor.solis_refresh")
+      else none }}'
+    icon: mdi:timer-refresh-outline
+    device_class: duration
+    state_class: measurement
+    unit_of_measurement: s
+  - name: solis_pv_energy_t
+    unique_id: solis_pv_energy_t
+    state: '{{ states("sensor.solis_pv_energy_t") if has_value("sensor.solis_pv_energy_t")
+      else none }}'
+    icon: mdi:solar-power
+    device_class: energy
+    state_class: total_increasing
+    unit_of_measurement: kWh
+  - name: solis_pv_energy_m
+    unique_id: solis_pv_energy_m
+    state: '{{ states("sensor.solis_pv_energy_m") if has_value("sensor.solis_pv_energy_m")
+      else none }}'
+    icon: mdi:solar-power
+    device_class: energy
+    state_class: total_increasing
+    unit_of_measurement: kWh
+  - name: solis_pv_energy_m_1
+    unique_id: solis_pv_energy_m_1
+    state: '{{ states("sensor.solis_pv_energy_m_1") if has_value("sensor.solis_pv_energy_m_1")
+      else none }}'
+    icon: mdi:solar-power
+    device_class: energy
+    state_class: total_increasing
+    unit_of_measurement: kWh
+  - name: solis_pv_energy_d
+    unique_id: solis_pv_energy_d
+    state: '{{ states("sensor.solis_pv_energy_d") if has_value("sensor.solis_pv_energy_d")
+      else none }}'
+    icon: mdi:solar-power
+    device_class: energy
+    state_class: total_increasing
+    unit_of_measurement: kWh
+  - name: solis_pv_energy_d_1
+    unique_id: solis_pv_energy_d_1
+    state: '{{ states("sensor.solis_pv_energy_d_1") if has_value("sensor.solis_pv_energy_d_1")
+      else none }}'
+    icon: mdi:solar-power
+    device_class: energy
+    state_class: total_increasing
+    unit_of_measurement: kWh
+  - name: solis_pv_energy_y
+    unique_id: solis_pv_energy_y
+    state: '{{ states("sensor.solis_pv_energy_y") if has_value("sensor.solis_pv_energy_y")
+      else none }}'
+    icon: mdi:solar-power
+    device_class: energy
+    state_class: total_increasing
+    unit_of_measurement: kWh
+  - name: solis_pv_energy_y_1
+    unique_id: solis_pv_energy_y_1
+    state: '{{ states("sensor.solis_pv_energy_y_1") if has_value("sensor.solis_pv_energy_y_1")
+      else none }}'
+    icon: mdi:solar-power
+    device_class: energy
+    state_class: total_increasing
+    unit_of_measurement: kWh
+  - name: solis_inverter_dcbus_voltage
+    unique_id: solis_inverter_dcbus_voltage
+    state: '{{ states("sensor.solis_inverter_dcbus_voltage") if has_value("sensor.solis_inverter_dcbus_voltage")
+      else none }}'
+    icon: mdi:current-dc
+    unit_of_measurement: V
+    device_class: voltage
+    state_class: measurement
+  - name: solis_inverter_temp
+    unique_id: solis_inverter_temp
+    state: '{{ states("sensor.solis_inverter_temp") if has_value("sensor.solis_inverter_temp")
+      else none }}'
+    icon: mdi:car-brake-temperature
+    unit_of_measurement: °C
+    device_class: temperature
+    state_class: measurement
+  - name: solis_grid_freq
+    unique_id: solis_grid_freq
+    state: '{{ states("sensor.solis_grid_freq") if has_value("sensor.solis_grid_freq")
+      else none }}'
+    icon: mdi:sine-wave
+    unit_of_measurement: Hz
+    device_class: frequency
+    state_class: measurement
+  - name: solis_inverter_fault1
+    unique_id: solis_inverter_fault1
+    state: '{{ states("sensor.solis_inverter_fault1") if has_value("sensor.solis_inverter_fault1")
+      else none }}'
+    icon: mdi:alert
+    state_class: measurement
+  - name: solis_inverter_fault2
+    unique_id: solis_inverter_fault2
+    state: '{{ states("sensor.solis_inverter_fault2") if has_value("sensor.solis_inverter_fault2")
+      else none }}'
+    icon: mdi:alert
+    state_class: measurement
+  - name: solis_inverter_fault3
+    unique_id: solis_inverter_fault3
+    state: '{{ states("sensor.solis_inverter_fault3") if has_value("sensor.solis_inverter_fault3")
+      else none }}'
+    icon: mdi:alert
+    state_class: measurement
+  - name: solis_inverter_fault4
+    unique_id: solis_inverter_fault4
+    state: '{{ states("sensor.solis_inverter_fault4") if has_value("sensor.solis_inverter_fault4")
+      else none }}'
+    icon: mdi:alert
+    state_class: measurement
+  - name: solis_inverter_fault5
+    unique_id: solis_inverter_fault5
+    state: '{{ states("sensor.solis_inverter_fault5") if has_value("sensor.solis_inverter_fault5")
+      else none }}'
+    icon: mdi:alert
+    state_class: measurement
+  - name: solis_inverter_status
+    unique_id: solis_inverter_status
+    state: '{{ states("sensor.solis_inverter_status") if has_value("sensor.solis_inverter_status")
+      else none }}'
+    icon: fas:circle-check
+    state_class: measurement
+  - name: solis_pv_dc1_voltage
+    unique_id: solis_pv_dc1_voltage
+    state: '{{ states("sensor.solis_pv_dc1_voltage") if has_value("sensor.solis_pv_dc1_voltage")
+      else none }}'
+    unit_of_measurement: V
+    icon: mdi:current-dc
+    device_class: voltage
+    state_class: measurement
+  - name: solis_pv_dc1_current
+    unique_id: solis_pv_dc1_current
+    state: '{{ states("sensor.solis_pv_dc1_current") if has_value("sensor.solis_pv_dc1_current")
+      else none }}'
+    unit_of_measurement: A
+    icon: mdi:current-dc
+    device_class: current
+    state_class: measurement
+  - name: solis_pv_dc2_voltage
+    unique_id: solis_pv_dc2_voltage
+    state: '{{ states("sensor.solis_pv_dc2_voltage") if has_value("sensor.solis_pv_dc2_voltage")
+      else none }}'
+    unit_of_measurement: V
+    icon: mdi:current-dc
+    device_class: voltage
+    state_class: measurement
+  - name: solis_pv_dc2_current
+    unique_id: solis_pv_dc2_current
+    state: '{{ states("sensor.solis_pv_dc2_current") if has_value("sensor.solis_pv_dc2_current")
+      else none }}'
+    unit_of_measurement: A
+    icon: mdi:current-dc
+    device_class: current
+    state_class: measurement
+  - name: solis_pv_dc_power
+    unique_id: solis_pv_dc_power
+    state: '{{ states("sensor.solis_pv_dc_power") if has_value("sensor.solis_pv_dc_power")
+      else none }}'
+    unit_of_measurement: kW
+    icon: mdi:solar-power
+    device_class: power
+    state_class: measurement
+  - name: solis_inverter_voltage
+    unique_id: solis_inverter_voltage
+    state: '{{ states("sensor.solis_inverter_voltage") if has_value("sensor.solis_inverter_voltage")
+      else none }}'
+    unit_of_measurement: V
+    icon: mdi:sine-wave
+    device_class: voltage
+    state_class: measurement
+  - name: solis_inverter_current
+    unique_id: solis_inverter_current
+    state: '{{ states("sensor.solis_inverter_current") if has_value("sensor.solis_inverter_current")
+      else none }}'
+    unit_of_measurement: A
+    icon: mdi:current-ac
+    device_class: current
+    state_class: measurement
+  - name: solis_inverter_power_act
+    unique_id: solis_inverter_power_act
+    state: '{{ states("sensor.solis_inverter_power_act") if has_value("sensor.solis_inverter_power_act")
+      else none }}'
+    unit_of_measurement: kW
+    icon: mdi:view-sequential-outline
+    device_class: power
+    state_class: measurement
+  - name: solis_inverter_power_react
+    unique_id: solis_inverter_power_react
+    state: '{{ states("sensor.solis_inverter_power_react") if has_value("sensor.solis_inverter_power_react")
+      else none }}'
+    unit_of_measurement: kVAR
+    icon: mdi:view-sequential-outline
+    device_class: power
+    state_class: measurement
+  - name: solis_inverter_power_appar
+    unique_id: solis_inverter_power_appar
+    state: '{{ states("sensor.solis_inverter_power_appar") if has_value("sensor.solis_inverter_power_appar")
+      else none }}'
+    unit_of_measurement: kW
+    icon: mdi:view-sequential-outline
+    device_class: power
+    state_class: measurement
+  - name: solis_battery_voltage
+    unique_id: solis_battery_voltage
+    state: '{{ states("sensor.solis_battery_voltage") if has_value("sensor.solis_battery_voltage")
+      else none }}'
+    unit_of_measurement: V
+    icon: mdi:sine-wave
+    device_class: voltage
+    state_class: measurement
+  - name: solis_battery_current
+    unique_id: solis_battery_current
+    state: '{{ states("sensor.solis_battery_current") if has_value("sensor.solis_battery_current")
+      else none }}'
+    unit_of_measurement: A
+    icon: mdi:current-ac
+    device_class: current
+    state_class: measurement
+  - name: solis_battery_direction
+    unique_id: solis_battery_direction
+    state: '{{ states("sensor.solis_battery_direction") if has_value("sensor.solis_battery_direction")
+      else none }}'
+    state_class: measurement
+  - name: solis_backup_voltage
+    unique_id: solis_backup_voltage
+    state: '{{ states("sensor.solis_backup_voltage") if has_value("sensor.solis_backup_voltage")
+      else none }}'
+    unit_of_measurement: V
+    icon: mdi:sine-wave
+    device_class: voltage
+    state_class: measurement
+  - name: solis_backup_current
+    unique_id: solis_backup_current
+    state: '{{ states("sensor.solis_backup_current") if has_value("sensor.solis_backup_current")
+      else none }}'
+    unit_of_measurement: A
+    icon: mdi:current-ac
+    device_class: current
+    state_class: measurement
+  - name: solis_inverter_llcbus_voltage
+    unique_id: solis_inverter_llcbus_voltage
+    state: '{{ states("sensor.solis_inverter_llcbus_voltage") if has_value("sensor.solis_inverter_llcbus_voltage")
+      else none }}'
+    unit_of_measurement: V
+    icon: mdi:sine-wave
+    device_class: voltage
+    state_class: measurement
+  - name: solis_battery_cap
+    unique_id: solis_battery_cap
+    state: '{{ states("sensor.solis_battery_cap") if has_value("sensor.solis_battery_cap")
+      else none }}'
+    unit_of_measurement: '%'
+    state_class: measurement
+  - name: solis_battery_health
+    unique_id: solis_battery_health
+    state: '{{ states("sensor.solis_battery_health") if has_value("sensor.solis_battery_health")
+      else none }}'
+    unit_of_measurement: '%'
+    state_class: measurement
+  - name: solis_battery_fault1
+    unique_id: solis_battery_fault1
+    state: '{{ states("sensor.solis_battery_fault1") if has_value("sensor.solis_battery_fault1")
+      else none }}'
+    icon: mdi:alert
+    state_class: measurement
+  - name: solis_battery_fault2
+    unique_id: solis_battery_fault2
+    state: '{{ states("sensor.solis_battery_fault2") if has_value("sensor.solis_battery_fault2")
+      else none }}'
+    icon: mdi:alert
+    state_class: measurement
+  - name: solis_home_power
+    unique_id: solis_home_power
+    state: '{{ states("sensor.solis_home_power") if has_value("sensor.solis_home_power")
+      else none }}'
+    unit_of_measurement: kW
+    icon: mdi:home-lightning-bolt-outline
+    device_class: power
+    state_class: measurement
+  - name: solis_backup_power
+    unique_id: solis_backup_power
+    state: '{{ states("sensor.solis_backup_power") if has_value("sensor.solis_backup_power")
+      else none }}'
+    unit_of_measurement: kW
+    device_class: power
+    state_class: measurement
+  - name: solis_battery_power
+    unique_id: solis_battery_power
+    state: '{{ states("sensor.solis_battery_power") if has_value("sensor.solis_battery_power")
+      else none }}'
+    unit_of_measurement: kW
+    device_class: power
+    state_class: measurement
+  - name: solis_inverter_grid_power
+    unique_id: solis_inverter_grid_power
+    state: '{{ states("sensor.solis_inverter_grid_power") if has_value("sensor.solis_inverter_grid_power")
+      else none }}'
+    unit_of_measurement: kW
+    device_class: power
+    state_class: measurement
+  - name: solis_battery_energy_charge_t
+    unique_id: solis_battery_energy_charge_t
+    state: '{{ states("sensor.solis_battery_energy_charge_t") if has_value("sensor.solis_battery_energy_charge_t")
+      else none }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: measurement
+  - name: solis_battery_energy_charge_d
+    unique_id: solis_battery_energy_charge_d
+    state: '{{ states("sensor.solis_battery_energy_charge_d") if has_value("sensor.solis_battery_energy_charge_d")
+      else none }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: measurement
+  - name: solis_battery_energy_charge_d_1
+    unique_id: solis_battery_energy_charge_d_1
+    state: '{{ states("sensor.solis_battery_energy_charge_d_1") if has_value("sensor.solis_battery_energy_charge_d_1")
+      else none }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: measurement
+  - name: solis_battery_energy_discharge_t
+    unique_id: solis_battery_energy_discharge_t
+    state: '{{ states("sensor.solis_battery_energy_discharge_t") if has_value("sensor.solis_battery_energy_discharge_t")
+      else none }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: measurement
+  - name: solis_battery_energy_discharge_d
+    unique_id: solis_battery_energy_discharge_d
+    state: '{{ states("sensor.solis_battery_energy_discharge_d") if has_value("sensor.solis_battery_energy_discharge_d")
+      else none }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: measurement
+  - name: solis_battery_energy_discharge_d_1
+    unique_id: solis_battery_energy_discharge_d_1
+    state: '{{ states("sensor.solis_battery_energy_discharge_d_1") if has_value("sensor.solis_battery_energy_discharge_d_1")
+      else none }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: measurement
+  - name: solis_grid_energy_cons_t
+    unique_id: solis_grid_energy_cons_t
+    state: '{{ states("sensor.solis_grid_energy_cons_t") if has_value("sensor.solis_grid_energy_cons_t")
+      else none }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: measurement
+  - name: solis_grid_energy_cons_d
+    unique_id: solis_grid_energy_cons_d
+    state: '{{ states("sensor.solis_grid_energy_cons_d") if has_value("sensor.solis_grid_energy_cons_d")
+      else none }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: measurement
+  - name: solis_grid_energy_cons_d_1
+    unique_id: solis_grid_energy_cons_d_1
+    state: '{{ states("sensor.solis_grid_energy_cons_d_1") if has_value("sensor.solis_grid_energy_cons_d_1")
+      else none }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: measurement
+  - name: solis_grid_energy_prod_t
+    unique_id: solis_grid_energy_prod_t
+    state: '{{ states("sensor.solis_grid_energy_prod_t") if has_value("sensor.solis_grid_energy_prod_t")
+      else none }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: measurement
+  - name: solis_grid_energy_prod_d
+    unique_id: solis_grid_energy_prod_d
+    state: '{{ states("sensor.solis_grid_energy_prod_d") if has_value("sensor.solis_grid_energy_prod_d")
+      else none }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: measurement
+  - name: solis_grid_energy_prod_d_1
+    unique_id: solis_grid_energy_prod_d_1
+    state: '{{ states("sensor.solis_grid_energy_prod_d_1") if has_value("sensor.solis_grid_energy_prod_d_1")
+      else none }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: measurement
+  - name: solis_home_energy_t
+    unique_id: solis_home_energy_t
+    state: '{{ states("sensor.solis_home_energy_t") if has_value("sensor.solis_home_energy_t")
+      else none }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: measurement
+  - name: solis_home_energy_d
+    unique_id: solis_home_energy_d
+    state: '{{ states("sensor.solis_home_energy_d") if has_value("sensor.solis_home_energy_d")
+      else none }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: measurement
+  - name: solis_home_cons_d_1
+    unique_id: solis_home_cons_d_1
+    state: '{{ states("sensor.solis_home_cons_d_1") if has_value("sensor.solis_home_cons_d_1")
+      else none }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: measurement
+  - name: solis_grid_voltage
+    unique_id: solis_grid_voltage
+    state: '{{ states("sensor.solis_grid_voltage") if has_value("sensor.solis_grid_voltage")
+      else none }}'
+    unit_of_measurement: V
+    device_class: voltage
+    state_class: measurement
+  - name: solis_grid_current
+    unique_id: solis_grid_current
+    state: '{{ states("sensor.solis_grid_current") if has_value("sensor.solis_grid_current")
+      else none }}'
+    unit_of_measurement: A
+    device_class: current
+    state_class: measurement
+  - name: solis_grid_power_act
+    unique_id: solis_grid_power_act
+    state: '{{ states("sensor.solis_grid_power_act") if has_value("sensor.solis_grid_power_act")
+      else none }}'
+    unit_of_measurement: kW
+    device_class: power
+    state_class: measurement
+  - name: solis_grid_power_react
+    unique_id: solis_grid_power_react
+    state: '{{ states("sensor.solis_grid_power_react") if has_value("sensor.solis_grid_power_react")
+      else none }}'
+    unit_of_measurement: kVAR
+    device_class: power
+    state_class: measurement
+  - name: solis_grid_power_appar
+    unique_id: solis_grid_power_appar
+    state: '{{ states("sensor.solis_grid_power_appar") if has_value("sensor.solis_grid_power_appar")
+      else none }}'
+    unit_of_measurement: kW
+    device_class: power
+    state_class: measurement
+  - name: solis_tcharge_current
+    unique_id: solis_tcharge_current
+    state: '{{ states("sensor.solis_tcharge_current") if has_value("sensor.solis_tcharge_current")
+      else none }}'
+    icon: mdi:current-ac
+    unit_of_measurement: A
+    device_class: current
+    state_class: measurement
+  - name: solis_tdischarge_current
+    unique_id: solis_tdischarge_current
+    state: '{{ states("sensor.solis_tdischarge_current") if has_value("sensor.solis_tdischarge_current")
+      else none }}'
+    icon: mdi:current-ac
+    unit_of_measurement: A
+    device_class: current
+    state_class: measurement
+  - name: solis_tcharge_hstart
+    unique_id: solis_tcharge_hstart
+    state: '{{ states("sensor.solis_tcharge_hstart") if has_value("sensor.solis_tcharge_hstart")
+      else none }}'
+    icon: fas:clock
+  - name: solis_tcharge_mstart
+    unique_id: solis_tcharge_mstart
+    state: '{{ states("sensor.solis_tcharge_mstart") if has_value("sensor.solis_tcharge_mstart")
+      else none }}'
+    icon: fas:clock
+  - name: solis_tcharge_hend
+    unique_id: solis_tcharge_hend
+    state: '{{ states("sensor.solis_tcharge_hend") if has_value("sensor.solis_tcharge_hend")
+      else none }}'
+    icon: fas:clock
+  - name: solis_tcharge_mend
+    unique_id: solis_tcharge_mend
+    state: '{{ states("sensor.solis_tcharge_mend") if has_value("sensor.solis_tcharge_mend")
+      else none }}'
+    icon: fas:clock
+  - name: solis_tdischarge_hstart
+    unique_id: solis_tdischarge_hstart
+    state: '{{ states("sensor.solis_tdischarge_hstart") if has_value("sensor.solis_tdischarge_hstart")
+      else none }}'
+    icon: fas:clock
+  - name: solis_tdischarge_mstart
+    unique_id: solis_tdischarge_mstart
+    state: '{{ states("sensor.solis_tdischarge_mstart") if has_value("sensor.solis_tdischarge_mstart")
+      else none }}'
+    icon: fas:clock
+  - name: solis_tdischarge_hend
+    unique_id: solis_tdischarge_hend
+    state: '{{ states("sensor.solis_tdischarge_hend") if has_value("sensor.solis_tdischarge_hend")
+      else none }}'
+    icon: fas:clock
+  - name: solis_tdischarge_mend
+    unique_id: solis_tdischarge_mend
+    state: '{{ states("sensor.solis_tdischarge_mend") if has_value("sensor.solis_tdischarge_mend")
+      else none }}'
+    icon: fas:clock
+- binary_sensor:
+  - name: solis_s_gridcharge
+    unique_id: solis_s_gridcharge
+    state: '{{ states("binary_sensor.solis_s_gridcharge") if has_value("binary_sensor.solis_s_gridcharge")
+      else none }}'
+    icon: '{{ "mdi:square-rounded" if this.state == "on" else "mdi:square-rounded-outline"
+      }}'
+  - name: solis_s_battwakeup
+    unique_id: solis_s_battwakeup
+    state: '{{ states("binary_sensor.solis_s_battwakeup") if has_value("binary_sensor.solis_s_battwakeup")
+      else none }}'
+    icon: '{{ "mdi:square-rounded" if this.state == "on" else "mdi:square-rounded-outline"
+      }}'
+  - name: solis_s_offgrid
+    unique_id: solis_s_offgrid
+    state: '{{ states("binary_sensor.solis_s_offgrid") if has_value("binary_sensor.solis_s_offgrid")
+      else none }}'
+    icon: '{{ "mdi:square-rounded" if this.state == "on" else "mdi:square-rounded-outline"
+      }}'
+  - name: solis_s_tcharge
+    unique_id: solis_s_tcharge
+    state: '{{ states("binary_sensor.solis_s_tcharge") if has_value("binary_sensor.solis_s_tcharge")
+      else none }}'
+    icon: '{{ "mdi:square-rounded" if this.state == "on" else "mdi:square-rounded-outline"
+      }}'
+  - name: solis_s_spontaneous
+    unique_id: solis_s_spontaneous
+    state: '{{ states("binary_sensor.solis_s_spontaneous") if has_value("binary_sensor.solis_s_spontaneous")
+      else none }}'
+    icon: '{{ "mdi:square-rounded" if this.state == "on" else "mdi:square-rounded-outline"
+      }}'

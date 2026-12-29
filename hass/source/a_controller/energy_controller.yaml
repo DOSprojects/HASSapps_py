@@ -1,0 +1,28 @@
+# Energy controller package configuration for Home Assistant.
+package_name: energy_controller
+entities:
+  input_select:
+    energy_ms_balance_mode: {options: [manual_idle, night_tariff_boost], initial: manual_idle, icon: mdi:scale-balance}
+    energy_ms_balance_policy: {options: [solar_first, grid_first], initial: solar_first, icon: mdi:scale-balance}
+    ems_quarterpeak_mode: {options: [manual_idle, quarter_peak_preset, quarter_peak_year, quarter_peak_month], initial: manual_idle, icon: mdi:flash}
+  input_number:
+    ems_quarterpeak_preset: {min: 1, max: 10, step: 0.1, initial: 2.5, unit_of_measurement: kW, mode: box, icon: mdi:flash}
+  sensor:
+    # Grid quarter-peak
+    ems_quart_grid_pwr_mean: {icon: mdi:flash, device_class: power, state_class: measurement, unit_of_measurement: kW}
+    ems_quart_grid_run: {icon: mdi:counter, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
+    ems_quart_grid_predict: {icon: mdi:chart-line, device_class: power, state_class: measurement, unit_of_measurement: kW}
+    ems_quart_grid_predict_prev: {icon: mdi:chart-line-variant, device_class: power, state_class: measurement, unit_of_measurement: kW}
+    # Home quarter-peak
+    ems_quart_home_pwr_mean: {icon: mdi:home-lightning-bolt-outline, device_class: power, state_class: measurement, unit_of_measurement: kW}
+    ems_quart_home_run: {icon: mdi:home-clock-outline, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
+    ems_quart_home_predict: {icon: mdi:home-chart-line, device_class: power, state_class: measurement, unit_of_measurement: kW}
+    ems_quart_home_predict_prev: {icon: mdi:home-chart-line-variant, device_class: power, state_class: measurement, unit_of_measurement: kW}
+    # Balance
+    ems_balance_state: {icon: mdi:scale-balance}
+    ems_surplus_state: {icon: mdi:scale-balance}
+    # Plan, cost and telemetry
+    ems_plan: {icon: mdi:battery-clock}
+    ems_cost_day: {icon: mdi:cash, device_class: monetary, unit_of_measurement: EUR}
+    ems_cost_month: {icon: mdi:cash, device_class: monetary, unit_of_measurement: EUR}
+    ems_telemetry: {icon: mdi:chip}

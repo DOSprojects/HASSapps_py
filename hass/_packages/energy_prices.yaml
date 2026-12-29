@@ -1,0 +1,7 @@
+template:
+- sensor:
+  - name: ems_prices
+    unique_id: ems_prices
+    state: '{{ states("sensor.ems_prices") if has_value("sensor.ems_prices") else
+      none }}'
+    icon: mdi:cash-multiple

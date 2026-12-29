@@ -1,0 +1,1 @@
+﻿"""Rule `result_log`."""

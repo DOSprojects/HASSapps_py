@@ -1,0 +1,1 @@
+"""Rule `battery_plan`."""

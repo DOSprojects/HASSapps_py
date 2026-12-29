@@ -1,0 +1,15 @@
+# Device package configuration for Home Assistant.
+package_name: devices
+entities:
+  input_number:
+    dev_vijver_pomp_cmd: {min: 0, max: 256, step: 1, initial: 0, mode: box}
+    dev_vijver_uvlamp_cmd: {min: 0, max: 256, step: 1, initial: 0, mode: box}
+    dev_vijver_lucht_cmd: {min: 0, max: 256, step: 1, initial: 0, mode: box}
+  input_text:
+    dev_controller_cmd: {max: 32, initial: ''}
+  binary_sensor:
+    dev_vijver_pomp: {icon: '{{ "mdi:pump" if this.state == "on" else "mdi:pump-off" }}'}
+    dev_vijver_uvlamp: {icon: '{{ "mdi:lightbulb-on" if this.state == "on" else "mdi:lightbulb-off" }}'}
+    dev_vijver_lucht: {icon: '{{ "mdi:hvac" if this.state == "on" else "mdi:hvac-off" }}'}
+  sensor:
+    dev_controller: {icon: fas:microchip}

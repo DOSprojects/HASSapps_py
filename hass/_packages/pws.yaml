@@ -1,0 +1,233 @@
+template:
+- sensor:
+  - name: pws_timestamp
+    unique_id: pws_timestamp
+    state: '{{ states("sensor.pws_timestamp") if has_value("sensor.pws_timestamp")
+      else none }}'
+    icon: mdi:calendar-clock
+    device_class: timestamp
+  - name: pws_refresh
+    unique_id: pws_refresh
+    state: '{{ states("sensor.pws_refresh") if has_value("sensor.pws_refresh") else
+      none }}'
+    icon: mdi:timer-refresh-outline
+    device_class: duration
+    state_class: measurement
+    unit_of_measurement: s
+  - name: pws_in_temp
+    unique_id: pws_in_temp
+    state: '{{ states("sensor.pws_in_temp") if has_value("sensor.pws_in_temp") else
+      none }}'
+    icon: fapro:temperature-inside
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: °C
+  - name: pws_in_humidity
+    unique_id: pws_in_humidity
+    state: '{{ states("sensor.pws_in_humidity") if has_value("sensor.pws_in_humidity")
+      else none }}'
+    icon: fapro:hygrometer-inside
+    device_class: humidity
+    state_class: measurement
+    unit_of_measurement: '%'
+  - name: pws_in_dewpoint
+    unique_id: pws_in_dewpoint
+    state: '{{ states("sensor.pws_in_dewpoint") if has_value("sensor.pws_in_dewpoint")
+      else none }}'
+    icon: mdi:thermometer-water
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: °C
+  - name: pws_out_temp
+    unique_id: pws_out_temp
+    state: '{{ states("sensor.pws_out_temp") if has_value("sensor.pws_out_temp") else
+      none }}'
+    icon: fapro:temperature-outside
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: °C
+  - name: pws_out_humidity
+    unique_id: pws_out_humidity
+    state: '{{ states("sensor.pws_out_humidity") if has_value("sensor.pws_out_humidity")
+      else none }}'
+    icon: fapro:hygrometer
+    device_class: humidity
+    state_class: measurement
+    unit_of_measurement: '%'
+  - name: pws_out_dewpoint
+    unique_id: pws_out_dewpoint
+    state: '{{ states("sensor.pws_out_dewpoint") if has_value("sensor.pws_out_dewpoint")
+      else none }}'
+    icon: mdi:thermometer-alert
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: °C
+  - name: pws_out_pressure
+    unique_id: pws_out_pressure
+    state: '{{ states("sensor.pws_out_pressure") if has_value("sensor.pws_out_pressure")
+      else none }}'
+    icon: fapro:atmospheric-pressure
+    device_class: atmospheric_pressure
+    state_class: measurement
+    unit_of_measurement: mbar
+  - name: pws_out_pressure_a
+    unique_id: pws_out_pressure_a
+    state: '{{ states("sensor.pws_out_pressure_a") if has_value("sensor.pws_out_pressure_a")
+      else none }}'
+    icon: fapro:atmospheric-pressure
+    device_class: atmospheric_pressure
+    state_class: measurement
+    unit_of_measurement: mbar
+  - name: pws_out_winddirection
+    unique_id: pws_out_winddirection
+    state: '{{ states("sensor.pws_out_winddirection") if has_value("sensor.pws_out_winddirection")
+      else none }}'
+    icon: fapro:windrose
+    state_class: measurement
+    unit_of_measurement: °
+  - name: pws_out_windcardinal
+    unique_id: pws_out_windcardinal
+    state: '{{ states("sensor.pws_out_windcardinal") if has_value("sensor.pws_out_windcardinal")
+      else none }}'
+    icon: fapro:windrose
+  - name: pws_out_windspeed
+    unique_id: pws_out_windspeed
+    state: '{{ states("sensor.pws_out_windspeed") if has_value("sensor.pws_out_windspeed")
+      else none }}'
+    icon: fapro:windgauge
+    device_class: wind_speed
+    state_class: measurement
+    unit_of_measurement: km/h
+  - name: pws_out_windspeed_mean
+    unique_id: pws_out_windspeed_mean
+    state: '{{ states("sensor.pws_out_windspeed_mean") if has_value("sensor.pws_out_windspeed_mean")
+      else none }}'
+    icon: fapro:windgauge
+    device_class: wind_speed
+    state_class: measurement
+    unit_of_measurement: km/h
+  - name: pws_out_windgust
+    unique_id: pws_out_windgust
+    state: '{{ states("sensor.pws_out_windgust") if has_value("sensor.pws_out_windgust")
+      else none }}'
+    icon: fapro:windsock
+    device_class: wind_speed
+    state_class: measurement
+    unit_of_measurement: km/h
+  - name: pws_out_windgust_mean
+    unique_id: pws_out_windgust_mean
+    state: '{{ states("sensor.pws_out_windgust_mean") if has_value("sensor.pws_out_windgust_mean")
+      else none }}'
+    icon: fapro:windsock
+    device_class: wind_speed
+    state_class: measurement
+    unit_of_measurement: km/h
+  - name: pws_out_windgust_d
+    unique_id: pws_out_windgust_d
+    state: '{{ states("sensor.pws_out_windgust_d") if has_value("sensor.pws_out_windgust_d")
+      else none }}'
+    icon: fapro:windsock
+    device_class: wind_speed
+    state_class: measurement
+    unit_of_measurement: km/h
+  - name: pws_out_windchill
+    unique_id: pws_out_windchill
+    state: '{{ states("sensor.pws_out_windchill") if has_value("sensor.pws_out_windchill")
+      else none }}'
+    icon: mdi:thermometer-alert
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: °C
+  - name: pws_out_rain
+    unique_id: pws_out_rain
+    state: '{{ states("sensor.pws_out_rain") if has_value("sensor.pws_out_rain") else
+      none }}'
+    icon: fapro:rain_n
+    device_class: precipitation
+    state_class: measurement
+    unit_of_measurement: mm/m²/h
+  - name: pws_out_rain_evt
+    unique_id: pws_out_rain_evt
+    state: '{{ states("sensor.pws_out_rain_evt") if has_value("sensor.pws_out_rain_evt")
+      else none }}'
+    icon: mdi:weather-pouring
+    device_class: precipitation
+    state_class: measurement
+    unit_of_measurement: mm/m²
+  - name: pws_out_rain_h
+    unique_id: pws_out_rain_h
+    state: '{{ states("sensor.pws_out_rain_h") if has_value("sensor.pws_out_rain_h")
+      else none }}'
+    icon: fapro:rain_h
+    device_class: precipitation
+    state_class: measurement
+    unit_of_measurement: mm/m²
+  - name: pws_out_rain_d
+    unique_id: pws_out_rain_d
+    state: '{{ states("sensor.pws_out_rain_d") if has_value("sensor.pws_out_rain_d")
+      else none }}'
+    icon: fapro:rain_d
+    device_class: precipitation
+    state_class: measurement
+    unit_of_measurement: mm/m²
+  - name: pws_out_rain_w
+    unique_id: pws_out_rain_w
+    state: '{{ states("sensor.pws_out_rain_w") if has_value("sensor.pws_out_rain_w")
+      else none }}'
+    icon: fapro:rain_w
+    device_class: precipitation
+    state_class: measurement
+    unit_of_measurement: mm/m²
+  - name: pws_out_rain_m
+    unique_id: pws_out_rain_m
+    state: '{{ states("sensor.pws_out_rain_m") if has_value("sensor.pws_out_rain_m")
+      else none }}'
+    icon: fapro:rain_m
+    device_class: precipitation
+    state_class: measurement
+    unit_of_measurement: mm/m²
+  - name: pws_out_rain_y
+    unique_id: pws_out_rain_y
+    state: '{{ states("sensor.pws_out_rain_y") if has_value("sensor.pws_out_rain_y")
+      else none }}'
+    icon: mdi:weather_rainy
+    device_class: precipitation
+    state_class: measurement
+    unit_of_measurement: mm/m²
+  - name: pws_out_rain_t
+    unique_id: pws_out_rain_t
+    state: '{{ states("sensor.pws_out_rain_t") if has_value("sensor.pws_out_rain_t")
+      else none }}'
+    icon: mdi:weather_rainy
+    device_class: precipitation
+    state_class: measurement
+    unit_of_measurement: mm/m²
+  - name: pws_out_solrad
+    unique_id: pws_out_solrad
+    state: '{{ states("sensor.pws_out_solrad") if has_value("sensor.pws_out_solrad")
+      else none }}'
+    icon: mdi:solar-power
+    device_class: energy
+    state_class: measurement
+    unit_of_measurement: W/m²
+  - name: pws_out_uvi
+    unique_id: pws_out_uvi
+    state: '{{ states("sensor.pws_out_uvi") if has_value("sensor.pws_out_uvi") else
+      none }}'
+    icon: mdi:solar-power
+    state_class: measurement
+  - name: pws_out_vpd
+    unique_id: pws_out_vpd
+    state: '{{ states("sensor.pws_out_vpd") if has_value("sensor.pws_out_vpd") else
+      none }}'
+    icon: fapro:hygrometer
+    state_class: measurement
+    unit_of_measurement: mbar
+  - name: pws_out_batt
+    unique_id: pws_out_batt
+    state: '{{ states("sensor.pws_out_batt") if has_value("sensor.pws_out_batt") else
+      none }}'
+    icon: '{{ "mdi:battery" if this.state | float(0) > 0 else "mdi:battery-off-outline"
+      }}'
+    device_class: battery
+    state_class: measurement

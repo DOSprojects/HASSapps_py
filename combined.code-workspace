@@ -1,0 +1,13 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "../webcomponent"
+		}
+	],
+	"settings": {
+		"ruff.importStrategy": "fromEnvironment"
+	}
+}
