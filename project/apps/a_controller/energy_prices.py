@@ -99,7 +99,7 @@ class AppEnergyPrices(App):
     """Validate and store the prices of a save event, publish them and answer with a result event.
 
     Args:
-      data (dict[str, Any]): Event payload: ``electricity``, ``gas``, ``calendar`` and ``usage`` (and optionally ``schema``) of the price document and a ``request_id`` echoed in the result.
+      data: Event payload: ``electricity``, ``gas``, ``calendar`` and ``usage`` (and optionally ``schema``) of the price document and a ``request_id`` echoed in the result.
     """
     request_id = data.get("request_id")
     if not isinstance(request_id, str) or len(request_id) > MAX_REQUEST_ID:
@@ -124,7 +124,7 @@ class AppEnergyPrices(App):
     """Publish the stored prices, or the reason they cannot be read.
 
     Args:
-      _ (dict[str, Any]): Trigger payload, not used.
+      _: Trigger payload, not used.
     """
     store: PriceStore = self.ctx.state["store"]
     try:
@@ -145,7 +145,8 @@ class AppEnergyPrices(App):
       Persist: The file helper.
 
     Raises:
-      ValueError: The path is empty or escapes the project root."""
+      ValueError: The path is empty or escapes the project root.
+    """
     name = self.ctx.config.settings["prices_file"]
     if not name:
       raise ValueError("prices_file must not be empty")

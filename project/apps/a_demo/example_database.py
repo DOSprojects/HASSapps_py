@@ -103,7 +103,7 @@ class AppExampleDatabase(App):
     """Append a record with the newest month peak and the mean of the latest 12 months.
 
     Args:
-      data (dict[str, Any]): State-change payload; its ``new_state`` holds the sensor attributes with the month peaks.
+      data: State-change payload; its ``new_state`` holds the sensor attributes with the month peaks.
     """
     database = DatabaseManager.get_database(self, self.ctx.config.settings["database"])
     state = PipelineState.init_pipeline(self, data, trigger="peak_store")
@@ -126,7 +126,7 @@ class AppExampleDatabase(App):
     """Log the last two stored records.
 
     Args:
-      _ (dict[str, Any]): Timer payload, unused.
+      _: Timer payload, unused.
     """
     database = DatabaseManager.get_database(self, self.ctx.config.settings["database"])
     state = PipelineState.init_pipeline(self, None, trigger="peak_report")
@@ -150,7 +150,7 @@ class AppExampleDatabase(App):
     """Replace the state-change payload with the parameters of one history record.
 
     Args:
-      state (PipelineState): State whose data is the payload; its ``new_state`` holds the sensor attributes with the month peaks. The data becomes
+      state: State whose data is the payload; its ``new_state`` holds the sensor attributes with the month peaks. The data becomes
         a tuple of logged time, month, peak time, peak and the mean of the latest 12 months; the mean is None below 12 months.
 
     Raises:
@@ -174,7 +174,7 @@ class AppExampleDatabase(App):
     """Create the history table on first use; later calls skip the statement.
 
     Args:
-      database (Database): Connection that holds the table.
+      database: Connection that holds the table.
 
     Raises:
       DatabaseError: The statement failed; the next call tries again.

@@ -66,7 +66,8 @@ class Dispatcher:
     bus (EventBus): Event bus that holds the listeners of event and state triggers.
     _executor (ThreadPoolExecutor): Internal. Shared thread pool that runs synchronous callbacks.
     _tasks (set[asyncio.Task[None]]): Internal. Callback tasks currently running.
-    _pending (dict[str, int]): Internal. Queued or running callbacks per application."""
+    _pending (dict[str, int]): Internal. Queued or running callbacks per application.
+  """
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Class initialization

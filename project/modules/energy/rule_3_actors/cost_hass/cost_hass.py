@@ -17,8 +17,8 @@ Public API:
 
 Settings:
 
-  - ``day``: entity of the day total (default ``sensor.ems_cost_day``).
-  - ``month``: entity of the month total (default ``sensor.ems_cost_month``).
+  - ``day_entity``: entity of the day total (required).
+  - ``month_entity``: entity of the month total (required).
 
 Behavior:
 
@@ -57,8 +57,14 @@ class CostHass(Rule):
 
   """
 
-  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"day", "month"})
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Class-level constants
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"day_entity", "month_entity"})
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the rule.
 
@@ -70,12 +76,16 @@ class CostHass(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: The input is not one quantity."""
+      ValueError: The input is not one quantity.
+    """
     super().__init__(config, tick_seconds, model, ctx, store)
     if len(self.config.input) != 1:
       raise ValueError(f"actors.{self.name}.input: needs exactly one input, the cost")
-    self._entities = {key: str(self._settings.get(key, f"sensor.ems_cost_{key}")) for key in ("day", "month")}
+    self._entities = {part: self._required_name(f"{part}_entity") for part in ("day", "month")}
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Main execution
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   async def _run(self, state: PipelineState) -> None:
     """Write both sensors, then raise the first write error so the failure is logged and counted.
 
@@ -84,7 +94,8 @@ class CostHass(Rule):
 
     Raises:
       PipelineStop: The cost has no current result.
-      BaseException: A sensor write fails."""
+      BaseException: A sensor write fails.
+    """
     (cost,) = self._read_inputs_or_stop(self.config.input[0])
     ts = int(self._at)
     writes = []

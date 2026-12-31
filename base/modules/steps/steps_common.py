@@ -42,7 +42,8 @@ def period_start(timestamp: int, interval: int, fixed: bool) -> int:
     fixed: Align the start to a multiple of interval; otherwise the period starts at the timestamp.
 
   Returns:
-    int: Period start timestamp; the timestamp itself when interval is 0 or less."""
+    int: Period start timestamp; the timestamp itself when interval is 0 or less.
+  """
   return timestamp if not fixed or interval <= 0 else (timestamp // interval) * interval
 
 
@@ -54,7 +55,8 @@ def get_input(step: Any, state: PipelineState) -> Any:
     state: Pipeline state.
 
   Returns:
-    Any: The selected value."""
+    Any: The selected value.
+  """
   return state.data if step.input is None else step.input
 
 
@@ -71,7 +73,8 @@ def get_number(step: Any, state: PipelineState, name: str, stop_type: StopType) 
     float: The numeric input.
 
   Raises:
-    PipelineStop: The input is missing or cannot be converted to a number."""
+    PipelineStop: The input is missing or cannot be converted to a number.
+  """
   value = get_input(step, state)
   if value is None:
     raise PipelineStop(f"{name} has no input value", stop_type)

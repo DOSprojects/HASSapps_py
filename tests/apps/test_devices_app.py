@@ -132,6 +132,28 @@ class DevicesAppTests(unittest.IsolatedAsyncioTestCase):
     finally:
       await engine.stop_engine()
 
+  async def test_rf_commands_report_the_rflink_link(self) -> None:
+    """Verify the link is ok after a sent command and failed, with the error, after a timeout."""
+    hass = FakeHass()
+    engine, app = await self._app(hass)
+    try:
+      def status() -> tuple[str, str]:
+        row = next(row for row in engine.link.snapshot() if row["name"] == "rflink")
+        return row["status"], row["message"]
+
+      await app._send_rf({"device_id": "x", "command": "ON"})
+      self.assertEqual(status()[0], "ok")
+
+      async def hang(**data: Any) -> None:
+        raise TimeoutError
+
+      hass.services.rflink.send_command = hang  # type: ignore[method-assign]
+      with self.assertRaises(TimeoutError):
+        await app._send_rf({"device_id": "x", "command": "ON"})
+      self.assertEqual(status(), ("fail", "TimeoutError"))
+    finally:
+      await engine.stop_engine()
+
 
 if __name__ == "__main__":
   unittest.main()

@@ -1,10 +1,11 @@
-"""Calculator ``measurements``: one snapshot of every datasource field of the topology per tick.
+"""Calculator ``read_measurements``: one snapshot of every datasource field of the topology per tick.
 
 The values come from the Home Assistant state cache, so a read costs no network call, and every rule of the tick sees the same values.
+It provides the quantity ``measurements``.
 
 Public API:
 
-  - ``Measurements``: the ``Rule`` that takes the snapshot. Its result is:
+  - ``ReadMeasurements``: the ``Rule`` that takes the snapshot. Its result is:
 
     ::
 
@@ -24,15 +25,14 @@ Public API:
 
 Settings:
 
-  - ``max_age_seconds``: a value whose ``last_updated`` is older than that counts as missing.
+  - ``max_age_seconds``: required. A value whose ``last_updated`` is older than that counts as missing; 0 switches the age check off.
 
 Behavior:
 
   - It has no inputs.
   - Each field is read with the reader of its type in the model (``EnergyModel.field_type``):
     a number, a switch (1 or 0) or a timestamp (Unix time).
-  - A field without a usable value is left out, never set to zero,
-    and a device without any value is left out.
+  - A field without a usable value is left out, never set to zero, and a device without any value is left out.
 """
 
 # =============================================================================
@@ -41,7 +41,7 @@ Behavior:
 # STANDARD LIBRARY
 from __future__ import annotations
 
-from typing import Any, ClassVar
+from typing import ClassVar
 
 # OWN MODULES
 from core import AppContext
@@ -55,15 +55,16 @@ from ...rule import PipelineState, Rule
 
 
 # =============================================================================
-# MEASUREMENTS CALCULATOR CLASS
+# READ MEASUREMENTS CALCULATOR CLASS
 # =============================================================================
-class Measurements(Rule):
+class ReadMeasurements(Rule):
   """Snapshot every available datasource field and runtime setting for the current tick.
 
   Attributes:
     _SETTINGS: ClassVar. Supported age-filter setting names.
     _READERS: ClassVar. Mapping from model field types to Home Assistant reader methods.
-    _max_seconds: Internal. Maximum datasource age accepted, in seconds, or None for no age limit."""
+    _max_seconds: Internal. Maximum datasource age accepted, in seconds, or None for no age limit.
+  """
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Class-level constants
@@ -75,7 +76,7 @@ class Measurements(Rule):
   # Configuration and initialization
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
-    """Create the measurements rule and validate the optional datasource age limit.
+    """Create the rule and validate the datasource age limit.
 
     Args:
       config: The configuration of this rule.
@@ -85,12 +86,13 @@ class Measurements(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: ``max_age_seconds`` is not a positive number."""
+      ValueError: ``max_age_seconds`` is missing or not a number of at least 0.
+    """
     super().__init__(config, tick_seconds, model, ctx, store)
     age = self._settings.get("max_age_seconds")
-    if age is not None and not is_number(age, above=0):
-      raise ValueError(f"calculators.{self.name}.settings.max_age_seconds: must be a number above 0")
-    self._max_seconds = None if age is None else float(age)
+    if age is None or not is_number(age, minimum=0):
+      raise ValueError(f"calculators.{self.name}.settings.max_age_seconds: is required, a number of at least 0 (0 means no age check)")
+    self._max_seconds = float(age) or None
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Main execution
@@ -99,51 +101,27 @@ class Measurements(Rule):
     """Read all configured datasource fields and settings, then publish one consistent snapshot.
 
     Args:
-      state: Run state of the current pipeline tick."""
+      state: Run state of the current pipeline tick.
+    """
     client = Entities(self.ctx.state)
+    # Group 1: the datasource fields of every topology device, read as numbers and age-checked.
     values: dict[str, dict[str, float]] = {}
     for device, info in self._model.devices.items():
       fields = {}
       for field, entity in info["data"].items():
-        number = self._read(client, field, entity)
-        if number is not None:
-          fields[field] = number
+        # Each field is read with the reader of its type: a number, a switch (1 or 0) or a timestamp (Unix time).
+        reader = getattr(client, self._READERS[self._model.field_type(field)])
+        value = reader(entity, max_age=self._max_seconds, now=self._at)
+        if value is not None:
+          fields[field] = float(value)
       if fields:
         values[device] = fields
-    self._store_result({"values": values, "settings": self._settings_text(client)})
-
-  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  # Local helpers
-  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  def _read(self, client: Any, field: str, entity: str) -> float | None:
-    """Read one datasource field with its model-declared Home Assistant reader.
-
-    Switches are returned as 0 or 1 and timestamps as Unix seconds. Missing, stale, or invalid values return None.
-
-    Args:
-      client: Home Assistant state client.
-      field: Topology datasource field name.
-      entity: Home Assistant entity identifier.
-
-    Returns:
-      The numeric field value, or None when it cannot be used."""
-    reader = getattr(client, self._READERS[self._model.field_type(field)])
-    value = reader(entity, max_age=self._max_seconds, now=self._at)
-    return None if value is None else float(value)
-
-  def _settings_text(self, client: Any) -> dict[str, str]:
-    """Return available runtime setting values as stripped lower-case text.
-
-    The datasource age limit does not apply because settings change only when the user changes them.
-
-    Args:
-      client: Home Assistant state client.
-
-    Returns:
-      Mapping from topology setting names to their current text values."""
-    texts: dict[str, str] = {}
+    # Group 2: the helpers of the top-level ``entities:`` section (mode, policy, ...), read as text without an age check,
+    # because a helper changes only when the user changes it.
+    settings: dict[str, str] = {}
     for name, entity in self._model.settings.items():
       text = client.get_string(entity, lower=True)
       if text is not None:
-        texts[name] = text
-    return texts
+        settings[name] = text
+    # Store the collected values and settings as the result of this tick.
+    self._store_result({"values": values, "settings": settings})

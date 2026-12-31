@@ -40,4 +40,6 @@ Copy the generated files to the `packages/` folder of the Home Assistant configu
 
 Entity names in the apps must match the packages. When an app gains or renames an entity, change its source file, run the packager and update the Home Assistant copy. A test of the app that checks its entity names against the source file catches drift early (see `tests/apps/test_devices_app.py`).
 
-A package does not define attributes. The source file lists the entity, its helper settings (for example `min`, `max`, `options`) and static fields such as the icon. The app writes the attributes with the state at runtime, so do not add them to the source file.
+A package does not define attribute values. The source file lists the entity, its helper settings (for example `min`, `max`, `options`) and static fields such as the icon. The app writes the attributes with the state at runtime, so do not add values to the source file.
+
+A template sensor that the app writes attributes to needs `attributes: [name, ...]` with the attribute names, for example `ems_quart_grid_run: {..., attributes: [idx, current, predict]}`. The packager then generates, per name, a template attribute that reads the sensor's own attribute (`state_attr('sensor.<entity>', '<name>')`). Without it, every re-render of the template drops the attributes the app wrote until the app's next write. Only names are allowed, never values. The names must match the attributes the app writes; `tests/energy/test_energy_controller.py` checks that for the quarter-peak sensors.

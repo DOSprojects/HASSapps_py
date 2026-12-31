@@ -12,10 +12,10 @@ Public API:
 
 Settings:
 
-  - ``prefix``: event name prefix (default ``energy_action``).
+  - ``prefix``: event name prefix (required; an empty text sends no event).
     Empty sends no event; the actions are only logged.
   - ``resend``: seconds before an unchanged action is sent again (default 900).
-  - ``entity``: state entity of the decision (default ``sensor.ems_balance_state``).
+  - ``state_entity``: state entity of the decision (required); an empty text disables it.
     Empty writes no state.
 
 Events:
@@ -24,7 +24,7 @@ Events:
 
 Behavior:
 
-  - The input is one arbitrator (for example ``peak_guard``) whose result has ``actions``, ``reason``, ``peak``, ``limit`` and ``active``.
+  - The input is one arbitrator (for example ``quarterpeak_guard``) whose result has ``actions``, ``reason``, ``peak``, ``limit`` and ``active``.
   - An action equal to the last one sent for its device is sent again only after ``resend`` seconds.
 """
 
@@ -63,9 +63,15 @@ class DeviceCommands(Rule):
 
   """
 
-  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"prefix", "resend", "entity"})
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Class-level constants
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"prefix", "resend", "state_entity"})
   commands: ClassVar[bool] = True
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the rule.
 
@@ -77,15 +83,19 @@ class DeviceCommands(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: The rule does not have exactly one input, or a setting is invalid."""
+      ValueError: The rule does not have exactly one input, or a setting is invalid.
+    """
     super().__init__(config, tick_seconds, model, ctx, store)
     if len(self.config.input) != 1:
       raise ValueError(f"actors.{self.name}.input: needs exactly one input, the last arbitrator")
-    prefix = self._settings.get("prefix", "energy_action")
+    missing = [key for key in ("prefix", "state_entity") if key not in self._settings]
+    if missing:
+      raise ValueError(f"actors.{self.name}.settings.{missing[0]}: is required, a name without a default; an empty text disables it")
+    prefix = self._settings["prefix"]
     resend = self._settings.get("resend", 900)
-    entity = self._settings.get("entity", "sensor.ems_balance_state")
+    entity = self._settings["state_entity"]
     problems = [
-      f"actors.{self.name}.settings.{key}: must be text" for key, value in (("prefix", prefix), ("entity", entity)) if not isinstance(value, str)
+      f"actors.{self.name}.settings.{key}: must be text" for key, value in (("prefix", prefix), ("state_entity", entity)) if not isinstance(value, str)
     ]
     if not is_number(resend, minimum=0):
       problems.append(f"actors.{self.name}.settings.resend: must be a number of seconds of at least 0")
@@ -94,6 +104,9 @@ class DeviceCommands(Rule):
     self._prefix, self._resend, self._entity = prefix.strip(), float(resend), entity.strip()
     self._sent: dict[str, tuple[str, float, float]] = {}
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Main execution
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   async def _run(self, state: PipelineState) -> None:
     """Send the actions the throttle lets through, then write the decision state.
 
@@ -102,7 +115,8 @@ class DeviceCommands(Rule):
 
     Raises:
       PipelineStop: The decision has no current result.
-      BaseException: Writing the decision state fails."""
+      BaseException: Writing the decision state fails.
+    """
     (decision,) = self._read_inputs_or_stop(self.config.input[0])
     for action in decision["actions"]:
       self._send(decision, action)
@@ -115,16 +129,20 @@ class DeviceCommands(Rule):
         "ts": int(self._at),
       }
       if self.config.observe:
-        self._logger.info("%s: observe: set_state %s %s %s", self.name, self._entity, f"{self.config.input[0]}:{decision['reason']}", attributes)
+        self._logger.debug("%s: observe: set_state %s %s %s", self.name, self._entity, f"{self.config.input[0]}:{decision['reason']}", attributes)
       else:
         await Entities(self.ctx.state).set_state(self._entity, f"{self.config.input[0]}:{decision['reason']}", attributes=attributes)
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Local helper methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def _send(self, decision: dict[str, Any], action: dict[str, Any]) -> None:
     """Fire the event of one action, unless it repeats the last one sent within ``resend`` seconds.
 
     Args:
       decision: Arbitrator decision containing the reason and input name.
-      action: Device action to send."""
+      action: Device action to send.
+    """
     device, target = action["device"], round(action["target"], 3)
     previous = self._sent.get(device)
     if previous and previous[:2] == (action["verb"], target) and self._at - previous[2] < self._resend:

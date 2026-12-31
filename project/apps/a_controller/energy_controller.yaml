@@ -10,147 +10,14 @@
 settings:
   tick_seconds: 5
 
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 entities:
   mode: input_select.energy_ms_balance_mode
   policy: input_select.energy_ms_balance_policy
   quarterpeak_mode: input_select.ems_quarterpeak_mode
   quarterpeak_preset: input_number.ems_quarterpeak_preset
 
-# 
-calculators:
-  measurements:
-    provides: measurements
-    mode: on
-    n_ticks: 1
-  tariff:
-    provides: tariff
-    mode: on
-    n_ticks: 1
-    input: [measurements]
-  solar_surplus:
-    provides: solar_surplus
-    mode: on
-    n_ticks: 1
-    input: [measurements]
-  solar_forecast:
-    provides: solar_forecast
-    mode: on
-    n_ticks: 1
-  home_profile:
-    provides: home_profile
-    mode: on
-    n_ticks: 1
-    input: [measurements]
-    settings:
-      file: db_persistent/energy_profile.json
-  battery_plan:
-    provides: battery_plan
-    mode: on
-    n_ticks: 1
-    input: [measurements, home_profile, solar_forecast, tariff]
-  cost:
-    provides: cost
-    mode: on
-    n_ticks: 1
-    input: [measurements, tariff]
-    settings:
-      file: db_persistent/energy_cost.json
-  quarterpeak_limit:
-    provides: quarterpeak_limit
-    mode: on
-    n_ticks: 1
-    input: [measurements]
-    settings:
-      device: grid
-      entities:
-        mode: quarterpeak_mode
-        preset: quarterpeak_preset
-      thresholds:
-        peak_floor: 2.5
-        guard_margin: 0.2
-        enter_ratio: 0.90
-        release_ratio: 0.80
-  quarterpeak_grid:
-    rule: quarterpeak_predict
-    provides: quarterpeak_grid
-    mode: on
-    n_ticks: 1
-    input: [measurements]
-    settings:
-      device:
-        grid:
-          tstamp: tstamp
-          energy: energy_in
-          power: power_in
-          run: sensor.ems_quart_grid_run
-          power_mean: sensor.ems_quart_grid_pwr_mean
-          predict: sensor.ems_quart_grid_predict
-          predict_prev: sensor.ems_quart_grid_predict_prev
-  quarterpeak_home:
-    rule: quarterpeak_predict
-    provides: quarterpeak_home
-    mode: on
-    n_ticks: 1
-    input: [measurements]
-    settings:
-      device:
-        total:
-          run: sensor.ems_quart_home_run
-          power_mean: sensor.ems_quart_home_pwr_mean
-          predict: sensor.ems_quart_home_predict
-          predict_prev: sensor.ems_quart_home_predict_prev
-
-#
-arbitrators:
-  peak_guard:
-    provides: peak_guard
-    mode: on
-    n_ticks: 1
-    input: [measurements, quarterpeak_limit, quarterpeak_grid]
-  surplus_loads:
-    provides: surplus_loads
-    mode: on
-    n_ticks: 1
-    input: [measurements, solar_surplus, peak_guard]
-  grid_charge:
-    provides: grid_charge
-    mode: on
-    n_ticks: 1
-    input: [measurements, quarterpeak_limit, quarterpeak_grid, solar_surplus, tariff, surplus_loads]
-  plan_charge:
-    provides: plan_charge
-    mode: on
-    n_ticks: 1
-    input: [measurements, quarterpeak_limit, quarterpeak_grid, battery_plan, grid_charge]
-    settings:
-      previous: grid_charge
-
-#
-actors:
-  quarterpeak_hass:
-    provides: quarterpeak_hass
-    mode: on
-    n_ticks: 1
-    input: [quarterpeak_grid, quarterpeak_home]
-  cost_hass:
-    provides: cost_hass
-    mode: on
-    input: [cost]
-    n_ticks: 6
-  device_commands:
-    provides: device_commands
-    mode: observe
-    n_ticks: 1
-    input: [plan_charge]
-  result_log:
-    provides: result_log
-    mode: on
-    n_ticks: 12
-    input: [measurements, tariff, solar_surplus, quarterpeak_limit, quarterpeak_grid, quarterpeak_home, peak_guard, surplus_loads, grid_charge, plan_charge]
-    settings:
-      file: db_persistent/energy_results.jsonl
-      max_mb: 5
-#
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 topology:
   grid:
     grid:
@@ -240,3 +107,203 @@ topology:
       datasource:
         power_out: sensor.washer_power
         active: binary_sensor.washer_running
+
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+calculators:
+  read_measurements:
+    mode: on
+    n_ticks: 1
+    provides: measurements
+    settings:
+      max_age_seconds: 0
+  read_prices:
+    mode: on
+    n_ticks: 120
+    provides: prices
+    settings:
+      prices_entity: sensor.ems_prices
+  current_tariff:
+    mode: on
+    n_ticks: 1
+    input: [measurements, prices]
+    provides: current_tariff
+    settings:
+      grid_device: grid
+      tariff_field: tariff
+  solar_surplus:
+    mode: on
+    n_ticks: 1
+    input: [measurements]
+    provides: solar_surplus
+    settings:
+      home_device: total
+      grid_device: grid
+  solar_forecast:
+    mode: on
+    n_ticks: 1
+    provides: solar_forecast
+    settings:
+      clouds_entity: mem.clouds_forecast
+  home_profile:
+    mode: on
+    n_ticks: 1
+    input: [measurements]
+    provides: home_profile
+    settings:
+      home_device: total
+      file: db_persistent/energy_profile.json
+  battery_plan:
+    mode: on
+    n_ticks: 1
+    input: [measurements, home_profile, solar_forecast, current_tariff]
+    provides: battery_plan
+    settings:
+      profile_input: home_profile
+      forecast_input: solar_forecast
+      tariff_input: current_tariff
+  cost:
+    mode: on
+    n_ticks: 1
+    input: [measurements, current_tariff]
+    provides: cost
+    settings:
+      grid_device: grid
+      home_device: total
+      file: db_persistent/energy_cost.json
+  bill:
+    mode: on
+    n_ticks: 1
+    input: [measurements, prices]
+    provides: bill
+    settings:
+      grid_device: grid
+      gas_entity: sensor.dsmr_gas_con
+      file: db_persistent/energy_bill.json
+  quarterpeak_limit:
+    mode: on
+    n_ticks: 1
+    input: [measurements]
+    provides: quarterpeak_limit
+    settings:
+      grid_device: grid
+      mode_entity: quarterpeak_mode
+      preset_entity: quarterpeak_preset
+      peak_floor: 2.5
+      guard_margin: 0.2
+      enter_ratio: 0.90
+      release_ratio: 0.80
+  quarterpeak_grid:
+    rule: quarterpeak_predict
+    mode: on
+    n_ticks: 1
+    input: [measurements]
+    provides: quarterpeak_grid
+    settings:
+      peak_device: grid
+      tstamp_field: tstamp
+      energy_field: energy_in
+      power_field: power_in
+      run_entity: sensor.ems_quart_grid_run
+      power_mean_entity: sensor.ems_quart_grid_pwr_mean
+      predict_entity: sensor.ems_quart_grid_predict
+      predict_prev_entity: sensor.ems_quart_grid_predict_prev
+  quarterpeak_home:
+    rule: quarterpeak_predict
+    mode: on
+    n_ticks: 1
+    input: [measurements]
+    provides: quarterpeak_home
+    settings:
+      peak_device: total
+      run_entity: sensor.ems_quart_home_run
+      power_mean_entity: sensor.ems_quart_home_pwr_mean
+      predict_entity: sensor.ems_quart_home_predict
+      predict_prev_entity: sensor.ems_quart_home_predict_prev
+
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+arbitrators:
+  quarterpeak_guard:
+    mode: on
+    n_ticks: 1
+    input: [measurements, quarterpeak_limit, quarterpeak_grid]
+    provides: quarterpeak_guard
+    settings:
+      limit_input: quarterpeak_limit
+      peak_input: quarterpeak_grid
+      grid_device: grid
+      mode_entity: mode
+  surplus_loads:
+    mode: on
+    n_ticks: 1
+    input: [measurements, solar_surplus, quarterpeak_guard]
+    provides: surplus_loads
+    settings:
+      surplus_input: solar_surplus
+      guard_input: quarterpeak_guard
+  grid_charge:
+    mode: on
+    n_ticks: 1
+    input: [measurements, quarterpeak_limit, quarterpeak_grid, solar_surplus, current_tariff, surplus_loads]
+    provides: grid_charge
+    settings:
+      previous_input: surplus_loads
+      limit_input: quarterpeak_limit
+      peak_input: quarterpeak_grid
+      grid_device: grid
+      surplus_input: solar_surplus
+      tariff_input: current_tariff
+      mode_entity: mode
+      policy_entity: policy
+  plan_charge:
+    mode: on
+    n_ticks: 1
+    input: [measurements, quarterpeak_limit, quarterpeak_grid, battery_plan, grid_charge]
+    provides: plan_charge
+    settings:
+      previous_input: grid_charge
+      limit_input: quarterpeak_limit
+      peak_input: quarterpeak_grid
+      grid_device: grid
+      plan_input: battery_plan
+
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+actors:
+  quarterpeak_hass:
+    mode: on
+    n_ticks: 1
+    input: [quarterpeak_grid, quarterpeak_home]
+    provides: quarterpeak_hass
+  cost_hass:
+    mode: on
+    n_ticks: 6
+    input: [cost]
+    provides: cost_hass
+    settings:
+      day_entity: sensor.ems_cost_day
+      month_entity: sensor.ems_cost_month
+  bill_hass:
+    mode: on
+    n_ticks: 6
+    input: [bill]
+    provides: bill_hass
+    settings:
+      electricity_variable_entity: sensor.ems_bill_elek_variable
+      electricity_all_in_entity: sensor.ems_bill_elek_all_in
+      gas_variable_entity: sensor.ems_bill_gas_variable
+      gas_all_in_entity: sensor.ems_bill_gas_all_in
+  device_commands:
+    mode: observe
+    n_ticks: 1
+    input: [plan_charge]
+    provides: device_commands
+    settings:
+      prefix: energy_action
+      state_entity: sensor.ems_balance_state
+  result_log:
+    mode: on
+    n_ticks: 12
+    input: [measurements, current_tariff, solar_surplus, solar_forecast, quarterpeak_limit, quarterpeak_grid, quarterpeak_home, quarterpeak_guard, surplus_loads, grid_charge, plan_charge]
+    provides: result_log
+    settings:
+      file: db_persistent/energy_results.jsonl
+      max_mb: 5

@@ -20,9 +20,9 @@ Public API:
       ``max(peak_floor, limit - guard_margin)``.
       It sits a little below the limit, so the protection reacts before the limit is reached.
     - ``enter``: ``enter_ratio * guard``.
-      ``peak_guard`` starts protecting when the predicted quarter average reaches this.
+      ``quarterpeak_guard`` starts protecting when the predicted quarter average reaches this.
     - ``release``: ``release_ratio * guard``.
-      ``peak_guard`` stops protecting when the predicted quarter average falls to this or below.
+      ``quarterpeak_guard`` stops protecting when the predicted quarter average falls to this or below.
       It is lower than ``enter``, so the protection does not switch on and off around one value.
 
     Example with ``limit`` 5.0, ``guard_margin`` 0.2, ``enter_ratio`` 0.90, ``release_ratio`` 0.80:
@@ -32,17 +32,13 @@ Settings:
 
   - All required, no defaults:
 
-    - ``device``: the topology device that carries the measured peaks
-    - ``entities``:
-
-      - ``mode``: name of the entity that selects the limit
-      - ``preset``: name of the entity with the preset limit in kW
-    - ``thresholds``:
-
-      - ``peak_floor``: the lowest limit and guard in kW
-      - ``guard_margin``: how far the guard sits below the limit in kW
-      - ``enter_ratio``: protection starts at this fraction of the guard
-      - ``release_ratio``: protection ends at this fraction of the guard
+    - ``grid_device``: the topology device that carries the measured peaks
+    - ``mode_entity``: name of the entity that selects the limit
+    - ``preset_entity``: name of the entity with the preset limit in kW
+    - ``peak_floor``: the lowest limit and guard in kW
+    - ``guard_margin``: how far the guard sits below the limit in kW
+    - ``enter_ratio``: protection starts at this fraction of the guard
+    - ``release_ratio``: protection ends at this fraction of the guard
 
   The device fields are fixed:
   ``year_mean`` (rolling year mean of the quarter peaks)
@@ -63,7 +59,7 @@ Behavior:
   - A setting that is missing or not a number counts as mode ``manual_idle``
     and preset ``peak_floor``.
   - The values are only valid for the current tick: the mode, the preset and the peaks can change.
-    ``peak_guard`` reads them every tick, so no rule keeps an old limit.
+    ``quarterpeak_guard`` reads them every tick, so no rule keeps an old limit.
 """
 
 # =============================================================================
@@ -73,7 +69,7 @@ Behavior:
 from __future__ import annotations
 
 import math
-from typing import Any, ClassVar
+from typing import ClassVar
 
 # OWN MODULES
 from core import AppContext
@@ -94,10 +90,11 @@ class QuarterpeakLimit(Rule):
   Attributes:
     _SETTINGS: ClassVar. Supported setting names.
     _SOURCES_PER_MODE: ClassVar. For each mode, the device field its limit follows, or None for the preset setting.
-    _ENTITY_KEYS: ClassVar. Required names of the entities in the ``entities`` group.
-    _THRESHOLD_KEYS: ClassVar. Required numbers in the ``thresholds`` group: floor and margin in kW, and two ratios.
+    _ENTITY_KEYS: ClassVar. Required setting keys of the named entities, with the key each has in ``_names``.
+    _THRESHOLD_KEYS: ClassVar. Required numbers: floor and margin in kW, and two ratios.
     _numbers: Internal. Validated numeric setting values.
-    _names: Internal. Validated topology names for settings and the rolling mean."""
+    _names: Internal. Validated topology names for settings and the rolling mean.
+  """
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Class-level constants
@@ -107,9 +104,9 @@ class QuarterpeakLimit(Rule):
     "quarter_peak_year": "year_mean",
     "quarter_peak_month": "month_peak",
   }
-  _ENTITY_KEYS: ClassVar[tuple[str, ...]] = ("mode", "preset")
+  _ENTITY_KEYS: ClassVar[dict[str, str]] = {"mode_entity": "mode", "preset_entity": "preset"}
   _THRESHOLD_KEYS: ClassVar[tuple[str, ...]] = ("peak_floor", "guard_margin", "enter_ratio", "release_ratio")
-  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"device", "entities", "thresholds"})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"grid_device", *_ENTITY_KEYS, *_THRESHOLD_KEYS})
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Configuration and initialization
@@ -125,64 +122,47 @@ class QuarterpeakLimit(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: An input, setting, or device is invalid."""
+      ValueError: An input, setting, or device is invalid.
+    """
     super().__init__(config, tick_seconds, model, ctx, store)
     where = f"calculators.{self.name}"
     problems: list[str] = []
     if len(self.config.input) != 1:
       problems.append(f"{where}.input: needs exactly one input, the measurements")
-    thresholds = self._group("thresholds", self._THRESHOLD_KEYS, f"{where}.settings", problems)
     self._numbers: dict[str, float] = {}
     for key in self._THRESHOLD_KEYS:
-      value = thresholds.get(key)
+      value = self._settings.get(key)
       if value is None:
-        problems.append(f"{where}.settings.thresholds.{key}: required")
+        problems.append(f"{where}.settings.{key}: required")
       elif not is_number(value, minimum=0):
-        problems.append(f"{where}.settings.thresholds.{key}: must be a number of at least 0")
+        problems.append(f"{where}.settings.{key}: must be a number of at least 0")
       self._numbers[key] = float(value) if is_number(value) else 0.0
-    entities = self._group("entities", self._ENTITY_KEYS, f"{where}.settings", problems)
     self._names: dict[str, str] = {}
-    for key in self._ENTITY_KEYS:
-      value = entities.get(key)
+    for key, name in self._ENTITY_KEYS.items():
+      value = self._settings.get(key)
       if not isinstance(value, str) or not value:
-        problems.append(f"{where}.settings.entities.{key}: required")
+        problems.append(f"{where}.settings.{key}: required")
       elif value not in self._model.settings:
-        problems.append(f"{where}.settings.entities.{key}: {value} is not in the settings")
-      self._names[key] = value if isinstance(value, str) else ""
-    device = self._settings.get("device")
+        problems.append(f"{where}.settings.{key}: {value} is not in the settings")
+      self._names[name] = value if isinstance(value, str) else ""
+    device = self._settings.get("grid_device")
     if not isinstance(device, str) or not device:
-      problems.append(f"{where}.settings.device: required")
+      problems.append(f"{where}.settings.grid_device: required")
     elif device not in self._model.devices:
-      problems.append(f"{where}.settings.device: {device} is not a device of the topology")
+      problems.append(f"{where}.settings.grid_device: {device} is not a device of the topology")
     self._names["device"] = device if isinstance(device, str) else ""
     if problems:
       raise ValueError("; ".join(problems))
 
-  def _group(self, name: str, keys: tuple[str, ...], where: str, problems: list[str]) -> dict[str, Any]:
-    """Return one settings group, recording a group that is not a mapping or has unknown keys.
-
-    Args:
-      name: Name of the group.
-      keys: The keys the group accepts.
-      where: Path of the settings in messages.
-      problems: List to which problems are appended.
-
-    Returns:
-      The group, empty when it is not a mapping."""
-    group = self._settings.get(name)
-    if not isinstance(group, dict):
-      problems.append(f"{where}.{name}: required, a mapping of {', '.join(keys)}")
-      return {}
-    unknown = sorted(str(key) for key in group if key not in keys)
-    if unknown:
-      problems.append(f"{where}.{name}: unknown keys {', '.join(unknown)}")
-    return group
-
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Main execution
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def _run(self, state: PipelineState) -> None:
     """Select the current quarter-peak limit and publish its guard, entry, and release levels.
 
     Args:
-      state: Run state of the current pipeline tick."""
+      state: Run state of the current pipeline tick.
+    """
     (measured,) = self._read_inputs_or_stop(self.config.input[0])
     numbers, settings = self._numbers, measured["settings"]
     mode = settings.get(self._names["mode"])
@@ -196,6 +176,9 @@ class QuarterpeakLimit(Rule):
     guard = max(numbers["peak_floor"], limit - numbers["guard_margin"])
     self._store_result({"limit": limit, "guard": guard, "enter": numbers["enter_ratio"] * guard, "release": numbers["release_ratio"] * guard})
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Local helper methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def _preset(self, text: str | None) -> float:
     """Convert a preset setting to a non-negative kW limit.
 
@@ -203,7 +186,8 @@ class QuarterpeakLimit(Rule):
       text: Preset setting text, or None when unavailable.
 
     Returns:
-      The finite non-negative preset value, or the configured default."""
+      The finite non-negative preset value, or the configured default.
+    """
     try:
       value = float(text or "")
     except ValueError:

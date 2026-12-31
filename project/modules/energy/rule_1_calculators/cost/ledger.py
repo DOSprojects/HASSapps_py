@@ -53,7 +53,8 @@ class Totals:
     unpriced_kwh: Grid energy whose price was unavailable, in kWh.
     cost: Import cost minus export income, in the configured currency.
     savings_pv: Savings attributable to PV compared with no PV or battery.
-    savings_battery: Savings attributable to the battery compared with no battery."""
+    savings_battery: Savings attributable to the battery compared with no battery.
+  """
 
   FIELDS: ClassVar[tuple[str, ...]] = ("import_kwh", "export_kwh", "home_kwh", "pv_kwh", "unpriced_kwh", "cost", "savings_pv", "savings_battery")
 
@@ -66,8 +67,15 @@ class Totals:
   savings_pv: float = 0.0
   savings_battery: float = 0.0
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Public methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def to_state(self) -> dict[str, float]:
-    """Return the sums as a JSON-compatible mapping."""
+    """Return the sums as a JSON-compatible mapping.
+
+    Returns:
+      dict[str, float]: Sum per field.
+    """
     return {field.name: getattr(self, field.name) for field in fields(self)}
 
   @classmethod
@@ -78,7 +86,8 @@ class Totals:
       state: Previously serialized totals mapping.
 
     Returns:
-      A totals instance populated with valid numeric fields."""
+      A totals instance populated with valid numeric fields.
+    """
     values = state if isinstance(state, Mapping) else {}
     return cls(**{name: float(values[name]) if is_number(values.get(name)) else 0.0 for name in cls.FIELDS})
 
@@ -92,13 +101,15 @@ class CostLedger:
     month: Totals for the current local calendar month.
     _day_key: Internal. Calendar-day key currently represented by ``day``.
     _month_key: Internal. Calendar-month key currently represented by ``month``.
-    _last: Internal. Timestamp of the previous reading."""
+    _last: Internal. Timestamp of the previous reading.
+  """
 
   def __init__(self, max_gap: int = 300) -> None:
     """Create an empty daily and monthly ledger.
 
     Args:
-      max_gap: Longest interval in seconds that a reading may represent; longer gaps are ignored."""
+      max_gap: Longest interval in seconds that a reading may represent; longer gaps are ignored.
+    """
     self.max_gap = max_gap
     self.day = Totals()
     self.month = Totals()
@@ -130,7 +141,8 @@ class CostLedger:
       export_price: Export price per kWh, or None when unavailable.
 
     Returns:
-      True when a calendar-day or calendar-month rollover reset totals."""
+      True when a calendar-day or calendar-month rollover reset totals.
+    """
     rolled = self._roll(moment)
     previous, self._last = self._last, moment
     values = (grid_in, grid_out, home, pv)
@@ -165,7 +177,8 @@ class CostLedger:
       moment: Local timestamp used to determine the calendar keys.
 
     Returns:
-      True when an existing day or month total was rolled over."""
+      True when an existing day or month total was rolled over.
+    """
     day, month = moment.strftime("%Y-%m-%d"), moment.strftime("%Y-%m")
     rolled = False
     if month != self._month_key:
@@ -179,7 +192,11 @@ class CostLedger:
     return rolled
 
   def to_state(self) -> dict[str, Any]:
-    """Return the ledger as a JSON-compatible mapping."""
+    """Return the ledger as a JSON-compatible mapping.
+
+    Returns:
+      dict[str, Any]: Day and month keys and totals.
+    """
     return {"day_key": self._day_key, "month_key": self._month_key, "day": self.day.to_state(), "month": self.month.to_state()}
 
   def load_state(self, state: Any, moment: datetime) -> bool:
@@ -190,7 +207,8 @@ class CostLedger:
       moment: Current local timestamp.
 
     Returns:
-      True when the stored structure is usable; invalid structure leaves the ledger empty."""
+      True when the stored structure is usable; invalid structure leaves the ledger empty.
+    """
     if not isinstance(state, Mapping) or not isinstance(state.get("day_key"), str) or not isinstance(state.get("month_key"), str):
       return False
     if state["month_key"] == moment.strftime("%Y-%m"):

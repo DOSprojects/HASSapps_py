@@ -67,12 +67,20 @@ class Status:
 
   @property
   def retry(self) -> int:
-    """Return the number of failed request attempts."""
+    """Return the number of failed request attempts.
+
+    Returns:
+      int: Failed request attempts.
+    """
     return self.n_retries
 
   @property
   def reconn(self) -> int:
-    """Return the number of reconnect cycles."""
+    """Return the number of reconnect cycles.
+
+    Returns:
+      int: Reconnect cycles.
+    """
     return self.n_reconnect
 
 
@@ -110,6 +118,9 @@ class Connection:
       fail_after: Failures before backoff starts.
       reconnect_each_request: Close the socket after each request.
       request_gap: Minimum pause between the end of one request and the start of the next, in seconds.
+
+    Raises:
+      ValueError: The host, port, device, retry or backoff settings are invalid.
     """
     if not host or not 0 < port < 65536:
       raise ValueError("Modbus requires valid host and port")
@@ -146,12 +157,20 @@ class Connection:
     self._drop()
 
   def status(self) -> Status:
-    """Return connection status and retry counters."""
+    """Return connection status and retry counters.
+
+    Returns:
+      Status: Snapshot of the connection health.
+    """
     up = self._client is not None and self._client.connected
     return Status("up" if up else "down", self._n_retries, self._n_reconnect)
 
   def counters(self) -> dict[str, int]:
-    """Return retry and reconnect totals."""
+    """Return retry and reconnect totals.
+
+    Returns:
+      dict[str, int]: Totals under the keys ``retry`` and ``reconn``.
+    """
     return {"retry": self._n_retries, "reconn": self._n_reconnect}
 
   async def read_registers(self, function: int, first: int, last: int) -> list[int]:
@@ -162,6 +181,9 @@ class Connection:
       first: First register address.
       last: Inclusive last register address.
 
+    Returns:
+      list[int]: The register values in address order.
+
     Raises:
       ModbusError: On an invalid range, a transport failure, or a device error.
     """
@@ -170,7 +192,14 @@ class Connection:
       raise ModbusError("invalid register range or function code")
 
     async def operation(client: AsyncModbusTcpClient) -> Any:
-      """Read the register range with the holding or input function."""
+      """Read the register range with the holding or input function.
+
+      Args:
+        client: Connected Modbus client.
+
+      Returns:
+        Any: The response of the client.
+      """
       read = client.read_holding_registers if function == 3 else client.read_input_registers
       return await read(first, count=count, device_id=self.device_id)
 
@@ -195,7 +224,14 @@ class Connection:
       raise ModbusError("invalid register write")
 
     async def operation(client: AsyncModbusTcpClient) -> Any:
-      """Write one register or a block of registers."""
+      """Write one register or a block of registers.
+
+      Args:
+        client: Connected Modbus client.
+
+      Returns:
+        Any: The response of the client.
+      """
       if len(words) == 1:
         return await client.write_register(address, words[0], device_id=self.device_id)
       return await client.write_registers(address, words, device_id=self.device_id)
@@ -216,7 +252,14 @@ class Connection:
       raise ModbusError("invalid coil address")
 
     async def operation(client: AsyncModbusTcpClient) -> Any:
-      """Write one coil."""
+      """Write one coil.
+
+      Args:
+        client: Connected Modbus client.
+
+      Returns:
+        Any: The response of the client.
+      """
       return await client.write_coil(address, value, device_id=self.device_id)
 
     await self._request(operation)
@@ -228,6 +271,12 @@ class Connection:
 
     Args:
       operation: Coroutine function that sends one request with the connected client.
+
+    Returns:
+      Any: The response of the operation.
+
+    Raises:
+      ModbusError: Waiting for the connection timed out, a retry is still pending, or every attempt failed.
     """
     wait = (self.timeout * 2 + self.retry_delay) * (self.retries + 1)
     try:
@@ -283,6 +332,12 @@ class Connection:
 
     Args:
       operation: Coroutine function that sends one request with the connected client.
+
+    Returns:
+      Any: The validated response of the operation.
+
+    Raises:
+      ModbusError: The connection failed, the request timed out or failed, or the device answered with an error.
     """
     try:
       async with asyncio.timeout(self.timeout * 2):

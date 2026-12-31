@@ -33,10 +33,10 @@ async def write_bytes(
   """Write the pipeline data to the port; text is sent as UTF-8.
 
   Args:
-    connection (SerialConnection): Serial connection to write to.
-    state (PipelineState): Pipeline state whose data is sent.
-    timeout (float): Seconds to wait for the write.
-    stop_type (StopType): Stop type when the data is not bytes or text, or the write fails.
+    connection: Serial connection to write to.
+    state: Pipeline state whose data is sent.
+    timeout: Seconds to wait for the write.
+    stop_type: Stop type when the data is not bytes or text, or the write fails.
 
   Raises:
     PipelineStop: When the data has the wrong type or the write fails.
@@ -62,10 +62,10 @@ async def read_line(
   """Read one line from the port and replace the pipeline data with its text.
 
   Args:
-    connection (SerialConnection): Serial connection to read from.
-    state (PipelineState): Pipeline state that receives the line.
-    timeout (float): Seconds to wait for a full line.
-    stop_type (StopType): Stop type when the read fails.
+    connection: Serial connection to read from.
+    state: Pipeline state that receives the line.
+    timeout: Seconds to wait for a full line.
+    stop_type: Stop type when the read fails.
 
   Raises:
     PipelineStop: When the read fails or times out.

@@ -64,7 +64,8 @@ class _Topic:
     name (str): Event name suffix.
     topic (str): MQTT topic filter.
     min_interval (float): Minimum seconds between accepted messages.
-    accept (Accept | None): Optional predicate for the topic and raw payload."""
+    accept (Accept | None): Optional predicate for the topic and raw payload.
+  """
 
   name: str
   topic: str
@@ -104,6 +105,9 @@ class MqttClient:
       retry_max: Maximum reconnect backoff in seconds.
       retry_stable: Healthy duration before backoff reset, in seconds.
       keep_alive: MQTT keep-alive interval in seconds.
+
+    Raises:
+      ValueError: The host, port or keep-alive is invalid, or the retry values are negative or not ordered.
     """
     host = host.strip()
     host = re.sub(r"^[a-z]+://", "", host, flags=re.IGNORECASE).rstrip("/")
@@ -143,6 +147,9 @@ class MqttClient:
       topic: MQTT topic or filter.
       min_interval: Minimum seconds between accepted messages; 0 accepts every message.
       accept: Optional predicate for the topic and raw payload; it runs in the receive loop, so keep it cheap.
+
+    Raises:
+      ValueError: The topic is empty, ``min_interval`` is negative, or the name is already registered.
     """
     if not topic or min_interval < 0:
       raise ValueError(f"MQTT topic {name} has invalid topic or min_interval")
@@ -168,6 +175,9 @@ class MqttClient:
 
     Args:
       topic: MQTT topic filter.
+
+    Returns:
+      bool: True when a registration uses the filter.
     """
     return any(registered.topic == topic for registered in self.topics.values())
 
@@ -287,6 +297,9 @@ class TrigMqtt(TrigEvent):
 
     Args:
       app: App that owns the trigger.
+
+    Returns:
+      MqttClient | None: The client, or None when MQTT is not started.
     """
     return app.ctx.engine.integrations.get("mqtt")
 
@@ -321,6 +334,9 @@ def _topic_matches(filter_: str, topic: str) -> bool:
   Args:
     filter_: MQTT subscription filter.
     topic: MQTT topic or filter.
+
+  Returns:
+    bool: True when the topic matches the filter.
   """
   filter_parts = filter_.split("/")
   topic_parts = topic.split("/")
@@ -341,6 +357,10 @@ async def publish(client: MqttClient, topic: str, payload: str | bytes, *, retai
     payload: Message payload bytes.
     retain: Whether the broker retains the message.
     qos: MQTT quality-of-service level.
+
+  Raises:
+    ValueError: The topic is empty or holds a wildcard, or ``qos`` is not 0, 1 or 2.
+    RuntimeError: MQTT is not connected.
   """
   if not topic or "+" in topic or "#" in topic:
     raise ValueError("MQTT publish topic must not contain wildcards")
@@ -358,6 +378,13 @@ def start_from_config(engine: Engine, store: ProjectStore) -> MqttClient:
   Args:
     engine: Runtime engine receiving events and health updates.
     store: Project configuration and resolved secrets.
+
+  Returns:
+    MqttClient: The started client.
+
+  Raises:
+    ValueError: The ``integrations.mqtt`` section or one of its required keys is missing, or a value is invalid.
+    RuntimeError: The MQTT integration is already started.
   """
   config = store.config.get("integrations", {}).get("mqtt")
   if not isinstance(config, dict):

@@ -52,7 +52,8 @@ class ProcTolerance:
     value: Reference value; None until the first value arrives.
     confirmed: Whether a value has passed the gate.
     candidate: Latest rejected value that may start a real change; None when there is none.
-    streak: Number of consecutive agreeing rejected values, including the candidate."""
+    streak: Number of consecutive agreeing rejected values, including the candidate.
+  """
 
   tolerance: float
   input: float | None = None
@@ -67,7 +68,8 @@ class ProcTolerance:
     """Check the configuration.
 
     Raises:
-      ValueError: ``agree`` is less than one."""
+      ValueError: ``agree`` is less than one.
+    """
     if self.agree < 1:
       raise ValueError("agree must be at least 1")
 
@@ -79,7 +81,8 @@ class ProcTolerance:
       stop_type: Overrides the configured stop type.
 
     Raises:
-      PipelineStop: The input is not a number, is the first value, or is a rejected value."""
+      PipelineStop: The input is not a number, is the first value, or is a rejected value.
+    """
     if self.tolerance == 0:
       return
     raw = self.input if self.input is not None else state.data
@@ -132,5 +135,6 @@ def in_tolerance(tolerance: float, *, agree: int = 2, value: float | None = None
     ProcTolerance: Gate to call with the pipeline state; it holds its own state, so use one per signal.
 
   Raises:
-    ValueError: ``agree`` is less than one."""
+    ValueError: ``agree`` is less than one.
+  """
   return ProcTolerance(tolerance=tolerance, input=value, stop_type=stop_type, agree=agree)

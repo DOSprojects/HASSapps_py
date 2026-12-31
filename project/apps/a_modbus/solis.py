@@ -85,7 +85,7 @@ PV_AC_FIELDS: tuple[Field, ...] = (
   (3, "u16", 0.1, 1, "sensor.solis_pv_dc1_current"),
   (5, "u16", 0.1, 1, "sensor.solis_pv_dc2_voltage"),
   (7, "u16", 0.1, 1, "sensor.solis_pv_dc2_current"),
-  (17, "u32", None, 0, "sensor.solis_pv_dc_power"),
+  (17, "u32", 0.001, 3, "sensor.solis_pv_dc_power"),
   (49, "u16", 0.1, 1, "sensor.solis_inverter_voltage"),
   (55, "u16", 0.1, 1, "sensor.solis_inverter_current"),
   (61, "s32", 0.001, 3, "sensor.solis_inverter_power_act"),
@@ -282,7 +282,7 @@ class AppSolis(App):
     """Poll the PV totals, inverter status, temperature, frequency and faults (registers 33029 to 33121).
 
     Args:
-      data (dict[str, Any]): Timer payload, unused by this callback.
+      data: Timer payload, unused by this callback.
     """
     conn = self._conn()
     state = steps_base.PipelineState.init_pipeline(self, trigger="energy_status")
@@ -294,7 +294,7 @@ class AppSolis(App):
     """Poll the PV strings and the inverter AC values (registers 33049 to 33084).
 
     Args:
-      data (dict[str, Any]): Timer payload, unused by this callback.
+      data: Timer payload, unused by this callback.
     """
     conn = self._conn()
     state = steps_base.PipelineState.init_pipeline(self, trigger="pv_ac")
@@ -304,23 +304,29 @@ class AppSolis(App):
   async def on_solis_battery_energy(self, data: dict[str, Any]) -> None:  # pylint: disable=unused-argument
     """Poll the battery, home, backup, grid power and energy totals (registers 33133 to 33180).
 
-    The battery power is signed with the battery direction register.
+    The battery direction is published as 1 (discharging) or -1 (charging), and the battery power takes that sign.
 
     Args:
-      data (dict[str, Any]): Timer payload, unused by this callback.
+      data: Timer payload, unused by this callback.
     """
     conn = self._conn()
     state = steps_base.PipelineState.init_pipeline(self, trigger="battery_energy")
     if await AppSolis._poll(state, conn, 4, 33133, 33180):
-      direction = 1
+      sign = 1
       for field in BATTERY_FIELDS_BEFORE_POWER:
-        AppSolis._publish(state, (field,))
-        if field[0] == 5 and state.stop == steps_base.StopType.OK:
-          direction = state.data
+        if field[0] != 5:
+          AppSolis._publish(state, (field,))
+          continue
+        with steps_base.section(state, log=True):
+          steps_buffer.set_buffer_pos(state, field[0])
+          _PLAIN[field[1]](state)
+          sign = 1 if state.data else -1
+          state.data = sign
+          steps_entities.set_sensor(state, entity_id=field[4])
       with steps_base.section(state, log=True):
         steps_buffer.set_buffer_pos(state, 33)
         steps_buffer.read_sint32_scale(state, scale=0.001, digits=3)
-        state.data *= direction
+        state.data *= sign
         steps_entities.set_sensor(state, entity_id="sensor.solis_battery_power")
       AppSolis._publish(state, BATTERY_FIELDS_AFTER_POWER)
       self._publish_timestamp()
@@ -329,7 +335,7 @@ class AppSolis(App):
     """Poll the grid voltage, current and power (registers 33251 to 33274).
 
     Args:
-      data (dict[str, Any]): Timer payload, unused by this callback.
+      data: Timer payload, unused by this callback.
     """
     conn = self._conn()
     state = steps_base.PipelineState.init_pipeline(self, trigger="grid")
@@ -340,7 +346,7 @@ class AppSolis(App):
     """Poll the charge schedule: mode bits, charge and discharge currents and times (registers 43110 to 43150).
 
     Args:
-      data (dict[str, Any]): Timer payload, unused by this callback.
+      data: Timer payload, unused by this callback.
     """
     conn = self._conn()
     state = steps_base.PipelineState.init_pipeline(self, trigger="schedule")
@@ -360,7 +366,7 @@ class AppSolis(App):
     Unknown names are ignored; values that are no integer are logged.
 
     Args:
-      data (dict[str, Any]): State change of the command entity; ``new`` holds the command text.
+      data: State change of the command entity; ``new`` holds the command text.
     """
     command = data.get("new")
     if not isinstance(command, str) or ":" not in command:
@@ -387,11 +393,11 @@ class AppSolis(App):
     """Poll registers ``first`` to ``last`` into the buffer of ``state``; a failed poll is logged as a stop of the run.
 
     Args:
-      state (steps_base.PipelineState): State of the run.
-      conn (Connection): Modbus connection.
-      fc (int): Modbus function code.
-      first (int): First register address.
-      last (int): Inclusive last register address.
+      state: State of the run.
+      conn: Modbus connection.
+      fc: Modbus function code.
+      first: First register address.
+      last: Inclusive last register address.
 
     Returns:
       bool: True when the registers were read.
@@ -407,8 +413,8 @@ class AppSolis(App):
     """Decode each field from the buffer and publish it; a failing field is logged and does not stop the others.
 
     Args:
-      state (steps_base.PipelineState): State of the run with the polled buffer.
-      fields (tuple[Field, ...]): Fields to decode and publish.
+      state: State of the run with the polled buffer.
+      fields: Fields to decode and publish.
     """
     for position, kind, scale, digits, entity in fields:
       with steps_base.section(state, log=True):

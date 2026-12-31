@@ -40,7 +40,8 @@ def start_from_config(engine: Engine, store: ProjectStore) -> Mem:
 
   Raises:
     ValueError: The configuration is not a mapping, has unknown keys or a limit is invalid.
-    RuntimeError: The integration is already started."""
+    RuntimeError: The integration is already started.
+  """
   config = store.config.get("integrations", {}).get("mem") or {}
   if not isinstance(config, dict):
     raise ValueError("[integrations.mem] must be a mapping")

@@ -63,10 +63,11 @@ class SolisTests(unittest.IsolatedAsyncioTestCase):
     self.assertEqual(self.states["sensor.solis_battery_power"], 3.0)
     self.server.regs[33135] = 0
     await solis.AppSolis.on_solis_battery_energy(self.app, {})
-    self.assertEqual(self.states["sensor.solis_battery_power"], 0.0)
+    self.assertEqual(self.states["sensor.solis_battery_direction"], -1)
+    self.assertEqual(self.states["sensor.solis_battery_power"], -3.0)
     await solis.AppSolis.on_solis_pv_ac(self.app, {})
     self.assertEqual(self.states["sensor.solis_pv_dc1_voltage"], 345.6)
-    self.assertEqual(self.states["sensor.solis_pv_dc_power"], 500)
+    self.assertEqual(self.states["sensor.solis_pv_dc_power"], 0.5)
 
   async def test_energy_status_poll_publishes_totals(self) -> None:
     """Verify the energy status poll decodes 32-bit totals and the inverter status."""

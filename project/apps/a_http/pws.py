@@ -87,7 +87,7 @@ class AppPws(App):
     """Convert the personal weather station payload and publish its measurements.
 
     Args:
-      data (dict[str, Any]): HTTP request payload from the ``pws`` endpoint.
+      data: HTTP request payload from the ``pws`` endpoint.
     """
     state = steps_base.PipelineState.init_pipeline(self, data, trigger="pws")
     state.logger.debug("pws payload: %s", data)

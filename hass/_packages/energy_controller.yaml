@@ -46,6 +46,10 @@ template:
     device_class: energy
     state_class: total_increasing
     unit_of_measurement: kWh
+    attributes:
+      idx: '{{ state_attr("sensor.ems_quart_grid_run", "idx") }}'
+      current: '{{ state_attr("sensor.ems_quart_grid_run", "current") }}'
+      predict: '{{ state_attr("sensor.ems_quart_grid_run", "predict") }}'
   - name: ems_quart_grid_predict
     unique_id: ems_quart_grid_predict
     state: '{{ states("sensor.ems_quart_grid_predict") if has_value("sensor.ems_quart_grid_predict")
@@ -54,6 +58,9 @@ template:
     device_class: power
     state_class: measurement
     unit_of_measurement: kW
+    attributes:
+      l: '{{ state_attr("sensor.ems_quart_grid_predict", "l") }}'
+      a: '{{ state_attr("sensor.ems_quart_grid_predict", "a") }}'
   - name: ems_quart_grid_predict_prev
     unique_id: ems_quart_grid_predict_prev
     state: '{{ states("sensor.ems_quart_grid_predict_prev") if has_value("sensor.ems_quart_grid_predict_prev")
@@ -62,6 +69,9 @@ template:
     device_class: power
     state_class: measurement
     unit_of_measurement: kW
+    attributes:
+      l: '{{ state_attr("sensor.ems_quart_grid_predict_prev", "l") }}'
+      a: '{{ state_attr("sensor.ems_quart_grid_predict_prev", "a") }}'
   - name: ems_quart_home_pwr_mean
     unique_id: ems_quart_home_pwr_mean
     state: '{{ states("sensor.ems_quart_home_pwr_mean") if has_value("sensor.ems_quart_home_pwr_mean")
@@ -78,6 +88,10 @@ template:
     device_class: energy
     state_class: total_increasing
     unit_of_measurement: kWh
+    attributes:
+      idx: '{{ state_attr("sensor.ems_quart_home_run", "idx") }}'
+      current: '{{ state_attr("sensor.ems_quart_home_run", "current") }}'
+      predict: '{{ state_attr("sensor.ems_quart_home_run", "predict") }}'
   - name: ems_quart_home_predict
     unique_id: ems_quart_home_predict
     state: '{{ states("sensor.ems_quart_home_predict") if has_value("sensor.ems_quart_home_predict")
@@ -86,6 +100,9 @@ template:
     device_class: power
     state_class: measurement
     unit_of_measurement: kW
+    attributes:
+      l: '{{ state_attr("sensor.ems_quart_home_predict", "l") }}'
+      a: '{{ state_attr("sensor.ems_quart_home_predict", "a") }}'
   - name: ems_quart_home_predict_prev
     unique_id: ems_quart_home_predict_prev
     state: '{{ states("sensor.ems_quart_home_predict_prev") if has_value("sensor.ems_quart_home_predict_prev")
@@ -94,6 +111,9 @@ template:
     device_class: power
     state_class: measurement
     unit_of_measurement: kW
+    attributes:
+      l: '{{ state_attr("sensor.ems_quart_home_predict_prev", "l") }}'
+      a: '{{ state_attr("sensor.ems_quart_home_predict_prev", "a") }}'
   - name: ems_balance_state
     unique_id: ems_balance_state
     state: '{{ states("sensor.ems_balance_state") if has_value("sensor.ems_balance_state")

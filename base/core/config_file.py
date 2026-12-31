@@ -36,7 +36,7 @@ def app_yaml_path(app_file: str | Path) -> Path:
   """Return the optional YAML file of an app: the app file with the suffix ``.yaml``.
 
   Args:
-    app_file (str | Path): Python file of the app.
+    app_file: Python file of the app.
 
   Returns:
     Path: Path of the YAML file; the file may not exist.
@@ -50,7 +50,7 @@ def load_yaml(path: str | Path) -> dict[str, Any]:
   An empty file is an empty mapping. Only plain YAML is accepted: no Python objects are built. Errors name the file, never the source text.
 
   Args:
-    path (str | Path): YAML file to read.
+    path: YAML file to read.
 
   Returns:
     dict[str, Any]: Parsed top-level mapping.
@@ -85,9 +85,9 @@ def merge_settings(defaults: dict[str, Any], overrides: dict[str, Any], source: 
   typo is an error while the contents of a free-form mapping such as a topology stay open.
 
   Args:
-    defaults (dict[str, Any]): Settings of the app code; they list every top-level key.
-    overrides (dict[str, Any]): Settings read from the YAML file.
-    source (str | Path): Name of the YAML file, used in error messages.
+    defaults: Settings of the app code; they list every top-level key.
+    overrides: Settings read from the YAML file.
+    source: Name of the YAML file, used in error messages.
 
   Returns:
     dict[str, Any]: New merged mapping; the arguments are not changed.

@@ -49,6 +49,8 @@ Behavior:
   - The pump and the UV lamp follow the pump request, the air device follows the air request; a device is only changed when its request changed.
   - A wind sensor that cannot be read is fed to its threshold as 0.0.
   - A failure towards Home Assistant is logged as a warning; ``on_hass_retry`` publishes again until the first publication succeeded.
+  - The link ``rflink`` of the health report shows the last RF command: ok when the RFLink service accepted it, failed with the error when the call raised or timed out.
+    The service gives no sign that the gateway received the command, so a gateway that is unplugged can still show ok.
 """
 
 # =============================================================================
@@ -72,6 +74,7 @@ from modules.steps import steps_base, steps_conversion, steps_entities, steps_si
 # GLOBALS
 # =============================================================================
 RF_TIMEOUT = 10.0
+RF_LINK = "rflink"
 CONTROLLER_STATES = ("off", "manual", "auto")
 SCHEDULE_KEYS = ("pump_start", "pump_end", "air_start", "air_end")
 WIND_KEYS = ("pws_speed", "pws_gust", "meteo_speed", "meteo_gust")
@@ -193,6 +196,7 @@ class AppDevices(App):
       )
       self.add_handle(f"{spec['name']}_command", TrigState(spec["command"]), partial(AppDevices.on_device_command, name=spec["name"]))
       self.add_handle(f"{spec['name']}_update", TrigEvery(spec["offset"], spec["interval"]), partial(AppDevices.on_device_update, name=spec["name"]))
+    self.ctx.link.expect(RF_LINK)
     self.ctx.state["devices"] = devices
     controller = settings["controller"]
     self.ctx.state["controller"] = {"state": "auto", "pump_auto": None, "air_auto": None, **{key: controller[key] for key in SCHEDULE_KEYS}}
@@ -211,7 +215,7 @@ class AppDevices(App):
     A failure is logged and `on_hass_retry` tries again.
 
     Args:
-      _ (dict[str, Any]): Event payload, unused.
+      _: Event payload, unused.
     """
     try:
       for device in self.ctx.state["devices"].values():
@@ -226,7 +230,7 @@ class AppDevices(App):
     """Publish the devices again until the first publication succeeded.
 
     Args:
-      _ (dict[str, Any]): Timer payload, unused.
+      _: Timer payload, unused.
     """
     if not self.ctx.state.get("hass_published", False):
       await self.on_hass_started({})
@@ -235,7 +239,7 @@ class AppDevices(App):
     """Publish the state of one device; a failure is logged.
 
     Args:
-      _ (dict[str, Any]): Timer payload, unused.
+      _: Timer payload, unused.
       name: Device name.
     """
     try:
@@ -247,7 +251,7 @@ class AppDevices(App):
     """Pass a command from the command entity of a device to the device.
 
     Args:
-      data (dict[str, Any]): State change of the command entity; the command is in `new`.
+      data: State change of the command entity; the command is in `new`.
       name: Device name.
     """
     device = self.ctx.state["devices"][name]
@@ -263,7 +267,7 @@ class AppDevices(App):
     The command is `state:off|manual|auto` or one of `pump_start`, `pump_end`, `air_start`, `air_end` with an HHMM value, for example `pump_start:730`.
 
     Args:
-      data (dict[str, Any]): State change of the controller command entity.
+      data: State change of the controller command entity.
     """
     command = data.get("new")
     self.logger.debug("controller command: %r", command)
@@ -291,7 +295,7 @@ class AppDevices(App):
     The pump and UV lamp follow the pump request, the air device follows the air request; a device is only changed when its request changed.
 
     Args:
-      _ (dict[str, Any]): Timer payload, unused.
+      _: Timer payload, unused.
     """
     config = self.ctx.config.settings["controller"]
     runtime = self.ctx.state["controller"]
@@ -367,7 +371,17 @@ class AppDevices(App):
 
     Args:
       payload: RFLink `device_id` and `command`.
+
+    Raises:
+      TimeoutError: The service call took longer than the configured timeout.
+      HassError: Home Assistant rejected the call.
+      OSError: The connection failed.
     """
     timeout = float(self.ctx.config.settings["rf_timeout"])
     self.logger.debug("rf send: device_id=%s command=%s", payload["device_id"], payload["command"])
-    await asyncio.wait_for(self.hass.services.rflink.send_command(device_id=payload["device_id"], command=payload["command"]), timeout)
+    try:
+      await asyncio.wait_for(self.hass.services.rflink.send_command(device_id=payload["device_id"], command=payload["command"]), timeout)
+    except (TimeoutError, HassError, OSError) as error:
+      self.ctx.link.fail(RF_LINK, f"{type(error).__name__}: {error}" if str(error) else type(error).__name__)
+      raise
+    self.ctx.link.ok(RF_LINK)

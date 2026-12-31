@@ -50,7 +50,8 @@ async def write_data(
     stop_type: Stop type when the data cannot be published or the publish fails.
 
   Raises:
-    PipelineStop: When the data type is invalid, the publish is rejected, fails or times out."""
+    PipelineStop: When the data type is invalid, the publish is rejected, fails or times out.
+  """
   data = state.data
   if isinstance(data, str | bytes):
     payload = data

@@ -33,8 +33,8 @@ def _link_health(state: PipelineState, conn: Connection) -> Iterator[None]:
   connection that was already failing is marked ``repeated``.
 
   Args:
-    state (PipelineState): State of the run.
-    conn (Connection): Connection used by the request.
+    state: State of the run.
+    conn: Connection used by the request.
 
   Raises:
     ModbusError: Re-raised after it is reported.
@@ -87,6 +87,9 @@ async def read_buffer(
     last: Inclusive last register address.
     state: Pipeline state object.
     stop_type: Pipeline stop classification for failure.
+
+  Raises:
+    PipelineStop: The request failed.
   """
   state.buffer = None
   state.buffer_pos = 0
@@ -130,6 +133,9 @@ async def write_data(
     addr: Modbus address.
     state: Pipeline state object.
     stop_type: Pipeline stop classification for failure.
+
+  Raises:
+    PipelineStop: The data is not an integer 0..65535 (fc 6) or a list of register words (fc 16), or the write failed.
   """
   data: Any = state.data
   valid = (fc == 6 and is_number(data, integer=True, minimum=0, maximum=0xFFFF)) or (
@@ -161,6 +167,9 @@ async def write_bool(
     addr: Modbus address.
     state: Pipeline state object.
     stop_type: Pipeline stop classification for failure.
+
+  Raises:
+    PipelineStop: The data is not a bool, or the write failed.
   """
   if not isinstance(state.data, bool):
     raise PipelineStop(f"write_bool needs a bool, got {state.data!r}", stop_type)

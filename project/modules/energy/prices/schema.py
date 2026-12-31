@@ -24,7 +24,7 @@ Settings:
   - One version holds the prices that apply from its ``from`` date (``YYYY-MM-DD``, normally the first of a month).
     Electricity and gas each have their own versions.
   - ``calendar``: per weekday, ``WINDOWS`` low tariff windows; a window with empty ``start`` and ``end`` is not used.
-  - ``usage``: undated meter readings, injection, capacity, gas volume and inverter size.
+  - ``usage``: undated meter readings, injection, the minimum billed capacity (``capacity_kw``, in kW), gas volume and inverter size.
   - The VAT is a percentage on each dated version.
 
 Behavior:
@@ -48,7 +48,7 @@ from typing import Any
 from core.utils import is_number
 from core.utils_time import is_date_text
 
-from ..rule_1_calculators.tariff.schedule import DAY_NAMES
+from ..rule_1_calculators.current_tariff.schedule import DAY_NAMES
 
 # =============================================================================
 # GLOBALS
@@ -88,13 +88,18 @@ class PriceError(ValueError):
   """A price document failed validation.
 
   Attributes:
-    problems: Every problem found, one text each."""
+    problems: Every problem found, one text each.
+  """
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def __init__(self, problems: list[str]) -> None:
     """Keep the problems and summarize the first ones in the message.
 
     Args:
-      problems: The problems to keep."""
+      problems: The problems to keep.
+    """
     super().__init__("; ".join(problems[:5]))
     self.problems = problems
 
@@ -103,25 +108,38 @@ class PriceError(ValueError):
 # FUNCTIONS
 # =============================================================================
 def empty_calendar() -> dict[str, list[dict[str, str]]]:
-  """Return a calendar without any low tariff window."""
+  """Return a calendar without any low tariff window.
+
+  Returns:
+    dict[str, list[dict[str, str]]]: Empty windows per weekday.
+  """
   return {day: [{"start": "", "end": ""} for _ in range(WINDOWS)] for day in DAY_NAMES}
 
 def empty_usage() -> dict[str, float]:
-  """Return usage inputs of zero."""
+  """Return usage inputs of zero.
+
+  Returns:
+    dict[str, float]: Zero per usage key.
+  """
   return dict.fromkeys(USAGE_KEYS, 0)
 
 def empty_document() -> dict[str, Any]:
-  """Return a document without versions."""
+  """Return a document without versions.
+
+  Returns:
+    dict[str, Any]: Price document with no versions, an empty calendar and zero usage.
+  """
   return {"schema": SCHEMA, "electricity": [], "gas": [], "calendar": empty_calendar(), "usage": empty_usage()}
 
 def validate_prices(document: Any) -> list[str]:
   """Validate a price document and list every problem.
 
   Args:
-    document (Any): Parsed JSON of the price file.
+    document: Parsed JSON of the price file.
 
   Returns:
-    list[str]: Problems found; empty when the document is valid."""
+    list[str]: Problems found; empty when the document is valid.
+  """
   if not isinstance(document, dict):
     return ["document: must be an object"]
   problems: list[str] = []
@@ -139,7 +157,11 @@ def normalize_prices(document: dict[str, Any]) -> dict[str, Any]:
   """Return the document with its versions sorted by start date; the document must be valid.
 
   Args:
-    document: The price document."""
+    document: The price document.
+
+  Returns:
+    dict[str, Any]: The document with sorted versions.
+  """
   return {
     "schema": SCHEMA,
     "electricity": sorted(document["electricity"], key=lambda version: version["from"]),
@@ -158,7 +180,8 @@ def _check_time(where: str, value: Any, problems: list[str], allow_midnight: boo
     allow_midnight: Whether ``24:00`` is accepted.
 
   Returns:
-    Whether the time is valid."""
+    Whether the time is valid.
+  """
   if allow_midnight and value == "24:00":
     return True
   parts = value.split(":") if isinstance(value, str) else []
@@ -172,7 +195,8 @@ def _check_calendar(raw: Any, problems: list[str]) -> None:
 
   Args:
     raw: The unvalidated value.
-    problems: List to which problems are appended."""
+    problems: List to which problems are appended.
+  """
   if not isinstance(raw, dict):
     problems.append("calendar: must be an object")
     return
@@ -211,7 +235,8 @@ def _check_version(where: str, raw: Any, sections: dict[str, tuple[str, ...]], p
     problems: List to which problems are appended.
 
   Returns:
-    The ``from`` date, or None when invalid."""
+    The ``from`` date, or None when invalid.
+  """
   if not isinstance(raw, dict):
     problems.append(f"{where}: must be an object")
     return None
@@ -241,7 +266,8 @@ def _check_versions(name: str, raw: Any, problems: list[str]) -> None:
   Args:
     name: Name of the result.
     raw: The unvalidated value.
-    problems: List to which problems are appended."""
+    problems: List to which problems are appended.
+  """
   if not isinstance(raw, list):
     problems.append(f"{name}: must be a list")
     return
@@ -262,7 +288,8 @@ def _check_usage(raw: Any, problems: list[str]) -> None:
 
   Args:
     raw: The unvalidated value.
-    problems: List to which problems are appended."""
+    problems: List to which problems are appended.
+  """
   if not isinstance(raw, dict):
     problems.append("usage: must be an object")
     return

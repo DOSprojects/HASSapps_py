@@ -16,8 +16,6 @@ Public API:
   - Events:
 
     - ``fire_event(name, data=None)``: queue a named event; ignored once shutdown has begun
-    - ``add_event_listener(app_name, event_name, callback)``: returns a listener id
-    - ``remove_event_listener(listener_id)``: an unknown id is ignored
   - Triggers: ``schedule_callback(app_name, callback, data)``, ``create_trigger(app, trigger, callback)`` and ``cancel_trigger(app, trigger, handle)``
     delegate to the ``Dispatcher``.
   - ``runtime`` and ``bus``: the shared state and the event bus, see ``engine_services/runtime.py`` and ``engine_services/event_bus.py``.
@@ -32,8 +30,6 @@ Public API:
 
     - ``link``: a ``LinkReporter`` with ``expect``, ``ok``, ``fail``, ``unavailable``, ``reconnect``, ``retry``, ``remove``, ``snapshot`` and
       ``event(name, event, message="")`` (``ok``, ``fail``, ``retry`` or ``reconnect``, for pipeline steps)
-    - ``link_expect``, ``link_ok``, ``link_fail``, ``link_unavailable``, ``link_reconnect``, ``link_retry``, ``link_remove``, ``link_snapshot`` and
-      ``link_event``: the same calls on the engine itself, kept for compatibility
   - ``integrations``: started integrations by name, copied into the state of each app at start.
   - ``failed_apps``: error text by app file that failed to load.
   - ``app_levels``: log level by resolved app file, from runtime.yaml.
@@ -110,7 +106,7 @@ from .entities import Entities
 from .health import AppLockTimeout, LinkReporter
 from .logging import build_app_logger, close_logger, integration_logger
 from .project_store import ProjectStore, SecretError, resolve_secrets
-from .triggers import Callback, TrigEvent, Trigger
+from .triggers import Callback, Trigger
 
 # =============================================================================
 # GLOBALS
@@ -151,8 +147,8 @@ class Engine:
     """Create an engine with project configuration and a shared callback executor.
 
     Args:
-      store (ProjectStore | None): Project configuration and paths; the default store uses the current directory.
-      worker_count (int): Maximum number of worker threads for synchronous callbacks; must be positive.
+      store: Project configuration and paths; the default store uses the current directory.
+      worker_count: Maximum number of worker threads for synchronous callbacks; must be positive.
     """
     self.runtime = Runtime(store or ProjectStore.default("."))
     self.store = self.runtime.store
@@ -170,33 +166,67 @@ class Engine:
 
   @property
   def running(self) -> bool:
-    """bool: True while the engine event loop is processing events."""
+    """Tell whether the engine event loop is processing events.
+
+    Returns:
+      bool: True while the event loop is processing events.
+    """
     return self.runtime.running
 
   @running.setter
   def running(self, value: bool) -> None:
+    """Set the running flag.
+
+    Args:
+      value: True while the event loop is processing events.
+    """
     self.runtime.running = value
 
   @property
   def stopping(self) -> bool:
-    """bool: True once shutdown has begun."""
+    """Tell whether shutdown has begun.
+
+    Returns:
+      bool: True once shutdown has begun.
+    """
     return self.runtime.stopping
 
   @stopping.setter
   def stopping(self, value: bool) -> None:
+    """Set the stopping flag.
+
+    Args:
+      value: True once shutdown has begun.
+    """
     self.runtime.stopping = value
 
   @property
   def app_levels(self) -> dict[Path, str]:
-    """dict[Path, str]: Log level by resolved app file, from runtime.yaml."""
+    """Return the log level by resolved app file, from runtime.yaml.
+
+    Returns:
+      dict[Path, str]: Log level per resolved app file.
+    """
     return self.runtime.app_levels
 
   @app_levels.setter
   def app_levels(self, value: dict[Path, str]) -> None:
+    """Replace the log level by resolved app file.
+
+    Args:
+      value: Log level per resolved app file.
+    """
     self.runtime.app_levels = value
 
   def integration_logger(self, name: str) -> logging.Logger:
-    """Return the log of one integration, ``integrations/<name>.log``."""
+    """Return the log of one integration, ``integrations/<name>.log``.
+
+    Args:
+      name: Integration name.
+
+    Returns:
+      logging.Logger: The logger of the integration.
+    """
     return integration_logger(self.store, name)
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -254,9 +284,9 @@ class Engine:
     """Wait for one shutdown step until ``deadline``, and log a warning when it does not finish.
 
     Args:
-      label (str): Name of the step used in the warning.
-      work (Awaitable[Any]): Shutdown step to run.
-      deadline (float): Event loop time at which the step is abandoned; every step gets at least 0.1 s.
+      label: Name of the step used in the warning.
+      work: Shutdown step to run.
+      deadline: Event loop time at which the step is abandoned; every step gets at least 0.1 s.
     """
     remaining = max(deadline - asyncio.get_running_loop().time(), 0.1)
     try:
@@ -277,7 +307,7 @@ class Engine:
     """Apply a queued start, stop, or reload command to an application.
 
     Args:
-      data (dict[str, Any]): Control payload containing string ``app`` and ``action`` values.
+      data: Control payload containing string ``app`` and ``action`` values.
     """
     name = data.get("app")
     action = data.get("action")
@@ -300,8 +330,11 @@ class Engine:
     """Return the ``AppConfig`` of an app type with the settings of its optional YAML file merged over the defaults in code.
 
     Args:
-      app_type (type[App]): App class that supplies the default configuration.
-      file (Path | None): Source file of the app; its sibling ``.yaml`` file holds the overrides. None means no overrides.
+      app_type: App class that supplies the default configuration.
+      file: Source file of the app; its sibling ``.yaml`` file holds the overrides. None means no overrides.
+
+    Returns:
+      AppConfig: The default configuration with the YAML overrides merged in.
 
     Raises:
       ValueError: The YAML file is invalid, has unknown settings, or refers to a secret that is not configured.
@@ -323,8 +356,8 @@ class Engine:
     """Load and register app files; the loader is imported here because it imports the engine.
 
     Args:
-      app_dir (str | Path): Directory that holds the app files.
-      files (list[str]): App files relative to ``app_dir``.
+      app_dir: Directory that holds the app files.
+      files: App files relative to ``app_dir``.
 
     Returns:
       list[App]: The apps that loaded.
@@ -340,9 +373,9 @@ class Engine:
     """Register an application type, create its instance, and run initialization.
 
     Args:
-      name (str): Unique application name used by events, health reports, and control commands.
-      app_type (type[App]): App subclass to instantiate and supervise.
-      file (Path | None): Source file of the app, used for hot reload and the per-file log level.
+      name: Unique application name used by events, health reports, and control commands.
+      app_type: App subclass to instantiate and supervise.
+      file: Source file of the app, used for hot reload and the per-file log level.
 
     Returns:
       App: The initialized application instance.
@@ -366,8 +399,8 @@ class Engine:
     """Create a registered application instance and run its initialization hook under its lock.
 
     Args:
-      name (str): Registered application name.
-      log (bool): Write the ``started`` line; reload passes ``False`` because it logs ``reloaded`` instead.
+      name: Registered application name.
+      log: Write the ``started`` line; reload passes ``False`` because it logs ``reloaded`` instead.
 
     Returns:
       App: The initialized application instance.
@@ -413,8 +446,8 @@ class Engine:
     """Stop an application after its active callback finishes or the lock timeout expires.
 
     Args:
-      name (str): Registered application name.
-      timeout (float | None): Maximum seconds to wait for the application lock; ``None`` waits indefinitely.
+      name: Registered application name.
+      timeout: Maximum seconds to wait for the application lock; ``None`` waits indefinitely.
 
     Raises:
       KeyError: If ``name`` is not registered.
@@ -451,8 +484,8 @@ class Engine:
     """Reload an application from its current source and configuration.
 
     Args:
-      name (str): Registered application name.
-      timeout (float | None): Maximum seconds to wait for the old instance to release its lock.
+      name: Registered application name.
+      timeout: Maximum seconds to wait for the old instance to release its lock.
 
     Returns:
       App: The newly initialized application instance.
@@ -485,45 +518,18 @@ class Engine:
     """Call a function and await its result when it returns an awaitable.
 
     Args:
-      function (Callable[[], Any]): Zero-argument lifecycle function to invoke.
+      function: Zero-argument lifecycle function to invoke.
     """
     result = function()
     if inspect.isawaitable(result):
       await result
 
-  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  # Event listener management
-  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  def add_event_listener(self, app_name: str, event_name: str, callback: Callback) -> int:
-    """Register a callback that receives events with the specified name.
-
-    Args:
-      app_name (str): Running application that owns the listener.
-      event_name (str): Exact event name to match.
-      callback (Callback): Function invoked with the application and event payload.
-
-    Returns:
-      int: Listener identifier accepted by ``remove_event_listener``.
-
-    Raises:
-      RuntimeError: If the application is not registered and running.
-    """
-    return self.bus.add_listener(app_name, TrigEvent(event_name), callback)
-
-  def remove_event_listener(self, listener_id: int) -> None:
-    """Remove one event listener; unknown identifiers are ignored.
-
-    Args:
-      listener_id (int): Identifier returned by ``add_event_listener``.
-    """
-    self.bus.remove_listener(listener_id)
-
   def fire_event(self, name: str, data: dict[str, Any] | None = None) -> None:
     """Queue a named event for dispatch on the engine event loop.
 
     Args:
-      name (str): Event name used to select matching listeners.
-      data (dict[str, Any] | None): Payload passed to callbacks; ``None`` becomes an empty dictionary.
+      name: Event name used to select matching listeners.
+      data: Payload passed to callbacks; ``None`` becomes an empty dictionary.
     """
     self.bus.fire(name, data)
 
@@ -534,8 +540,8 @@ class Engine:
     """Register a callback invoked with each health snapshot.
 
     Args:
-      key (str): Unique hook name; registering it again replaces the previous hook.
-      callback (Callable[[Engine, dict[str, Any]], Any]): Synchronous or asynchronous health-report callback.
+      key: Unique hook name; registering it again replaces the previous hook.
+      callback: Synchronous or asynchronous health-report callback.
     """
     self._health.add_hook(key, callback)
 
@@ -543,7 +549,7 @@ class Engine:
     """Remove a health snapshot hook; unknown names are ignored.
 
     Args:
-      key (str): Hook name previously passed to ``add_health_hook``.
+      key: Hook name previously passed to ``add_health_hook``.
     """
     self._health.remove_hook(key)
 
@@ -551,7 +557,7 @@ class Engine:
     """Execute a health command addressed to an application.
 
     Args:
-      text (str): Command in ``app_name:action`` form, with ``restart`` or ``snapshot`` as the action.
+      text: Command in ``app_name:action`` form, with ``restart`` or ``snapshot`` as the action.
 
     Returns:
       dict[str, Any] | None: The requested snapshot for ``snapshot``; ``None`` for restart, invalid, or unknown commands.
@@ -562,7 +568,7 @@ class Engine:
     """Update the monotonic heartbeat timestamp for a running application.
 
     Args:
-      app (App): Application reporting that it is alive.
+      app: Application reporting that it is alive.
     """
     entry = self.apps.get(app.ctx.name)
     if entry is not None:
@@ -579,7 +585,7 @@ class Engine:
     """Build a health report containing application, callback, and integration-link status.
 
     Args:
-      live (bool | None): Explicit liveness value; ``None`` reports whether the engine is running.
+      live: Explicit liveness value; ``None`` reports whether the engine is running.
 
     Returns:
       dict[str, Any]: Snapshot with liveness, interval in minutes, app rows, callback rows, link rows, and app files that failed to load.
@@ -587,53 +593,15 @@ class Engine:
     return self._health.snapshot(live)
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  # Integration link health management
-  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  def link_expect(self, name: str, expect_every: float | None = None) -> None:
-    """Mark a link as expected; same as ``link.expect``."""
-    self.link.expect(name, expect_every)
-
-  def link_ok(self, name: str, message: str = "") -> None:
-    """Record a successful link check; same as ``link.ok``."""
-    self.link.ok(name, message)
-
-  def link_fail(self, name: str, message: str = "") -> None:
-    """Record a link failure; same as ``link.fail``."""
-    self.link.fail(name, message)
-
-  def link_unavailable(self, name: str, message: str = "") -> None:
-    """Record an unavailable link; same as ``link.unavailable``."""
-    self.link.unavailable(name, message)
-
-  def link_reconnect(self, name: str) -> None:
-    """Record a reconnection attempt; same as ``link.reconnect``."""
-    self.link.reconnect(name)
-
-  def link_retry(self, name: str) -> None:
-    """Record a retry attempt; same as ``link.retry``."""
-    self.link.retry(name)
-
-  def link_event(self, name: str, event: str, message: str = "") -> None:
-    """Record one named link event; same as ``link.event``."""
-    self.link.event(name, event, message)
-
-  def link_remove(self, name: str) -> None:
-    """Remove a link from health tracking; same as ``link.remove``."""
-    self.link.remove(name)
-
-  def link_snapshot(self) -> list[dict[str, Any]]:
-    """Return the link health rows; same as ``link.snapshot``."""
-    return self.link.snapshot()
-  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Callback scheduling and triggers
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def schedule_callback(self, app_name: str, callback: Callback, data: dict[str, Any]) -> None:
     """Queue a callback unless the per-application pending limit has been reached.
 
     Args:
-      app_name (str): Application whose serialized callback queue receives the work.
-      callback (Callback): Function to execute with the application and payload.
-      data (dict[str, Any]): Payload passed to the callback.
+      app_name: Application whose serialized callback queue receives the work.
+      callback: Function to execute with the application and payload.
+      data: Payload passed to the callback.
     """
     self._dispatcher.schedule(app_name, callback, data)
 
@@ -641,9 +609,9 @@ class Engine:
     """Create and start the handle appropriate for a trigger type.
 
     Args:
-      app (App): Application that owns the trigger.
-      trigger (Trigger): Event, state, timer, scheduled, or task trigger definition.
-      callback (Callback): Function invoked when the trigger fires.
+      app: Application that owns the trigger.
+      trigger: Event, state, timer, scheduled, or task trigger definition.
+      callback: Function invoked when the trigger fires.
 
     Returns:
       Any: Listener ID, asyncio task, or task-cancellation pair used as the trigger handle.
@@ -657,9 +625,9 @@ class Engine:
     """Cancel or remove one trigger using the handle returned at creation time.
 
     Args:
-      app (App): Application that owns the trigger.
-      trigger (Trigger): Trigger definition determining handle cleanup.
-      handle (Any): Listener ID, task, or cancellation pair to cancel.
+      app: Application that owns the trigger.
+      trigger: Trigger definition determining handle cleanup.
+      handle: Listener ID, task, or cancellation pair to cancel.
 
     Raises:
       TypeError: If ``trigger`` is not a supported trigger type.

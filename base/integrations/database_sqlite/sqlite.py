@@ -71,10 +71,10 @@ class SqliteBackend(DatabaseBackend):
     """Open the SQLite file.
 
     Args:
-      name (str): Connection name from the configuration.
-      path (Path): SQLite file to open.
-      busy_timeout (float): Seconds to wait on a locked file.
-      pragmas (Sequence[str]): Settings applied after opening, each as ``name=value``, for example ``journal_mode=WAL``.
+      name: Connection name from the configuration.
+      path: SQLite file to open.
+      busy_timeout: Seconds to wait on a locked file.
+      pragmas: Settings applied after opening, each as ``name=value``, for example ``journal_mode=WAL``.
     """
     self.name = name
     self._queue = asyncio.Lock()
@@ -89,10 +89,10 @@ class SqliteBackend(DatabaseBackend):
     """Open the SQLite file of one connection.
 
     Args:
-      name (str): Connection name, used in error messages.
-      options (Mapping[str, Any]): Connection settings: ``path`` (required; relative paths resolve from the project root and their folder is created, for example ``db_sqlite/hassapps.db``), optional ``busy_timeout`` in
+      name: Connection name, used in error messages.
+      options: Connection settings: ``path`` (required; relative paths resolve from the project root and their folder is created, for example ``db_sqlite/hassapps.db``), optional ``busy_timeout`` in
         seconds, and optional ``pragmas``, a list of ``name=value`` strings such as ``journal_mode=WAL`` or ``foreign_keys=ON``.
-      project_root (Path): Project root for relative paths.
+      project_root: Project root for relative paths.
 
     Returns:
       SqliteBackend: The open connection.
@@ -129,9 +129,9 @@ class SqliteBackend(DatabaseBackend):
     """Run a statement that returns no rows, such as INSERT, UPDATE, DELETE, or DDL, and commit it.
 
     Args:
-      sql (str): Statement text with parameter placeholders.
-      params (Sequence[Any] | Mapping[str, Any]): Values bound to the placeholders.
-      timeout (float): Maximum duration of the statement, in seconds.
+      sql: Statement text with parameter placeholders.
+      params: Values bound to the placeholders.
+      timeout: Maximum duration of the statement, in seconds.
 
     Returns:
       int: Row count reported by SQLite; DDL reports -1.
@@ -150,11 +150,11 @@ class SqliteBackend(DatabaseBackend):
     The statement is committed afterwards, so a write that returns rows, such as ``INSERT ... RETURNING``, is persisted.
 
     Args:
-      sql (str): Query text with parameter placeholders.
-      params (Sequence[Any] | Mapping[str, Any]): Values bound to the placeholders.
-      timeout (float): Maximum duration of the query, in seconds.
-      limit (int): Maximum number of rows allowed.
-      max_bytes (int): Maximum size of the text and binary values of all rows together.
+      sql: Query text with parameter placeholders.
+      params: Values bound to the placeholders.
+      timeout: Maximum duration of the query, in seconds.
+      limit: Maximum number of rows allowed.
+      max_bytes: Maximum size of the text and binary values of all rows together.
 
     Returns:
       list[dict[str, Any]]: The result rows.
@@ -181,6 +181,17 @@ class SqliteBackend(DatabaseBackend):
     """Run one blocking function in a worker thread, one statement at a time.
 
     On timeout or cancellation the statement is interrupted and awaited, so the connection is free again when this raises.
+
+    Args:
+      timeout: Seconds to wait for the function.
+      function: Blocking function to run.
+      *args: Arguments passed to the function.
+
+    Returns:
+      Any: The result of the function.
+
+    Raises:
+      TimeoutError: The function did not finish in time.
     """
     async with self._queue:
       task = asyncio.ensure_future(asyncio.to_thread(function, *args))
@@ -246,7 +257,7 @@ def start_from_config(engine: Engine, store: ProjectStore) -> None:
   """Register the ``sqlite`` backend for ``integrations.database``.
 
   Args:
-    engine (Engine): Engine that holds the backend registry.
-    store (ProjectStore): Project configuration; not used, connections open when ``integrations.database`` starts.
+    engine: Engine that holds the backend registry.
+    store: Project configuration; not used, connections open when ``integrations.database`` starts.
   """
   DatabaseManager.register_backend(engine, "sqlite", SqliteBackend.create)

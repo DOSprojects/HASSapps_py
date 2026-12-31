@@ -69,13 +69,15 @@ class Runtime:
     running (bool): True while the engine event loop is processing events.
     stopping (bool): True once shutdown has begun; background loops exit and new work is refused.
     logger (logging.Logger): Engine logger, ``hassapps.engine``.
-    run_logger (logging.Logger): Runtime log of the callbacks, ``hassapps.engine.runtime``; it has its own level."""
+    run_logger (logging.Logger): Runtime log of the callbacks, ``hassapps.engine.runtime``; it has its own level.
+  """
 
   def __init__(self, store: ProjectStore) -> None:
     """Create the empty state of one engine.
 
     Args:
-      store: Project configuration and paths."""
+      store: Project configuration and paths.
+    """
     self.store = store
     self.settings = EngineSettings(store)
     self.apps: dict[str, AppEntry] = {}

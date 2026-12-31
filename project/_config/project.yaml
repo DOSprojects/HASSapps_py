@@ -122,8 +122,8 @@ integrations:
     monitor: {sensor: binary_sensor.hassapps_py_status, command: input_text.hassapps_py_cmd}
     # Systems behind Home Assistant, shown as links in the health report. Every health cycle each entity is read: its state
     # must be one of "up" (default on, online, connected) and, when expect_every is above 0, updated within that many seconds.
-    watch:
-      - {name: rflink, entity: binary_sensor.rflink_gateway, up: [on, online, connected], expect_every: 0}
+    # Example: watch: [{name: rflink, entity: binary_sensor.rflink_gateway, up: [on, online, connected], expect_every: 0}]
+    watch: []
 
   # database: named connections for the database integration. Each connection names a backend (sqlite, from database_sqlite)
   # and its settings; path is relative to the project root (keep it in db_sqlite/, mounted in Docker Compose),

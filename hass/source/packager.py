@@ -50,8 +50,29 @@ def _simple_entities(entity_type, entity_list):
   return result
 
 
+def _attribute_names(name, value):
+  """Validate the attribute names of an ``attributes`` key.
+
+  Args:
+          name: Entity name, for the error message.
+          value: Value of the ``attributes`` key.
+
+  Returns:
+          The attribute names.
+
+  Raises:
+          ValueError: The value is not a list of attribute names.
+  """
+  if not isinstance(value, list) or not all(isinstance(item, str) and item.isidentifier() for item in value):
+    raise ValueError(f"attributes of {name} must be a list of attribute names, the app writes their values")
+  return value
+
+
 def _template_entities(entity_type, entity_list):
   """Convert sensor entities to Home Assistant template data.
+
+  An ``attributes`` list names attributes that the app writes at runtime. The template reads them back from its own state,
+  so a re-render keeps them instead of wiping them.
 
   Args:
           entity_type: Home Assistant template entity domain.
@@ -67,15 +88,13 @@ def _template_entities(entity_type, entity_list):
       "unique_id": name,
       "state": f'{{{{ states("{entity_type}.{name}") if has_value("{entity_type}.{name}") else none }}}}',
     }
-    extra_attributes = {}
     for key, value in attributes.items():
-      if key in _TEMPLATE_ATTRIBUTES:
+      if key == "attributes":
+        elem["attributes"] = {item: f'{{{{ state_attr("{entity_type}.{name}", "{item}") }}}}' for item in _attribute_names(name, value)}
+      elif key in _TEMPLATE_ATTRIBUTES:
         elem[key] = value
       else:
-        warnings.warn(f"Check attribute {key} for entity {name}", stacklevel=3)
-        extra_attributes[key] = value
-    if extra_attributes:
-      elem["attributes"] = extra_attributes
+        warnings.warn(f"Unknown attribute {key} for entity {name}", stacklevel=3)
     result.append(elem)
   return result
 

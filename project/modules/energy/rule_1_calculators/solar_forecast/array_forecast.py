@@ -1,7 +1,7 @@
 """Array forecast: PV array model with sun position, cell temperature and shading.
 
 Gives the cloud-free power of an installation and the effect of clouds and shadows on it.
-It does no weather I/O; ``real_forecast.py`` turns the array into a cloud-based forecast.
+It does no weather I/O and knows nothing of the topology or the forecast; the ``solar_forecast`` rule combines it with ``cloud_forecast.py``.
 
 Public API:
 
@@ -10,6 +10,10 @@ Public API:
     - Power: ``position``, ``power``, ``clear_sky``, ``day_power``
     - Clouds: ``cloud_factor``, ``attenuate``, ``attenuate_shaded``
     - Shading: ``shadows``, ``day_shadows``, ``panel_shadows``, ``day_panel_shadows``
+  - ``SolarPlant``: all arrays of an installation.
+    ``from_devices`` builds it from the ``solar`` and ``inverter`` device configuration;
+    ``clear_sky`` sums the arrays per inverter and limits each sum by the inverter ``power_out_max``;
+    ``cloud_factor`` is the cloud attenuation.
   - ``_Obstruction``, ``_Shadow`` and ``_Geometry``: helpers of the shadow calculation.
 
 Behavior:
@@ -31,10 +35,10 @@ Behavior:
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, tzinfo
-from typing import ClassVar, NamedTuple
+from typing import Any, ClassVar, NamedTuple
 
 # OWN MODULES
 from core.utils import clamp
@@ -45,8 +49,6 @@ from core.utils_time import trunc_to_day
 # =============================================================================
 Point = tuple[float, float]
 Vector = tuple[float, float, float]
-ClearSky = Callable[[int], float]
-"""Cloud-free PV power in kW at a Unix timestamp in seconds."""
 
 
 # =============================================================================
@@ -97,7 +99,8 @@ class SolarArray:
     obstructions (Iterable): Obstructions or six-value tuples.
 
   Raises:
-    ValueError: ``panels_n`` is not positive."""
+    ValueError: ``panels_n`` is not positive.
+  """
 
   _SOLAR_CONSTANT: ClassVar[float] = 1.361
   _DIFFUSE_FRACTION: ClassVar[float] = 0.1
@@ -120,6 +123,9 @@ class SolarArray:
   timezone: tzinfo
   obstructions: tuple[_Obstruction, ...]
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def __init__(
     self,
     latitude: float,
@@ -158,7 +164,8 @@ class SolarArray:
       obstructions: Obstructions or six-value polar tuples.
 
     Raises:
-      ValueError: ``panels_n`` is not positive."""
+      ValueError: ``panels_n`` is not positive.
+    """
     if panels_n <= 0:
       raise ValueError("panels_n must be positive")
     items = tuple(o if isinstance(o, _Obstruction) else _Obstruction.from_polar(*o) for o in obstructions)
@@ -182,14 +189,18 @@ class SolarArray:
     for name, value in values.items():
       object.__setattr__(self, name, value)
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Public methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def position(self, tstamp: float) -> tuple[float, float]:
     """Calculate the sun position seen from the array.
 
     Args:
-      tstamp (float): UTC Unix timestamp.
+      tstamp: UTC Unix timestamp.
 
     Returns:
-      tuple[float, float]: Elevation and azimuth in degrees."""
+      tuple[float, float]: Elevation and azimuth in degrees.
+    """
     moment = datetime.fromtimestamp(tstamp, UTC)
     day_of_year = moment.timetuple().tm_yday
     latitude = self.latitude
@@ -210,12 +221,13 @@ class SolarArray:
     """Calculate the instantaneous PV output in kW.
 
     Args:
-      tstamp (float): UTC Unix timestamp.
-      temp (float): Ambient temperature in degrees Celsius.
+      tstamp: UTC Unix timestamp.
+      temp: Ambient temperature in degrees Celsius.
 
     Returns:
       float: Output in kW, zero when the sun is below the usable horizon or the panel faces away from the sun.
-      The inverter limit is not applied; see :meth:`clear_sky`."""
+      The inverter limit is not applied; see :meth:`clear_sky`.
+    """
     sun_elevation, sun_azimuth = self.position(tstamp)
     if sun_elevation <= 0:
       return 0.0
@@ -233,25 +245,27 @@ class SolarArray:
     return irradiance * self.panel_power * (1 + correction)
 
   def clear_sky(self, tstamp: float) -> float:
-    """Calculate the cloud-free PV power; the bound method is the ``ClearSky`` callable of ``SolarForecast``.
+    """Calculate the cloud-free PV power.
 
     The cell temperature is the rated one and the output is limited by the inverter.
 
     Args:
-      tstamp (float): UTC Unix timestamp in seconds.
+      tstamp: UTC Unix timestamp in seconds.
 
     Returns:
-      float: Power in kW."""
+      float: Power in kW.
+    """
     return clamp(self.power(tstamp, self.panel_temp_rated), 0.0, self.inverter_power)
 
   def day_power(self, tstamp: float) -> tuple[float, list[float]]:
     """Calculate the cloud-free hourly PV output for the local calendar day.
 
     Args:
-      tstamp (float): UTC Unix timestamp that selects the local date.
+      tstamp: UTC Unix timestamp that selects the local date.
 
     Returns:
-      tuple[float, list[float]]: Total and 24 inverter-limited hourly kW values."""
+      tuple[float, list[float]]: Total and 24 inverter-limited hourly kW values.
+    """
     powers = [self.clear_sky(instant.timestamp()) for instant in self._day_instants(tstamp, self.timezone)]
     return sum(powers), powers
 
@@ -260,10 +274,11 @@ class SolarArray:
     """Return the fraction of the cloud-free power that remains at a cloud cover.
 
     Args:
-      percent (float): Cloud cover 0..100.
+      percent: Cloud cover 0..100.
 
     Returns:
-      float: Factor from ``1 - _CLOUD_LOSS`` (overcast) to 1 (clear)."""
+      float: Factor from ``1 - _CLOUD_LOSS`` (overcast) to 1 (clear).
+    """
     return 1 - SolarArray._CLOUD_LOSS * (percent / 100) ** 3
 
   @staticmethod
@@ -271,14 +286,15 @@ class SolarArray:
     """Apply the cloud attenuation model to hourly maximum power.
 
     Args:
-      clouds (Sequence[float]): Cloud percentages 0..100.
-      max_power (Sequence[float]): Cloud-free hourly power in kW.
+      clouds: Cloud percentages 0..100.
+      max_power: Cloud-free hourly power in kW.
 
     Returns:
       tuple[float, list[float]]: Total and attenuated hourly power.
 
     Raises:
-      ValueError: The lengths differ."""
+      ValueError: The lengths differ.
+    """
     if len(clouds) != len(max_power):
       raise ValueError("clouds and max_power must have equal lengths")
     powers = [SolarArray.cloud_factor(cloud) * power for cloud, power in zip(clouds, max_power, strict=True)]
@@ -289,15 +305,16 @@ class SolarArray:
     """Apply cloud attenuation and panel shading to hourly maximum power.
 
     Args:
-      clouds (Sequence[float]): Cloud percentages 0..100.
-      max_power (Sequence[float]): Cloud-free hourly power in kW.
-      shadows (Sequence[Sequence[bool]]): One panel-shading flag list per hour.
+      clouds: Cloud percentages 0..100.
+      max_power: Cloud-free hourly power in kW.
+      shadows: One panel-shading flag list per hour.
 
     Returns:
       tuple[float, list[float]]: Total and adjusted hourly power.
 
     Raises:
-      ValueError: The lengths differ or an hourly shadow list is empty."""
+      ValueError: The lengths differ or an hourly shadow list is empty.
+    """
     if len(clouds) != len(max_power) or len(shadows) != len(max_power):
       raise ValueError("clouds, shadows and max_power must have equal lengths")
     powers = []
@@ -312,10 +329,11 @@ class SolarArray:
     """Calculate each obstruction shaded area at one UTC timestamp.
 
     Args:
-      tstamp (float): UTC Unix timestamp.
+      tstamp: UTC Unix timestamp.
 
     Returns:
-      list[_Shadow]: One result per obstruction."""
+      list[_Shadow]: One result per obstruction.
+    """
     elevation, azimuth = self.position(tstamp)
     return [self._obstruction_shadow(obstruction, elevation, azimuth) for obstruction in self.obstructions]
 
@@ -323,10 +341,11 @@ class SolarArray:
     """Calculate obstruction shadows for each hour of the local calendar day.
 
     Args:
-      tstamp (float): UTC Unix timestamp that selects the local date.
+      tstamp: UTC Unix timestamp that selects the local date.
 
     Returns:
-      list[list[_Shadow]]: 24 lists with the result of :meth:`shadows`."""
+      list[list[_Shadow]]: 24 lists with the result of :meth:`shadows`.
+    """
     return [self.shadows(instant.timestamp()) for instant in self._day_instants(tstamp, self.timezone)]
 
   def panel_shadows(self, tstamp: float) -> list[bool]:
@@ -336,10 +355,11 @@ class SolarArray:
     Panels are arranged in one row.
 
     Args:
-      tstamp (float): UTC Unix timestamp.
+      tstamp: UTC Unix timestamp.
 
     Returns:
-      list[bool]: One flag per panel."""
+      list[bool]: One flag per panel.
+    """
     results = self.shadows(tstamp)
     width, height = self.panel_width, self.panel_height
     total_width = self.panels_n * width
@@ -354,10 +374,11 @@ class SolarArray:
     """Return the panel shade flags for each hour of the local calendar day.
 
     Args:
-      tstamp (float): UTC Unix timestamp that selects the local date.
+      tstamp: UTC Unix timestamp that selects the local date.
 
     Returns:
-      list[list[bool]]: 24 lists of panel flags."""
+      list[list[bool]]: 24 lists of panel flags.
+    """
     return [self.panel_shadows(instant.timestamp()) for instant in self._day_instants(tstamp, self.timezone)]
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -372,7 +393,8 @@ class SolarArray:
       zone: Local installation time zone.
 
     Returns:
-      The 24 hourly instants in UTC."""
+      The 24 hourly instants in UTC.
+    """
     local = datetime.fromtimestamp(tstamp, UTC).astimezone(zone)
     start = trunc_to_day(local).astimezone(UTC)
     return [start + timedelta(hours=hour) for hour in range(24)]
@@ -386,7 +408,8 @@ class SolarArray:
       sun_azimuth: Solar azimuth in degrees clockwise from north.
 
     Returns:
-      The clipped shadow polygon, its area, and its array-area fraction."""
+      The clipped shadow polygon, its area, and its array-area fraction.
+    """
 
     if sun_elevation <= 0:
       return _Shadow([], 0.0, 0.0)
@@ -418,6 +441,112 @@ class SolarArray:
 
 
 # =============================================================================
+# SOLAR PLANT CLASS
+# =============================================================================
+class SolarPlant:
+  """All solar arrays of an installation, grouped by the inverter that limits them.
+
+  Attributes:
+    _PANEL_KEYS: Required settings carried by every solar device.
+    _arrays: Internal. Arrays per inverter ID.
+    _limits: Internal. Maximum output in kW per inverter ID.
+  """
+
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Class-level constants
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  _PANEL_KEYS: ClassVar[frozenset[str]] = frozenset(
+    {
+      "panel_tilt",
+      "panel_azimuth",
+      "panel_power",
+      "panel_width",
+      "panel_height",
+      "panels_n",
+      "panel_temp_coefficient",
+      "panel_noct",
+      "panel_temp_rated",
+      "panel_roof_effect_coeff",
+    }
+  )
+
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  def __init__(self, arrays: Mapping[str, Sequence[SolarArray]], limits: Mapping[str, float]) -> None:
+    """Create a plant from arrays grouped per inverter.
+
+    Args:
+      arrays: Arrays per inverter ID.
+      limits: Maximum output in kW per inverter ID.
+    """
+    self._arrays = {inverter_id: list(group) for inverter_id, group in arrays.items()}
+    self._limits = dict(limits)
+
+  @classmethod
+  def from_devices(cls, solar: Mapping[str, Mapping[str, Any]], inverters: Mapping[str, Mapping[str, Any]], latitude: float, longitude: float, timezone: tzinfo) -> SolarPlant:
+    """Build the plant from the configuration of the solar and inverter devices.
+
+    Args:
+      solar: Configuration per solar device name; each has ``settings`` with all panel keys and an ``inverter`` name.
+      inverters: Configuration per inverter name; each has ``settings.power_out_max``.
+      latitude: Latitude in degrees.
+      longitude: Longitude in degrees.
+      timezone: Local time zone of the installation.
+
+    Returns:
+      SolarPlant: The plant.
+
+    Raises:
+      ValueError: There is no solar device, or a solar device lacks panel values, has unknown ones, or names an unknown inverter.
+    """
+    if not solar:
+      raise ValueError("the topology has no solar device")
+    limits: dict[str, float] = {}
+    arrays: dict[str, list[SolarArray]] = {}
+    for name, device in solar.items():
+      values = device.get("settings") or {}
+      missing, unknown = cls._PANEL_KEYS - values.keys(), values.keys() - cls._PANEL_KEYS
+      if missing or unknown:
+        raise ValueError(f"solar {name!r}: missing {sorted(missing)}, unknown {sorted(unknown)}")
+      inverter_id = device.get("inverter")
+      inverter = inverters.get(inverter_id) if isinstance(inverter_id, str) else None
+      if not isinstance(inverter_id, str) or inverter is None:
+        raise ValueError(f"solar {name!r}: unknown inverter {inverter_id!r}")
+      limits[inverter_id] = float(inverter["settings"]["power_out_max"])
+      arrays.setdefault(inverter_id, []).append(SolarArray(latitude, longitude, timezone=timezone, obstructions=[], **values, inverter_power=limits[inverter_id]))
+    return cls(arrays, limits)
+
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Public methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  def clear_sky(self, tstamp: float) -> float:
+    """Return the combined cloud-free power of all inverter groups.
+
+    The arrays on one inverter are summed and limited by the ``power_out_max`` of that inverter.
+
+    Args:
+      tstamp: UTC Unix timestamp in seconds.
+
+    Returns:
+      float: Power in kW.
+    """
+    return sum(min(sum(array.clear_sky(tstamp) for array in group), self._limits[inverter_id]) for inverter_id, group in self._arrays.items())
+
+  @staticmethod
+  def cloud_factor(percent: float) -> float:
+    """Return the fraction of the cloud-free power that remains at a cloud cover.
+
+    Args:
+      percent: Cloud cover 0..100.
+
+    Returns:
+      float: Factor from overcast to 1 (clear).
+    """
+    return SolarArray.cloud_factor(percent)
+
+
+# =============================================================================
 # HELPER: OBSTRUCTION CLASS
 # =============================================================================
 @dataclass(frozen=True)
@@ -438,7 +567,8 @@ class _Obstruction:
     width (float): Footprint width in metres.
     depth (float): Footprint depth in metres.
     orientation (float): Bearing of the width axis in radians.
-    height (float): Box height in metres above the roof plane."""
+    height (float): Box height in metres above the roof plane.
+  """
 
   center_x: float
   center_y: float
@@ -447,20 +577,24 @@ class _Obstruction:
   orientation: float
   height: float
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Public methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   @classmethod
   def from_polar(cls, distance: float, azimuth: float, width: float, depth: float, orientation: float, height: float) -> _Obstruction:
     """Create an obstruction from a polar position and angles in degrees.
 
     Args:
-      distance (float): Distance of the centre from the array in metres.
-      azimuth (float): Bearing of the centre in degrees clockwise from north.
-      width (float): Footprint width in metres.
-      depth (float): Footprint depth in metres.
-      orientation (float): Bearing of the width axis in degrees.
-      height (float): Box height in metres.
+      distance: Distance of the centre from the array in metres.
+      azimuth: Bearing of the centre in degrees clockwise from north.
+      width: Footprint width in metres.
+      depth: Footprint depth in metres.
+      orientation: Bearing of the width axis in degrees.
+      height: Box height in metres.
 
     Returns:
-      _Obstruction: Obstruction with east/north coordinates and a radian orientation."""
+      _Obstruction: Obstruction with east/north coordinates and a radian orientation.
+    """
     azimuth_rad = math.radians(azimuth)
     return cls(distance * math.sin(azimuth_rad), distance * math.cos(azimuth_rad), float(width), float(depth), math.radians(orientation), float(height))
 
@@ -474,8 +608,12 @@ class _Shadow(NamedTuple):
   Attributes:
     polygon: Obstruction shadow polygon clipped to the panel rectangle.
     area: Area of the clipped shadow in square metres.
-    fraction: Fraction of the array covered by the clipped shadow."""
+    fraction: Fraction of the array covered by the clipped shadow.
+  """
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Class-level constants
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   polygon: list[Point]
   area: float
   fraction: float
@@ -487,6 +625,9 @@ class _Shadow(NamedTuple):
 class _Geometry:
   """Vector and polygon helpers for the shadow projection."""
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Local helper methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   @staticmethod
   def _dot(a: Vector, b: Vector) -> float:
     """Return the dot product of two three-dimensional vectors.
@@ -496,7 +637,8 @@ class _Geometry:
       b: Second three-dimensional vector.
 
     Returns:
-      The roof normal and the two basis vectors."""
+      The roof normal and the two basis vectors.
+    """
 
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
@@ -509,7 +651,8 @@ class _Geometry:
       azimuth: Roof azimuth in radians clockwise from north.
 
     Returns:
-      The dot product of the two vectors."""
+      The dot product of the two vectors.
+    """
 
     normal = (math.sin(inclination) * math.sin(azimuth), math.sin(inclination) * math.cos(azimuth), math.cos(inclination))
     width_axis = (math.cos(azimuth), -math.sin(azimuth), 0.0)
@@ -527,7 +670,8 @@ class _Geometry:
       keep_greater: Whether points on the greater side of the boundary are retained.
 
     Returns:
-      The clipped polygon, or an empty list when no area remains."""
+      The clipped polygon, or an empty list when no area remains.
+    """
 
     if not polygon:
       return []
@@ -556,7 +700,8 @@ class _Geometry:
       y_max: Maximum y coordinate.
 
     Returns:
-      The polygon clipped to the requested bounds."""
+      The polygon clipped to the requested bounds.
+    """
 
     clipped = _Geometry._clip_half_plane(polygon, 0, x_min, True)
     clipped = _Geometry._clip_half_plane(clipped, 0, x_max, False)
@@ -571,7 +716,8 @@ class _Geometry:
       polygon: Polygon represented by two-dimensional points.
 
     Returns:
-      The absolute polygon area in square coordinate units."""
+      The absolute polygon area in square coordinate units.
+    """
 
     if len(polygon) < 3:
       return 0.0

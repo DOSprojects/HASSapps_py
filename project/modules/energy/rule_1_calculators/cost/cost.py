@@ -28,12 +28,12 @@ Settings:
 
   - The devices whose ``power_in`` (and for the grid ``power_out``) are counted:
 
-    - ``grid`` (default ``grid``)
-    - ``home`` (default ``total``)
+    - ``grid_device`` (required)
+    - ``home_device`` (required)
 
     The PV power is the ``power_out`` of all devices of kind ``solar``.
   - ``file``: a JSON file inside the project root that restores the totals at start
-    (default empty).
+    (required; an empty text keeps nothing).
   - ``save_every``: the shortest time between two saves, made in a worker thread
     (default 300 seconds).
   - ``max_gap``: the longest span that one reading stands for (default 300 seconds);
@@ -41,7 +41,7 @@ Settings:
 
 Behavior:
 
-  - The inputs are ``measurements`` and ``tariff``.
+  - The inputs are ``measurements`` and ``current_tariff``.
   - A reading counts for the time since the previous one,
     at most ``max_gap`` seconds, so a pause does not add energy.
 """
@@ -84,11 +84,18 @@ class Cost(Rule):
     _persist: Internal. Optional project-relative persistence backend.
     _solar: Internal. Solar device identifiers whose exported power contributes to PV production.
     _ledger: Internal. Running daily and monthly cost totals.
-    _saved: Internal. Unix timestamp of the last persisted ledger snapshot."""
+    _saved: Internal. Unix timestamp of the last persisted ledger snapshot.
+  """
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Class-level constants
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   _NUMBERS: ClassVar[dict[str, int]] = {"save_every": 300, "max_gap": 300}
-  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"grid", "home", "file", *_NUMBERS})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"grid_device", "home_device", "file", *_NUMBERS})
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the cost ledger, validate device and timing settings, and restore persisted totals when configured.
 
@@ -100,14 +107,15 @@ class Cost(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: An input, setting, device, or persistence path is invalid."""
+      ValueError: An input, setting, device, or persistence path is invalid.
+    """
     super().__init__(config, tick_seconds, model, ctx, store)
     where = f"calculators.{self.name}"
     problems: list[str] = []
     if len(self.config.input) != 2:
       problems.append(f"{where}.input: needs two inputs, the measurements and the tariff")
-    self._grid, self._home = str(self._settings.get("grid", "grid")), str(self._settings.get("home", "total"))
-    for key, device in (("grid", self._grid), ("home", self._home)):
+    self._grid, self._home = self._required_name("grid_device"), self._required_name("home_device")
+    for key, device in (("grid_device", self._grid), ("home_device", self._home)):
       if device not in self._model.devices:
         problems.append(f"{where}.settings.{key}: {device} is not a device of the topology")
     self._numbers: dict[str, float] = {}
@@ -118,10 +126,8 @@ class Cost(Rule):
         value = default
       self._numbers[key] = float(value)
     self._persist: Persist | None = None
-    name = self._settings.get("file", "")
-    if not isinstance(name, str):
-      problems.append(f"{where}.settings.file: must be text")
-    elif name:
+    name = self._required_name("file", allow_empty=True)
+    if name:
       root = Path(self.ctx.store.project_root).resolve()
       path = (root / name).resolve()
       if path.is_relative_to(root):
@@ -136,11 +142,15 @@ class Cost(Rule):
     if self._persist is not None and not self._ledger.load_state(self._persist.load(None), self.ctx.store.local_time.now()):
       self._logger.info("%s starts empty; no valid stored totals", self.name)
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Main execution
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   async def _run(self, state: PipelineState) -> None:
     """Integrate one measurement with the ledger, persist it when due, and publish daily and monthly totals.
 
     Args:
-      state: Run state of the current pipeline tick."""
+      state: Run state of the current pipeline tick.
+    """
     measured, tariff = self._read_inputs_or_stop(*self.config.input)
     at = int(self._at)
     values = measured["values"]

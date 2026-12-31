@@ -57,7 +57,8 @@ class HttpResponse:
   Attributes:
     status: Numeric HTTP response status.
     data: JSON value or decoded text response body.
-    is_json: Whether data was decoded from JSON."""
+    is_json: Whether data was decoded from JSON.
+  """
 
   status: int
   data: Any
@@ -71,8 +72,8 @@ def start_from_config(engine: Engine, store: ProjectStore) -> None:
   """Apply the ``integrations.http_call`` settings; the requests themselves keep no connection.
 
   Args:
-    engine (Engine): Engine that starts the integration; not used.
-    store (ProjectStore): Project configuration with the optional ``max_response_bytes`` setting.
+    engine: Engine that starts the integration; not used.
+    store: Project configuration with the optional ``max_response_bytes`` setting.
 
   Raises:
     ValueError: ``max_response_bytes`` is not positive.
@@ -127,7 +128,8 @@ async def request(
   Raises:
     ValueError: When method or retry/payload settings are invalid, or the response body is too large.
     OSError: When the host circuit breaker is open.
-    httpx.HTTPError: When the request fails or the status is not a success."""
+    httpx.HTTPError: When the request fails or the status is not a success.
+  """
   verb = method.upper()
   max_bytes = _max_response_bytes if max_bytes is None else max_bytes
   if verb not in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
@@ -181,7 +183,8 @@ async def _send(verb: str, url: str, query: Mapping[str, Any] | None, headers: M
 
   Raises:
     ValueError: The body is larger than ``max_bytes``.
-    httpx.HTTPError: The request failed or the status is not a success."""
+    httpx.HTTPError: The request failed or the status is not a success.
+  """
   async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
     async with client.stream(verb, url, params=query, headers=headers, json=json_body) as response:
       response.raise_for_status()
@@ -205,7 +208,8 @@ def _decode(body: str) -> tuple[Any, bool]:
     body: Response text.
 
   Returns:
-    tuple[Any, bool]: Decoded value and whether JSON decoding succeeded."""
+    tuple[Any, bool]: Decoded value and whether JSON decoding succeeded.
+  """
   try:
     return json.loads(body), True
   except json.JSONDecodeError:
@@ -219,7 +223,8 @@ def _check_host(host: str) -> None:
     host: Network location used as the breaker key.
 
   Raises:
-    OSError: When the host is temporarily marked unreachable."""
+    OSError: When the host is temporarily marked unreachable.
+  """
   state = _host_failures.get(host)
   if state is not None and state[1] > time.monotonic():
     raise OSError(f"HTTP host {host} is unreachable")
@@ -232,7 +237,8 @@ def _host_failed(host: str, fail_after: int, retry: float, retry_max: float) -> 
     host: Network location used as the breaker key.
     fail_after: Failure count at which blocking begins.
     retry: Initial breaker delay in seconds.
-    retry_max: Maximum breaker delay in seconds."""
+    retry_max: Maximum breaker delay in seconds.
+  """
   if fail_after == 0:
     return
   failures = _host_failures.get(host, (0, 0.0))[0] + 1
@@ -247,5 +253,6 @@ def _host_ok(host: str) -> None:
   """Clear recorded failures after a successful host request.
 
   Args:
-    host: Network location whose breaker should be cleared."""
+    host: Network location whose breaker should be cleared.
+  """
   _host_failures.pop(host, None)

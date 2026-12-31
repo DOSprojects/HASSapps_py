@@ -177,7 +177,7 @@ class AppEnovates(App):
     """Poll the firmware version (registers 0 to 1).
 
     Args:
-      data (dict[str, Any]): Timer payload, unused by this callback.
+      data: Timer payload, unused by this callback.
     """
     conn = self._conn()
     state = steps_base.PipelineState.init_pipeline(self, trigger="enovates_version")
@@ -194,7 +194,7 @@ class AppEnovates(App):
     """Poll the OCPP, load shedding, load, contactor and LED states (registers 52 to 56).
 
     Args:
-      data (dict[str, Any]): Timer payload, unused by this callback.
+      data: Timer payload, unused by this callback.
     """
     conn = self._conn()
     state = steps_base.PipelineState.init_pipeline(self, trigger="enovates_state")
@@ -209,7 +209,7 @@ class AppEnovates(App):
     """Poll the current, voltage, power, wallbox current and total energy (registers 200 to 217).
 
     Args:
-      data (dict[str, Any]): Timer payload, unused by this callback.
+      data: Timer payload, unused by this callback.
     """
     conn = self._conn()
     state = steps_base.PipelineState.init_pipeline(self, trigger="enovates_power")
@@ -239,7 +239,7 @@ class AppEnovates(App):
     """Poll the mode 3 state (registers 300 to 307).
 
     Args:
-      data (dict[str, Any]): Timer payload, unused by this callback.
+      data: Timer payload, unused by this callback.
     """
     conn = self._conn()
     state = steps_base.PipelineState.init_pipeline(self, trigger="enovates_mode3")
@@ -253,7 +253,7 @@ class AppEnovates(App):
     """Poll the current setpoint and publish it as current and power.
 
     Args:
-      data (dict[str, Any]): Timer payload, unused by this callback.
+      data: Timer payload, unused by this callback.
     """
     conn = self._conn()
     state = steps_base.PipelineState.init_pipeline(self, trigger="enovates_current_set")
@@ -272,7 +272,7 @@ class AppEnovates(App):
     number or out of range are logged.
 
     Args:
-      data (dict[str, Any]): State change of the command entity; ``new`` holds the command text.
+      data: State change of the command entity; ``new`` holds the command text.
     """
     command = data.get("new")
     if not isinstance(command, str) or ":" not in command:
@@ -301,7 +301,7 @@ class AppEnovates(App):
     ``target_kw`` as the setpoint and ``off`` writes 0. Other verbs and targets outside the setpoint range are logged and ignored.
 
     Args:
-      data (dict[str, Any]): Action payload of the energy controller.
+      data: Action payload of the energy controller.
     """
     verb = data.get("verb")
     target = data.get("target_kw")
@@ -327,10 +327,10 @@ class AppEnovates(App):
     """Poll registers ``first`` to ``last`` into the buffer of ``state``; a failed poll is logged as a stop of the run.
 
     Args:
-      state (steps_base.PipelineState): State of the run.
-      conn (Connection): Modbus connection.
-      first (int): First register address.
-      last (int): Inclusive last register address.
+      state: State of the run.
+      conn: Modbus connection.
+      first: First register address.
+      last: Inclusive last register address.
 
     Returns:
       bool: True when the registers were read.
@@ -356,8 +356,8 @@ class AppEnovates(App):
     """Write the current setpoint in mA and read the setpoint sensors again.
 
     Args:
-      milliamps (int): Setpoint in mA, within the register range.
-      trigger (str): Name of the pipeline run for the log.
+      milliamps: Setpoint in mA, within the register range.
+      trigger: Name of the pipeline run for the log.
 
     Returns:
       bool: True when the write succeeded.

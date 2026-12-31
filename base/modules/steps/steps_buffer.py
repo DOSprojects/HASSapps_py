@@ -40,7 +40,8 @@ def init_buffer(state: PipelineState, value: Any = None) -> None:
 
   Args:
     state: State whose buffer and buffer_pos are written.
-    value: Buffer to use; state.data is used when None."""
+    value: Buffer to use; state.data is used when None.
+  """
   state.buffer = state.data if value is None else value
   state.buffer_pos = 0
 
@@ -54,7 +55,8 @@ def dict_get(state: PipelineState, *, key: str, stop_type: StopType = StopType.E
     stop_type: Stop type used when the source is not a mapping or the key is absent.
 
   Raises:
-    PipelineStop: The source is not a mapping or the key is absent (stop_type), or the value is None (SILENT)."""
+    PipelineStop: The source is not a mapping or the key is absent (stop_type), or the value is None (SILENT).
+  """
   source = state.buffer if isinstance(state.buffer, dict) else state.data
   if not isinstance(source, dict) or key not in source:
     raise PipelineStop(f"Key {key} not found in payload", stop_type)
@@ -72,7 +74,8 @@ def set_buffer_pos(state: PipelineState, pos: int, *, stop_type: StopType = Stop
     stop_type: Stop type used when pos is below one.
 
   Raises:
-    PipelineStop: pos is below one."""
+    PipelineStop: pos is below one.
+  """
   if pos < 1:
     raise PipelineStop(f"Negative buffer position: {pos}", stop_type)
   state.buffer_pos = pos - 1
@@ -87,7 +90,8 @@ def move_buffer_pos(state: PipelineState, n: int, *, stop_type: StopType = StopT
     stop_type: Stop type used when the move would go before the first byte.
 
   Raises:
-    PipelineStop: The resulting position is before the first byte."""
+    PipelineStop: The resulting position is before the first byte.
+  """
   if state.buffer_pos + n < 0:
     raise PipelineStop(f"Negative buffer position: {state.buffer_pos + n + 1}", stop_type)
   state.buffer_pos += n
@@ -104,7 +108,8 @@ def read_uint16(state: PipelineState, *, stop_type: StopType = StopType.ERROR) -
     stop_type: Stop type used when fewer than 2 bytes remain or the buffer is not bytes.
 
   Raises:
-    PipelineStop: The buffer is not bytes-like or too short."""
+    PipelineStop: The buffer is not bytes-like or too short.
+  """
   _read(state, 2, False, stop_type)
 
 
@@ -116,7 +121,8 @@ def read_sint16(state: PipelineState, *, stop_type: StopType = StopType.ERROR) -
     stop_type: Stop type used when fewer than 2 bytes remain or the buffer is not bytes.
 
   Raises:
-    PipelineStop: The buffer is not bytes-like or too short."""
+    PipelineStop: The buffer is not bytes-like or too short.
+  """
   _read(state, 2, True, stop_type)
 
 
@@ -128,7 +134,8 @@ def read_uint32(state: PipelineState, *, stop_type: StopType = StopType.ERROR) -
     stop_type: Stop type used when fewer than 4 bytes remain or the buffer is not bytes.
 
   Raises:
-    PipelineStop: The buffer is not bytes-like or too short."""
+    PipelineStop: The buffer is not bytes-like or too short.
+  """
   _read(state, 4, False, stop_type)
 
 
@@ -140,7 +147,8 @@ def read_sint32(state: PipelineState, *, stop_type: StopType = StopType.ERROR) -
     stop_type: Stop type used when fewer than 4 bytes remain or the buffer is not bytes.
 
   Raises:
-    PipelineStop: The buffer is not bytes-like or too short."""
+    PipelineStop: The buffer is not bytes-like or too short.
+  """
   _read(state, 4, True, stop_type)
 
 
@@ -154,7 +162,8 @@ def read_uint16_scale(state: PipelineState, *, scale: float, digits: int, stop_t
     stop_type: Stop type used when the read fails.
 
   Raises:
-    PipelineStop: The buffer is not bytes-like or too short."""
+    PipelineStop: The buffer is not bytes-like or too short.
+  """
   _read_scale(state, 2, False, scale, digits, stop_type)
 
 
@@ -168,7 +177,8 @@ def read_sint16_scale(state: PipelineState, *, scale: float, digits: int, stop_t
     stop_type: Stop type used when the read fails.
 
   Raises:
-    PipelineStop: The buffer is not bytes-like or too short."""
+    PipelineStop: The buffer is not bytes-like or too short.
+  """
   _read_scale(state, 2, True, scale, digits, stop_type)
 
 
@@ -182,7 +192,8 @@ def read_uint32_scale(state: PipelineState, *, scale: float, digits: int, stop_t
     stop_type: Stop type used when the read fails.
 
   Raises:
-    PipelineStop: The buffer is not bytes-like or too short."""
+    PipelineStop: The buffer is not bytes-like or too short.
+  """
   _read_scale(state, 4, False, scale, digits, stop_type)
 
 
@@ -196,7 +207,8 @@ def read_sint32_scale(state: PipelineState, *, scale: float, digits: int, stop_t
     stop_type: Stop type used when the read fails.
 
   Raises:
-    PipelineStop: The buffer is not bytes-like or too short."""
+    PipelineStop: The buffer is not bytes-like or too short.
+  """
   _read_scale(state, 4, True, scale, digits, stop_type)
 
 
@@ -213,7 +225,8 @@ def _read(state: PipelineState, size: int, signed: bool, stop_type: StopType) ->
     stop_type: Stop type used when the read fails.
 
   Raises:
-    PipelineStop: The buffer is not bytes-like or has fewer than size bytes left."""
+    PipelineStop: The buffer is not bytes-like or has fewer than size bytes left.
+  """
   if not isinstance(state.buffer, (bytes, bytearray)) or state.buffer_pos + size > len(state.buffer):
     raise PipelineStop(f"Unable to read integer at position {state.buffer_pos + 1}", stop_type)
   state.data = int.from_bytes(state.buffer[state.buffer_pos : state.buffer_pos + size], "big", signed=signed)
@@ -232,6 +245,7 @@ def _read_scale(state: PipelineState, size: int, signed: bool, scale: float, dig
     stop_type: Stop type used when the read fails.
 
   Raises:
-    PipelineStop: The underlying read fails."""
+    PipelineStop: The underlying read fails.
+  """
   _read(state, size, signed, stop_type)
   state.data = round(state.data * scale, digits)

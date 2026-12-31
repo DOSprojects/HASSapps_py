@@ -10,7 +10,6 @@ Public API:
 
     - ``set_state(tag, value, *, attributes=None, replace=False, force=False)``: store a value and publish ``state_changed`` when it changes
     - ``get_value(tag, *, max_age=None, now=None)``: the latest value of a tag
-    - ``remove_state(tag)``: forget a tag without an event; return whether it existed
   - ``start_from_config(engine, store)``: build the store from the project configuration.
 
 Settings:
@@ -62,7 +61,8 @@ class Mem(EntityStore):
     max_bytes: Largest value in bytes of JSON text.
     entity_domains: Entity domains this backend owns, so the ``Entities`` router sends ``mem.`` entities here.
     _states: Internal. State record per tag.
-    _TAG: Pattern of a valid tag."""
+    _TAG: Pattern of a valid tag.
+  """
 
   entity_domains = ("mem",)
   _TAG: ClassVar[re.Pattern[str]] = re.compile(r"mem\.[a-z0-9_]+")
@@ -79,7 +79,8 @@ class Mem(EntityStore):
       max_bytes: Largest value in bytes of JSON text, at least 1.
 
     Raises:
-      ValueError: A limit is below 1."""
+      ValueError: A limit is below 1.
+    """
     if max_tags < 1 or max_bytes < 1:
       raise ValueError("mem: max_tags and max_bytes must be at least 1")
     self.engine = engine
@@ -106,7 +107,8 @@ class Mem(EntityStore):
       True when the event was published.
 
     Raises:
-      ValueError: The tag is invalid, the value is too large or not JSON-serializable, or the tag limit is reached."""
+      ValueError: The tag is invalid, the value is too large or not JSON-serializable, or the tag limit is reached.
+    """
     self._check_tag(tag)
     size = self._size(tag, value)
     if size > self.max_bytes:
@@ -135,7 +137,11 @@ class Mem(EntityStore):
     Args:
       tag: Tag to read.
       max_age: Oldest accepted update in seconds; no age check when None.
-      now: Unix time the age is measured against; the current time when None."""
+      now: Unix time the age is measured against; the current time when None.
+
+    Returns:
+      Any: The value, or None when the tag is unknown or too old.
+    """
     state = self.get_state(tag)
     if state is None:
       return None
@@ -144,10 +150,6 @@ class Mem(EntityStore):
       if current - datetime.datetime.fromisoformat(state["last_updated"]).timestamp() > max_age:
         return None
     return state["state"]
-
-  def remove_state(self, tag: str) -> bool:
-    """Forget a tag without an event; return whether it existed."""
-    return self._states.pop(tag, None) is not None
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Local helper methods
@@ -161,8 +163,16 @@ class Mem(EntityStore):
   def _size(tag: str, value: Any) -> int:
     """Return the size of a value in bytes of JSON text.
 
+    Args:
+      tag: Tag the value belongs to, used in the error message.
+      value: Value to measure.
+
+    Returns:
+      int: Size in bytes.
+
     Raises:
-      ValueError: The value is not JSON-serializable."""
+      ValueError: The value is not JSON-serializable.
+    """
     try:
       return len(json.dumps(value, allow_nan=False).encode())
     except (TypeError, ValueError) as error:

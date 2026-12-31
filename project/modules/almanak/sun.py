@@ -40,7 +40,11 @@ class Sun(Luminary):
 
   @property
   def ecliptic(self) -> Ecliptic:
-    """Geocentric ecliptic coordinates, derived from the Earth."""
+    """Return the geocentric ecliptic coordinates, derived from the Earth.
+
+    Returns:
+      Ecliptic: Geocentric ecliptic coordinates.
+    """
     earth = self.earth.ecliptic
     return Ecliptic(-earth.latitude, (earth.longitude + PI) % TWOPI, earth.radiusvector)
 
@@ -48,7 +52,7 @@ class Sun(Luminary):
     """Calculate equatorial and local data.
 
     Args:
-      observer (AstroObserver): Observer.
+      observer: Observer.
 
     Returns:
       tuple[float, float, float]: Distance in astronomical units, altitude and azimuth in radians.
@@ -65,12 +69,20 @@ class Sun(Luminary):
 
   @property
   def declination(self) -> float:
-    """Apparent declination in radians."""
+    """Return the apparent declination.
+
+    Returns:
+      float: Declination in radians.
+    """
     return math.asin(math.sin(EARTH_OBLIQUITY) * math.sin(self._apparent_longitude))
 
   @property
   def right_ascension(self) -> float:
-    """Apparent right ascension in radians."""
+    """Return the apparent right ascension.
+
+    Returns:
+      float: Right ascension in radians.
+    """
     lam = self._apparent_longitude
     return math.atan2(math.cos(EARTH_OBLIQUITY) * math.sin(lam), math.cos(lam))
 
@@ -78,7 +90,7 @@ class Sun(Luminary):
     """Return the apparent equatorial position; parallax is ignored for the Sun.
 
     Args:
-      observer (AstroObserver): Observer; unused.
+      observer: Observer; unused.
 
     Returns:
       Equatorial: Declination and right ascension in radians.

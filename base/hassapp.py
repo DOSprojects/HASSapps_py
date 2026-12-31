@@ -66,7 +66,7 @@ def build_store(root: Path) -> ProjectStore:
   """Load project.yaml and secrets.yaml and resolve the secret references.
 
   Args:
-    root (Path): Project root directory.
+    root: Project root directory.
 
   Returns:
     ProjectStore: Resolved project configuration and absolute runtime paths.
@@ -80,7 +80,7 @@ def install_signal_handlers(stop: asyncio.Event) -> None:
   """Set the stop event on SIGINT and SIGTERM.
 
   Args:
-    stop (asyncio.Event): Event that requests shutdown.
+    stop: Event that requests shutdown.
   """
   loop = asyncio.get_running_loop()
   for signum in (signal.SIGINT, signal.SIGTERM):
@@ -93,8 +93,8 @@ def arm_exit_watchdog(logger: logging.Logger, delay: float) -> None:
   """End the process after ``delay`` seconds, because a blocked worker thread or executor keeps Python alive.
 
   Args:
-    logger (logging.Logger): Logger that reports the forced exit.
-    delay (float): Seconds to wait before the process exits with code 1.
+    logger: Logger that reports the forced exit.
+    delay: Seconds to wait before the process exits with code 1.
   """
 
   def force_exit() -> None:
@@ -117,9 +117,9 @@ async def run(root: Path, stop: asyncio.Event | None = None, exit_on_hang: bool 
   Integrations start before the apps, because apps copy the integrations into their state at start.
 
   Args:
-    root (Path): Project root directory.
-    stop (asyncio.Event | None, optional): Event that requests shutdown.
-    exit_on_hang (bool, optional): End the process with exit code 1 when shutdown takes more than 5 s longer than ``shutdown_timeout``.
+    root: Project root directory.
+    stop: Event that requests shutdown.
+    exit_on_hang: End the process with exit code 1 when shutdown takes more than 5 s longer than ``shutdown_timeout``.
 
   Returns:
     int: Process exit code, 0 after a requested stop and 1 when the engine ended on its own.
@@ -164,7 +164,7 @@ async def amain(root: Path) -> int:
   """Install the signal handlers and run the project.
 
   Args:
-    root (Path): Project root directory.
+    root: Project root directory.
 
   Returns:
     int: Process exit code.

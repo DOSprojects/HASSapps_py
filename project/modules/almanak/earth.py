@@ -33,18 +33,26 @@ class Earth(Planet):
     """Create the Earth at a moment.
 
     Args:
-      time (AstroTime): Moment.
+      time: Moment.
     """
     super().__init__("earth", time)
 
   @property
   def mean_anomaly(self) -> float:
-    """Mean anomaly of the Earth, equal to that of the Sun, in radians."""
+    """Return the mean anomaly of the Earth, equal to that of the Sun.
+
+    Returns:
+      float: Mean anomaly in radians.
+    """
     t = self.time
     return (6.2401 + 628.30196 * t.t - 0.00000268 * t.t_2 + t.t_3 / 427431.13) % TWOPI
 
   @property
   def eccentricity_factor(self) -> float:
-    """Correction factor for terms depending on the Sun's anomaly."""
+    """Return the correction factor for terms depending on the Sun's anomaly.
+
+    Returns:
+      float: Correction factor.
+    """
     t = self.time
     return 1.0 - 0.002516 * t.t - 0.0000074 * t.t_2

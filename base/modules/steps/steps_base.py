@@ -8,8 +8,8 @@ Public API:
   - ``PipelineStop(message, stop_type)``: exception that carries a controlled stop and its classification
   - ``PipelineState``: the mutable payload and bookkeeping shared by the processors:
 
-    - ``from_data(data, trigger="", context=None)``: state from a deep copy of the input data
-    - ``init_pipeline(app, data=None, trigger="", *, has_buffer=False)``: state of one app callback run, with the app state as context and the app logger
+    - ``PipelineState(data, ...)``: the plain constructor; ``logger`` defaults to the one of this module
+    - ``init_pipeline(app, data=None, trigger="", *, has_buffer=False)``: state of one app callback run from a deep copy of the data, with the app state as context and the app logger
   - ``section(state, *, log=False, stop=None, logger=None)``: context manager that runs a group of processors and records its outcome on the state
   - ``asection(state, *, log=False, stop=None, logger=None)``: asynchronous twin of ``section`` for bodies that await
   - ``report_link(state, name, event, message="")``: report an integration link event to the engine health
@@ -39,6 +39,12 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+# =============================================================================
+# GLOBALS
+# =============================================================================
+_LOGGER = logging.getLogger(__name__)
+"""Logger of a state that was not given one; apps pass their own through ``init_pipeline``."""
+
 
 # =============================================================================
 # PIPELINE STOP HANDLING
@@ -61,7 +67,8 @@ class PipelineStop(Exception):
 
     Args:
       message: Human-readable reason for the stop.
-      stop_type: Classification recorded on the pipeline state when the stop is caught by ``section``."""
+      stop_type: Classification recorded on the pipeline state when the stop is caught by ``section``.
+    """
     super().__init__(message)
     self.message = message
     self.stop_type = stop_type
@@ -82,8 +89,9 @@ class PipelineState:
     trigger: Name of the run, used in log messages.
     stop: Outcome of the latest section.
     message: Reason for the latest stop; empty when the section finished OK.
-    logger: Logger used by ``section`` when ``log`` is set.
-    context: State shared with the app and the engine across runs (``app.ctx.state``); it holds the ``hass`` client and the ``link`` reporter."""
+    logger: Logger used by ``section``; the logger of this module unless the state was created with one.
+    context: State shared with the app and the engine across runs (``app.ctx.state``); it holds the ``hass`` client and the ``link`` reporter.
+  """
 
   data: Any
   buffer: Any = None
@@ -92,21 +100,8 @@ class PipelineState:
   trigger: str = ""
   stop: StopType = StopType.OK
   message: str = ""
-  logger: logging.Logger | None = None
+  logger: logging.Logger = _LOGGER
   context: dict[str, Any] = field(default_factory=dict)
-
-  @classmethod
-  def from_data(cls, data: Any, trigger: str = "", context: dict[str, Any] | None = None) -> PipelineState:
-    """Create pipeline state from an isolated copy of input data.
-
-    Args:
-      data: Input payload; deep-copied so the processors never modify the caller's object.
-      trigger: Name of the run, used in log messages.
-      context: Shared context mapping, stored by reference; an empty one is used when omitted.
-
-    Returns:
-      PipelineState: New state with the copied data."""
-    return cls(copy.deepcopy(data), trigger=trigger, context=context if context is not None else {})
 
   @classmethod
   def init_pipeline(cls, app: Any, data: Any = None, trigger: str = "", *, has_buffer: bool = False) -> PipelineState:
@@ -115,15 +110,15 @@ class PipelineState:
     Uses the app state as context and the app logger, so the sections of the pipeline log to the app log.
 
     Args:
-      app (Any): App that runs the pipeline; only ``app.ctx.state`` and ``app.logger`` are read.
-      data (Any): Input payload to copy into the pipeline state.
-      trigger (str): Name of the run, used in log messages.
-      has_buffer (bool): Start the read buffer as the input data, for pipelines that read from it. The read position of a new state is already zero.
+      app: App that runs the pipeline; only ``app.ctx.state`` and ``app.logger`` are read.
+      data: Input payload; deep-copied so the processors never modify the caller's object.
+      trigger: Name of the run, used in log messages.
+      has_buffer: Start the read buffer as the input data, for pipelines that read from it. The read position of a new state is already zero.
 
     Returns:
-      PipelineState: New state for the run."""
-    state = cls.from_data(data, trigger=trigger, context=app.ctx.state)
-    state.logger = app.logger
+      PipelineState: New state for the run.
+    """
+    state = cls(copy.deepcopy(data), trigger=trigger, context=app.ctx.state, logger=app.logger)
     if has_buffer:
       state.buffer = state.data
     return state
@@ -145,7 +140,8 @@ def section(state: PipelineState, *, log: bool = False, stop: StopType | None = 
     logger: Logger to use instead of ``state.logger``.
 
   Yields:
-    None: Control to the body of the section."""
+    None: Control to the body of the section.
+  """
   state.stop = StopType.OK
   state.message = ""
   try:
@@ -170,7 +166,8 @@ async def asection(state: PipelineState, *, log: bool = False, stop: StopType | 
     logger: Logger to use instead of ``state.logger``.
 
   Yields:
-    None: Control to the body of the section."""
+    None: Control to the body of the section.
+  """
   state.stop = StopType.OK
   state.message = ""
   try:
@@ -190,23 +187,21 @@ def _log_outcome(state: PipelineState, log: bool, logger: logging.Logger | None)
     return
   active_logger = logger or state.logger
   if state.stop == StopType.SILENT:
-    if active_logger is not None:
-      active_logger.debug("%s: %s", state.trigger, state.message)
+    active_logger.debug("%s: %s", state.trigger, state.message)
   elif state.stop in {StopType.ERROR, StopType.SOFT}:
     state.state.setdefault("logs", []).append((state.stop.value, state.message))
-    if active_logger is not None:
-      log_method = active_logger.error if state.stop == StopType.ERROR else active_logger.info
-      log_method("%s: %s", state.trigger, state.message)
+    log_method = active_logger.error if state.stop == StopType.ERROR else active_logger.info
+    log_method("%s: %s", state.trigger, state.message)
 
 
 def report_link(state: PipelineState, name: str, event: str, message: str = "") -> None:
   """Report an event of an integration link to the engine health, when the run has an engine.
 
   Args:
-    state (PipelineState): State of the run; its context holds the ``link`` reporter set by the engine.
-    name (str): Link identifier, for example ``http:host``.
-    event (str): One of ``ok``, ``fail``, ``retry`` or ``reconnect``.
-    message (str): Optional detail stored with ``ok`` and ``fail``.
+    state: State of the run; its context holds the ``link`` reporter set by the engine.
+    name: Link identifier, for example ``http:host``.
+    event: One of ``ok``, ``fail``, ``retry`` or ``reconnect``.
+    message: Optional detail stored with ``ok`` and ``fail``.
   """
   link = state.context.get("link")
   if link is not None:
@@ -224,7 +219,8 @@ def apply_function(state: PipelineState, function: Callable[..., Any], *args: An
     stop_type: Stop type of the PipelineStop raised when the callable fails.
 
   Raises:
-    PipelineStop: The callable raised an exception."""
+    PipelineStop: The callable raised an exception.
+  """
   if skip_missing and any(argument is None for argument in args):
     state.data = None
     return

@@ -38,13 +38,15 @@ class EngineSettings:
   """Read the engine settings of a project.
 
   Attributes:
-    store (ProjectStore): Project configuration that holds the ``engine`` section."""
+    store (ProjectStore): Project configuration that holds the ``engine`` section.
+  """
 
   def __init__(self, store: ProjectStore) -> None:
     """Create the settings reader of one project.
 
     Args:
-      store: Project configuration with the ``engine`` section."""
+      store: Project configuration with the ``engine`` section.
+    """
     self.store = store
 
   def supervisor(self, key: str, default: float) -> float:

@@ -10,7 +10,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from core import App, AppConfig, Engine, ProjectStore, StopType, TrigDaily, TrigState
+from core import App, AppConfig, Engine, ProjectStore, StopType, TrigDaily, TrigEvent, TrigState
 from core.engine_services.event_bus import EngineEvent
 from modules.steps.steps_base import PipelineStop
 from modules.steps.steps_base import StopType as ProcStopType
@@ -49,7 +49,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
     engine = Engine(ProjectStore.default("."))
     app = await engine.register_app("recording", RecordingApp)
     received: list[dict[str, object]] = []
-    listener_id = engine.add_event_listener("recording", "ping", lambda _, data: received.append(data))
+    listener_id = engine.bus.add_listener("recording", TrigEvent("ping"), lambda _, data: received.append(data))
     run_task = asyncio.create_task(engine.run_engine())
     engine.fire_event("ping", {"value": 1})
     await asyncio.sleep(0.05)
@@ -59,7 +59,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
     self.assertEqual(received, [{"value": 1}])
     self.assertEqual(RecordingApp.initialized, 1)
     self.assertEqual(RecordingApp.terminated, 1)
-    engine.remove_event_listener(listener_id)
+    engine.bus.remove_listener(listener_id)
 
   async def test_async_callback_runs(self) -> None:
     """Verify an asynchronous event callback runs and receives the dispatched payload."""
@@ -71,7 +71,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
       await asyncio.sleep(0)
       received.append(data)
 
-    engine.add_event_listener("recording", "ping", on_ping)
+    engine.bus.add_listener("recording", TrigEvent("ping"), on_ping)
     run_task = asyncio.create_task(engine.run_engine())
     engine.fire_event("ping", {"value": 2})
     await asyncio.sleep(0.05)
@@ -89,7 +89,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
       """Raise the silent pipeline stop expected by the trigger classification assertion."""
       raise PipelineStop("expected", ProcStopType.SILENT)
 
-    engine.add_event_listener("recording", "stop", callback)
+    engine.bus.add_listener("recording", TrigEvent("stop"), callback)
     engine.fire_event("stop")
     await asyncio.sleep(0.05)
     self.assertEqual(engine.apps["recording"].stats.counters[StopType.SILENT], 1)
@@ -119,7 +119,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
     async def hang(_, __) -> None:
       await asyncio.sleep(30)
 
-    engine.add_event_listener("recording", "hang", hang)
+    engine.bus.add_listener("recording", TrigEvent("hang"), hang)
     run_task = asyncio.create_task(engine.run_engine())
     engine.fire_event("hang")
     await asyncio.sleep(0.05)
@@ -219,12 +219,12 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
     """Verify listeners of a stopped app are removed and a listener for an unknown app is refused."""
     engine = Engine(ProjectStore.default("."))
     await engine.register_app("recording", RecordingApp)
-    engine.add_event_listener("recording", "ping", lambda *_: None)
+    engine.bus.add_listener("recording", TrigEvent("ping"), lambda *_: None)
     self.assertEqual(len(engine.bus.matching(EngineEvent("ping", {}))), 1)
     engine.bus.remove_app_listeners("recording")
     self.assertEqual(engine.bus.matching(EngineEvent("ping", {})), [])
     with self.assertRaisesRegex(RuntimeError, "App 'ghost' is not running"):
-      engine.add_event_listener("ghost", "ping", lambda *_: None)
+      engine.bus.add_listener("ghost", TrigEvent("ping"), lambda *_: None)
 
   async def test_shutdown_cancels_callback_after_grace_and_drains(self) -> None:
     """Verify shutdown cancels a callback that outlives the grace period, then leaves no callback task behind."""
@@ -241,7 +241,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         state["cancelled"] = True
         raise
 
-    engine.add_event_listener("recording", "slow", slow)
+    engine.bus.add_listener("recording", TrigEvent("slow"), slow)
     run_task = asyncio.create_task(engine.run_engine())
     engine.fire_event("slow")
     await asyncio.sleep(0.05)
@@ -265,8 +265,8 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
     async def bad(_app: object, _data: dict[str, object]) -> None:
       raise ValueError("no good")
 
-    engine.add_event_listener("recording", "good", good)
-    engine.add_event_listener("recording", "bad", bad)
+    engine.bus.add_listener("recording", TrigEvent("good"), good)
+    engine.bus.add_listener("recording", TrigEvent("bad"), bad)
     run_task = asyncio.create_task(engine.run_engine())
     with self.assertLogs("hassapps.engine.runtime", level="DEBUG") as logs:
       engine.fire_event("good")
@@ -287,7 +287,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
     async def slow(_app: object, _data: dict[str, object]) -> None:
       await asyncio.sleep(0.05)
 
-    engine.add_event_listener("recording", "slow", slow)
+    engine.bus.add_listener("recording", TrigEvent("slow"), slow)
     run_task = asyncio.create_task(engine.run_engine())
     with self.assertLogs("hassapps.engine.runtime", level="WARNING") as logs:
       engine.fire_event("slow")

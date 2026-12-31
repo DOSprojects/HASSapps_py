@@ -61,13 +61,15 @@ class Entities:
   """Read and write entity states in the backend that owns the domain of the entity ID.
 
   Attributes:
-    backends: Mapping that holds the started integrations; those with ``entity_domains`` are the backends."""
+    backends: Mapping that holds the started integrations; those with ``entity_domains`` are the backends.
+  """
 
   def __init__(self, backends: Mapping[str, Any]) -> None:
     """Create the router.
 
     Args:
-      backends: Mapping with the started integrations, for example ``engine.integrations`` or an app state."""
+      backends: Mapping with the started integrations, for example ``engine.integrations`` or an app state.
+    """
     self.backends = backends
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -83,7 +85,8 @@ class Entities:
       dict[str, Any] | None: The state record, or None.
 
     Raises:
-      RuntimeError: No running backend owns the domain of the entity."""
+      RuntimeError: No running backend owns the domain of the entity.
+    """
     return self._backend(entity_id).get_state(entity_id)
 
   def get_states(self, domain: str | None = None) -> dict[str, dict[str, Any]]:
@@ -96,7 +99,8 @@ class Entities:
       dict[str, dict[str, Any]]: State record per entity ID.
 
     Raises:
-      RuntimeError: No running backend owns the domain."""
+      RuntimeError: No running backend owns the domain.
+    """
     if domain is not None:
       return self._backend_for(domain).get_states(domain)
     records: dict[str, dict[str, Any]] = {}
@@ -115,7 +119,8 @@ class Entities:
 
     Raises:
       RuntimeError: No running backend owns the domain of the entity.
-      ValueError: The entity ID is invalid for its backend."""
+      ValueError: The entity ID is invalid for its backend.
+    """
     return self._backend(entity_id).entity_exists(entity_id)
 
   def set_state(self, entity_id: str, state: Any, *, attributes: Mapping[str, Any] | None = None, replace: bool = False) -> Any:
@@ -132,7 +137,8 @@ class Entities:
 
     Raises:
       RuntimeError: No running backend owns the domain of the entity.
-      ValueError: The entity ID or the value is refused by the backend."""
+      ValueError: The entity ID or the value is refused by the backend.
+    """
     return self._backend(entity_id).set_state(entity_id, state, attributes=attributes, replace=replace)
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -151,7 +157,8 @@ class Entities:
       str | None: The text, or None when the entity is unknown, has no value or is too old.
 
     Raises:
-      RuntimeError: No running backend owns the domain of the entity."""
+      RuntimeError: No running backend owns the domain of the entity.
+    """
     text = self._text(entity_id, max_age, now)
     return text.lower() if lower and text is not None else text
 
@@ -167,7 +174,8 @@ class Entities:
       float | None: The number, or None when the entity is unknown, has no value, is too old or is not a number.
 
     Raises:
-      RuntimeError: No running backend owns the domain of the entity."""
+      RuntimeError: No running backend owns the domain of the entity.
+    """
     text = self._text(entity_id, max_age, now)
     return None if text is None else parse_float(text)
 
@@ -183,7 +191,8 @@ class Entities:
       int | None: The number, or None when the entity is unknown, has no value, is too old or is not whole.
 
     Raises:
-      RuntimeError: No running backend owns the domain of the entity."""
+      RuntimeError: No running backend owns the domain of the entity.
+    """
     text = self._text(entity_id, max_age, now)
     return None if text is None else parse_int(text)
 
@@ -199,7 +208,8 @@ class Entities:
       bool | None: The flag, or None when the entity is unknown, has no value, is too old or has another text.
 
     Raises:
-      RuntimeError: No running backend owns the domain of the entity."""
+      RuntimeError: No running backend owns the domain of the entity.
+    """
     text = self._text(entity_id, max_age, now)
     return None if text is None else parse_bool(text)
 
@@ -215,7 +225,8 @@ class Entities:
       datetime.datetime | None: The time, or None when the entity is unknown, has no value, is too old or is not a time.
 
     Raises:
-      RuntimeError: No running backend owns the domain of the entity."""
+      RuntimeError: No running backend owns the domain of the entity.
+    """
     text = self._text(entity_id, max_age, now)
     return None if text is None else parse_iso_time(text)
 
@@ -231,7 +242,8 @@ class Entities:
       float | None: The Unix time, or None when the entity is unknown, has no value, is too old or is not a time.
 
     Raises:
-      RuntimeError: No running backend owns the domain of the entity."""
+      RuntimeError: No running backend owns the domain of the entity.
+    """
     text = self._text(entity_id, max_age, now)
     return None if text is None else parse_timestamp(text)
 
@@ -246,7 +258,11 @@ class Entities:
     Args:
       entity_id: Entity to read.
       max_age: Oldest accepted ``last_updated`` in seconds; no age check when None.
-      now: Unix time the age is measured against; the current time when None."""
+      now: Unix time the age is measured against; the current time when None.
+
+    Returns:
+      str | None: The stripped state text, or None when the entity is unknown, empty or too old.
+    """
     backend = self._backend(entity_id)
     state = getattr(backend, "peek_state", backend.get_state)(entity_id)
     if state is None:
@@ -272,7 +288,8 @@ class Entities:
       Any: The backend that claims the domain, else the default backend.
 
     Raises:
-      RuntimeError: No running backend claims the domain and none is the default."""
+      RuntimeError: No running backend claims the domain and none is the default.
+    """
     return self._backend_for(entity_id.partition(".")[0], entity_id)
 
   def _backend_for(self, domain: str, entity_id: str | None = None) -> Any:
@@ -286,7 +303,8 @@ class Entities:
       Any: The backend that claims the domain, else the default backend.
 
     Raises:
-      RuntimeError: No running backend claims the domain and none is the default."""
+      RuntimeError: No running backend claims the domain and none is the default.
+    """
     default = None
     for backend in self._all():
       domains = backend.entity_domains

@@ -9,12 +9,17 @@ Public API:
       {
         "expected": kW or None,
         "current": bool,
+        "today": {"start", "step", "kw"} or None,
+        "tomorrow": {"start", "step", "kw"} or None,
         "source": SolarForecast,
       }
 
     - ``expected``: the PV power in kW that the panels give now under the forecast clouds.
       It is None while the forecast is stale or missing.
     - ``current``: True while a forecast exists and is not older than ``max_age``.
+    - ``today`` and ``tomorrow``: the slots of the local day, from midnight to midnight: the ``start`` of the first slot,
+      the ``step`` in seconds and the power in kW per slot (``kw``). They are None while the forecast is stale or missing,
+      and ``kw`` is empty for a day that the forecast does not reach.
     - ``source``: the forecast itself,
       so a rule that looks ahead (``battery_plan``) can ask for the power or energy of a later moment.
     - The power already accounts for the inverter limit of each panel group.
@@ -23,21 +28,20 @@ Public API:
 Settings:
 
   - ``max_age``: seconds (default 21600).
-  - ``tag``: ``mem`` tag that the weather app fills (default ``mem.clouds_forecast``).
+  - ``clouds_entity``: ``mem`` tag that the weather app fills (required).
     The rule subscribes to it and, on its first tick, reads the last stored forecast,
     so it does not wait for the next update after a controller reload.
     The ``mem`` integration must run.
 
 Events:
 
-  - The ``mem`` state change of ``tag``, whose payload is the cloud forecast of the weather app
-    (see the payload contract in ``real_forecast.py``).
+  - The ``mem`` state change of ``clouds_entity``, whose payload is the cloud forecast of the weather app
+    (see the payload contract in ``cloud_forecast.py``).
 
 Behavior:
 
   - It has no inputs.
-    It needs at least one ``solar`` device with its panel settings and an inverter,
-    and the project ``location``.
+    It needs at least one ``solar`` device with its panel settings and an inverter, and the project ``location``.
   - The rule keeps the last valid payload and, on every tick, gives the power expected now.
   - An invalid payload is logged and the old forecast stays.
   - The forecast counts as stale when it is older than ``max_age``.
@@ -60,7 +64,8 @@ from ...model.config import RuleConfig
 from ...model.model import EnergyModel
 from ...result_store import ResultStore
 from ...rule import PipelineState, Rule
-from .real_forecast import SolarForecast
+from .array_forecast import SolarPlant
+from .cloud_forecast import SolarForecast
 
 
 # =============================================================================
@@ -72,12 +77,13 @@ class SolarForecastRule(Rule):
   Attributes:
     _SETTINGS: Setting keys accepted by this calculator.
     forecast: PV forecast built from the configured solar topology.
-    event: Name of the event carrying cloud forecast payloads."""
+    event: Name of the event carrying cloud forecast payloads.
+  """
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Class-level constants
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"tag", "max_age"})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"clouds_entity", "max_age"})
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Configuration and initialization
@@ -93,13 +99,14 @@ class SolarForecastRule(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: a setting, the topology, or the project location is invalid."""
+      ValueError: a setting, the topology, or the project location is invalid.
+    """
     super().__init__(config, tick_seconds, model, ctx, store)
     where = f"calculators.{self.name}"
     problems: list[str] = []
-    tag, max_age = self._settings.get("tag", "mem.clouds_forecast"), self._settings.get("max_age", 6 * 3600)
+    tag, max_age = self._required_name("clouds_entity"), self._settings.get("max_age", 6 * 3600)
     if not isinstance(tag, str) or not re.fullmatch(r"mem\.[a-z0-9_]+", tag):
-      problems.append(f"{where}.settings.tag: must be a mem tag like mem.clouds_forecast")
+      problems.append(f"{where}.settings.clouds_entity: must be a mem tag like mem.clouds_forecast")
     if not is_number(max_age, above=0):
       problems.append(f"{where}.settings.max_age: must be a number of seconds above 0")
     location = self.ctx.store.config.get("location") or {}
@@ -107,16 +114,17 @@ class SolarForecastRule(Rule):
       problems.append(f"{where}: the project location needs a latitude and a longitude")
     if problems:
       raise ValueError("; ".join(problems))
-    topology: dict[str, dict[str, Any]] = {}
-    for device, info in self._model.devices.items():
-      topology.setdefault(info["kind"], {})[device] = info["config"]
     try:
-      forecast = SolarForecast.from_topology(topology, float(location["latitude"]), float(location["longitude"]), self.ctx.store.local_time.zone, int(max_age))
+      plant = SolarPlant.from_devices(
+        {name: info["config"] for name, info in self._model.devices.items() if info["kind"] == "solar"},
+        {name: info["config"] for name, info in self._model.devices.items() if info["kind"] == "inverter"},
+        float(location["latitude"]),
+        float(location["longitude"]),
+        self.ctx.store.local_time.zone,
+      )
     except (ValueError, KeyError, TypeError) as error:
       raise ValueError(f"{where}: {error}") from error
-    if forecast is None:
-      raise ValueError(f"{where}: the topology has no solar device")
-    self.forecast = forecast
+    self.forecast = SolarForecast(plant.clear_sky, plant.cloud_factor, int(max_age))
     self.entity = self.tag = tag
     self._seeded = False
     self._max_age = float(max_age)
@@ -128,12 +136,19 @@ class SolarForecastRule(Rule):
     """Store the PV power expected at the current tick.
 
     Args:
-      state: Pipeline state shared with the other rules."""
+      state: Pipeline state shared with the other rules.
+    """
     now = int(self._at)
     if not self._seeded:
       self._seed()
     current = self.forecast.is_current(now)
-    self._store_result({"expected": self.forecast.power_at(now) if current else None, "current": current, "source": self.forecast})
+    result: dict[str, Any] = {"expected": self.forecast.power_at(now) if current else None, "current": current, "today": None, "tomorrow": None, "source": self.forecast}
+    if current:
+      local_time = self.ctx.store.local_time
+      midnight = local_time.tstamp_midnight(now)
+      next_midnight, last_midnight = local_time.tstamp_add_days(midnight, 1), local_time.tstamp_add_days(midnight, 2)
+      result["today"], result["tomorrow"] = self.forecast.slots(midnight, next_midnight), self.forecast.slots(next_midnight, last_midnight)
+    self._store_result(result)
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Public methods
@@ -142,7 +157,8 @@ class SolarForecastRule(Rule):
     """Accept a cloud forecast and retain the previous forecast when it is invalid.
 
     Args:
-      data: Event payload containing the forecast start, slot size, and cloud percentages."""
+      data: Event payload containing the forecast start, slot size, and cloud percentages.
+    """
     try:
       self.forecast.update(data, self.ctx.store.local_time.timestamp_int())
     except ValueError as error:

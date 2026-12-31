@@ -68,7 +68,8 @@ class RuleConfig:
     input: Quantities it reads; each is provided by exactly one other rule.
     provides: The quantity it provides, the name under which its result is stored and read.
     settings: Settings owned by the rule.
-    observe: True for an actor in mode ``observe``: it runs, but its writes and events are only logged."""
+    observe: True for an actor in mode ``observe``: it runs, but its writes and events are only logged.
+  """
 
   name: str
   role: str
@@ -91,7 +92,8 @@ class Config:
     tick_seconds: Period of the base tick.
     topology: Raw topology, read and checked by ``EnergyModel``.
     rules: Enabled rules in running order: calculators, arbitrators, actors, each after the rules it reads.
-    settings: Raw runtime settings, a mapping of setting name to the Home Assistant helper entity; checked by ``EnergyModel``."""
+    settings: Raw runtime settings, a mapping of setting name to the Home Assistant helper entity; checked by ``EnergyModel``.
+  """
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Instance attributes (No Class Variables)
@@ -111,7 +113,8 @@ class Config:
       role: Section name to select.
 
     Returns:
-      The rules in the requested section."""
+      The rules in the requested section.
+    """
     return tuple(rule_config for rule_config in self.rules if rule_config.role == role)
 
   @classmethod
@@ -127,7 +130,8 @@ class Config:
       The validated settings.
 
     Raises:
-      ValueError: Lists every problem."""
+      ValueError: Lists every problem.
+    """
     problems: list[str] = []
     unknown = sorted(str(key) for key in settings if key not in TOP_KEYS)
     if unknown:
@@ -179,7 +183,11 @@ class Config:
 
     Args:
       value: The configured tick.
-      problems: List to which problems are appended."""
+      problems: List to which problems are appended.
+
+    Returns:
+      float: The tick in seconds, or the minimum tick when the value is invalid.
+    """
     if not is_number(value, minimum=MIN_TICK_SECONDS):
       problems.append(f"settings.tick_seconds: required, a number of at least {MIN_TICK_SECONDS:g}")
       return MIN_TICK_SECONDS
@@ -194,7 +202,11 @@ class Config:
       name: Instance name.
       raw: The unvalidated entry settings.
       known: Registered class names per section.
-      problems: List to which problems are appended."""
+      problems: List to which problems are appended.
+
+    Returns:
+      RuleConfig | None: The rule, or None when the entry is switched off or invalid.
+    """
     where = f"{role}.{name}"
     if raw is None:
       raw = {}
@@ -268,7 +280,8 @@ class Config:
       problems: List to which problems are appended.
 
     Returns:
-      The rules in running order."""
+      The rules in running order.
+    """
     by_name = {rule_config.name: rule_config for rule_config in rule_configs}
     provider: dict[str, RuleConfig] = {}
     for rule_config in rule_configs:
@@ -317,7 +330,8 @@ class Config:
       commanding: Names of the actor classes that command a device.
 
     Returns:
-      One message per violation; empty when all commanding actors are fine."""
+      One message per violation; empty when all commanding actors are fine.
+    """
     arbitrators = {rule_config.provides for rule_config in rule_configs if rule_config.role == "arbitrators"}
     read_by_arbitrators = {item for rule_config in rule_configs if rule_config.role == "arbitrators" for item in rule_config.input}
     problems: list[str] = []

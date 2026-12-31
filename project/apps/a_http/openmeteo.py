@@ -166,7 +166,7 @@ class AppOpenMeteo(App):
     The hourly cloud forecast is also stored in the ``mem`` tag ``cloud_tag``.
 
     Args:
-      _ (dict[str, Any]): Timer payload, unused by this callback.
+      _: Timer payload, unused by this callback.
     """
     state = await self._fetch("openmeteo_weather", WEATHER_URL, self.ctx.state["weather_query"])
     if state is None:
@@ -190,7 +190,7 @@ class AppOpenMeteo(App):
     """Fetch the current air quality and publish every field.
 
     Args:
-      _ (dict[str, Any]): Timer payload, unused by this callback.
+      _: Timer payload, unused by this callback.
     """
     state = await self._fetch("openmeteo_air", AIR_URL, self.ctx.state["air_query"])
     if state is None:
@@ -208,7 +208,7 @@ class AppOpenMeteo(App):
     Hours from the first missing value on are dropped. Nothing is stored when no complete first hour exists.
 
     Args:
-      hourly (Any): ``hourly`` part of the answer with ``time`` labels and ``cloud_cover`` percentages.
+      hourly: ``hourly`` part of the answer with ``time`` labels and ``cloud_cover`` percentages.
     """
     tag = self.ctx.config.settings["cloud_tag"]
     if not tag:
@@ -238,8 +238,8 @@ class AppOpenMeteo(App):
     """Publish each reading from the buffer; a missing or failing reading is logged and does not stop the others.
 
     Args:
-      state (PipelineState): State of the run with the current values in ``buffer``.
-      sensors (tuple[Sensor, ...]): Readings to publish.
+      state: State of the run with the current values in ``buffer``.
+      sensors: Readings to publish.
     """
     for key, entity in sensors:
       with steps_base.section(state, log=True):
@@ -251,7 +251,7 @@ class AppOpenMeteo(App):
     """Turn the cloud cover in ``data`` into a sensor payload with the hourly cloud cover of today and tomorrow as attributes.
 
     Args:
-      state (PipelineState): State whose data is the current cloud cover and whose ``payload`` variable is the weather answer.
+      state: State whose data is the current cloud cover and whose ``payload`` variable is the weather answer.
     """
     hourly = state.state["payload"].get("hourly") or {}
     times = [text for text in hourly.get("time", []) if isinstance(text, str) and "T" in text]
@@ -274,9 +274,9 @@ class AppOpenMeteo(App):
     """Fetch one service into a new pipeline state.
 
     Args:
-      trigger (str): Name of the run, used in log messages.
-      url (str): Service URL.
-      query (dict[str, Any]): Query parameters of the request.
+      trigger: Name of the run, used in log messages.
+      url: Service URL.
+      query: Query parameters of the request.
 
     Returns:
       PipelineState | None: State with the answer in ``data`` and the current values in ``buffer``, or ``None`` when the request failed.
@@ -298,7 +298,7 @@ class AppOpenMeteo(App):
     """Publish the time of the fetch and the seconds since the previous one.
 
     Args:
-      trigger (str): Name of the run, used in log messages.
+      trigger: Name of the run, used in log messages.
     """
     state = PipelineState.init_pipeline(self, self.ctx.store.local_time.now().isoformat(), trigger=trigger)
     with steps_base.section(state, log=True):

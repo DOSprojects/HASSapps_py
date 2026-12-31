@@ -74,7 +74,8 @@ class AppEnergyController(App):
     """Read the settings, build the rules and register the base tick.
 
     Raises:
-      ValueError: The settings, the topology or a rule is invalid."""
+      ValueError: The settings, the topology or a rule is invalid.
+    """
     config = Config.parse(self.ctx.config.settings, {role: set(rules) for role, rules in REGISTRY.items()}, COMMANDING)
     model = EnergyModel(config.topology, config.settings)
     self.ctx.state["sequencer"] = Sequencer.build(config, REGISTRY, self.ctx, model, self.logger)
@@ -93,7 +94,12 @@ class AppEnergyController(App):
     """Return the callback that hands the payload of an event to the rules that listen to it."""
 
     async def callback(_: Any, data: dict[str, Any]) -> None:
-      """Pass the event payload to every listening rule."""
+      """Pass the event payload to every listening rule.
+
+      Args:
+        _: Unused.
+        data: Event payload.
+      """
       for rule in rules:
         rule.on_event(data)
 
@@ -104,7 +110,12 @@ class AppEnergyController(App):
     """Return the callback that hands the new value of a state tag to the rules that subscribe to it."""
 
     async def callback(_: Any, data: dict[str, Any]) -> None:
-      """Pass the new tag value to every subscribed rule."""
+      """Pass the new tag value to every subscribed rule.
+
+      Args:
+        _: Unused.
+        data: State-change payload; its ``new`` key holds the new value.
+      """
       for rule in rules:
         rule.on_event(data["new"])
 
@@ -114,7 +125,11 @@ class AppEnergyController(App):
   # Trigger handlers
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   async def on_energy_tick(self, _: dict[str, Any]) -> None:
-    """Run one tick of the sequencer."""
+    """Run one tick of the sequencer.
+
+    Args:
+      _: Timer payload, unused.
+    """
     tick: int = self.ctx.state["tick"]
     self.ctx.state["tick"] = tick + 1
     sequencer: Sequencer = self.ctx.state["sequencer"]

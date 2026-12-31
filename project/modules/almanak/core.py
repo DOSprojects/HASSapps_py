@@ -82,9 +82,9 @@ class Ecliptic(NamedTuple):
     """Convert heliocentric coordinates to geocentric and local data.
 
     Args:
-      earth (Ecliptic): Heliocentric coordinates of the Earth at ``time``.
-      observer (AstroObserver): Observer.
-      time (AstroTime): Moment.
+      earth: Heliocentric coordinates of the Earth at ``time``.
+      observer: Observer.
+      time: Moment.
 
     Returns:
       tuple[float, float, float]: Distance in astronomical units, altitude and azimuth in radians.
@@ -106,8 +106,8 @@ class Equatorial(NamedTuple):
     """Convert to local altitude and azimuth in radians.
 
     Args:
-      observer (AstroObserver): Observer.
-      time (AstroTime): Moment of observation.
+      observer: Observer.
+      time: Moment of observation.
 
     Returns:
       tuple[float, float]: Altitude and azimuth.
@@ -151,11 +151,11 @@ class AstroObserver:
     """Create an observer with geographic position and horizon obstruction data.
 
     Args:
-      latitude (float): Latitude in degrees, clamped to [-89.8, 89.8].
-      longitude (float): Longitude in degrees.
-      elevation (float): Elevation above sea level in meters.
-      obscuring_distance (float): Distance to a horizon obstruction in meters.
-      obscuring_height (float): Obstruction height in meters.
+      latitude: Latitude in degrees, clamped to [-89.8, 89.8].
+      longitude: Longitude in degrees.
+      elevation: Elevation above sea level in meters.
+      obscuring_distance: Distance to a horizon obstruction in meters.
+      obscuring_height: Obstruction height in meters.
 
     Returns:
       AstroObserver: Observer with degree and radian coordinates.
@@ -178,7 +178,11 @@ class AstroObserver:
 
   @property
   def rho(self) -> tuple[float, float]:
-    """Geocentric ``(rho * sin(phi'), rho * cos(phi'))`` of the observer, used for the parallax correction."""
+    """Return the geocentric observer terms used for the parallax correction.
+
+    Returns:
+      tuple[float, float]: ``rho * sin(phi')`` and ``rho * cos(phi')``.
+    """
     flattening = 0.99664719
     u = math.atan(flattening * math.tan(self.latitude))
     sinphi = flattening * math.sin(u) + self.elevation / 6356900.0 * math.sin(self.latitude)
@@ -187,7 +191,14 @@ class AstroObserver:
 
   @staticmethod
   def refraction_at_zenith(zenith: float) -> float:
-    """Return the atmospheric refraction in radians at a zenith angle in radians."""
+    """Return the atmospheric refraction at a zenith angle.
+
+    Args:
+      zenith: Zenith angle in radians.
+
+    Returns:
+      float: Refraction in radians.
+    """
     elevation = HALFPI - zenith
     if elevation >= 1.48:
       return 0.0
@@ -239,8 +250,8 @@ class AstroTime:
     """Create an astronomical time.
 
     Args:
-      value (datetime | float | None): ``None`` for now, an aware datetime, a naive local datetime in ``tz`` or a Unix timestamp.
-      tz (tzinfo): Time zone of the local representation.
+      value: ``None`` for now, an aware datetime, a naive local datetime in ``tz`` or a Unix timestamp.
+      tz: Time zone of the local representation.
 
     Returns:
       AstroTime: Time with UTC based Julian date fields and the preserved local zone.
@@ -287,14 +298,18 @@ class AstroTime:
 
   @property
   def tz(self) -> tzinfo:
-    """Time zone of the local representation."""
+    """Return the time zone of the local representation.
+
+    Returns:
+      tzinfo: The zone of ``d``, or UTC when ``d`` has none.
+    """
     return self.d.tzinfo or UTC
 
   def add_seconds(self, seconds: float) -> AstroTime:
     """Return a time shifted by an elapsed number of seconds.
 
     Args:
-      seconds (float): Seconds to add, resolved to milliseconds.
+      seconds: Seconds to add, resolved to milliseconds.
 
     Returns:
       AstroTime: Shifted time in the same zone.
@@ -314,7 +329,7 @@ class AstroTime:
     """Return the local sidereal time.
 
     Args:
-      longitude (float): Observer longitude in radians.
+      longitude: Observer longitude in radians.
 
     Returns:
       float: Sidereal time in radians.
@@ -332,7 +347,7 @@ def jd_to_jc(value: float) -> float:
   """Convert a Julian date to Julian centuries from J2000.0.
 
   Args:
-    value (float): Julian date.
+    value: Julian date.
 
   Returns:
     float: Julian centuries.

@@ -36,8 +36,8 @@ from modules.steps.steps_base import PipelineState
 database = DatabaseManager.get_database(self, "main")
 await write_data(database=database,
                  sql="INSERT INTO events (name, value) VALUES (?, ?)",
-                 state=PipelineState.from_data(["meter", 1.5]))
-state = PipelineState.from_data({"name": "meter"})
+                 state=PipelineState(["meter", 1.5]))
+state = PipelineState({"name": "meter"})
 await read_data(database=database,
                 sql="SELECT name, value FROM events WHERE name = :name",
                 state=state)

@@ -47,8 +47,8 @@ class Planet:
     """Create a planet at a moment.
 
     Args:
-      name (str): Lowercase planet name, see ``PLANETS``.
-      time (AstroTime): Moment.
+      name: Lowercase planet name, see ``PLANETS``.
+      time: Moment.
 
     Raises:
       ValueError: The planet name is unknown.
@@ -87,14 +87,22 @@ class Planet:
 
   @cached_property
   def latitude(self) -> float:
-    """Ecliptic latitude in radians."""
+    """Return the ecliptic latitude.
+
+    Returns:
+      float: Ecliptic latitude in radians.
+    """
     if self.name == "pluto":
       return math.radians(self._pluto_sum(PLUTO_LAT, *self._pluto_angles, degrees=False) / 1000000.0 - 3.908239)
     return self._series("B")
 
   @cached_property
   def longitude(self) -> float:
-    """Normalized ecliptic longitude in radians, in [0, 2π)."""
+    """Return the normalized ecliptic longitude.
+
+    Returns:
+      float: Ecliptic longitude in radians, in [0, 2π).
+    """
     if self.name == "pluto":
       total = self._pluto_sum(PLUTO_LON, *self._pluto_angles, degrees=False)
       return math.radians(total / 1000000.0 + (238.958116 + 144.96 * self.time.t)) % TWOPI
@@ -102,7 +110,11 @@ class Planet:
 
   @cached_property
   def radius(self) -> float:
-    """Distance to the Sun in astronomical units."""
+    """Return the distance to the Sun.
+
+    Returns:
+      float: Distance in astronomical units.
+    """
     if self.name == "pluto":
       t = self.time.t
       j, s, p = 34.35 + 3034.9057 * t, 50.08 + 1222.1138 * t, 238.96 + 144.9600 * t
@@ -111,15 +123,19 @@ class Planet:
 
   @property
   def ecliptic(self) -> Ecliptic:
-    """Heliocentric latitude, longitude and radius vector."""
+    """Return the heliocentric position.
+
+    Returns:
+      Ecliptic: Heliocentric latitude, longitude and radius vector.
+    """
     return Ecliptic(self.latitude, self.longitude, self.radius)
 
   def seen_from(self, observer: AstroObserver, earth: Planet) -> tuple[float, float, float]:
     """Calculate geocentric, equatorial and local data.
 
     Args:
-      observer (AstroObserver): Observer.
-      earth (Planet): Earth at the same moment.
+      observer: Observer.
+      earth: Earth at the same moment.
 
     Returns:
       tuple[float, float, float]: Distance in astronomical units, altitude and azimuth in radians.

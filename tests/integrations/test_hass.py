@@ -112,7 +112,7 @@ class HomeAssistantClientTests(unittest.TestCase):
     client = HomeAssistantClient(engine, "http://localhost:8123", "secret", watch=watch)
 
     def status() -> tuple[str, str]:
-      row = next(row for row in engine.link_snapshot() if row["name"] == "rflink")
+      row = next(row for row in engine.link.snapshot() if row["name"] == "rflink")
       return row["status"], row["message"]
 
     client._check_watch(engine, {})
@@ -174,7 +174,7 @@ class HomeAssistantWebSocketTests(unittest.IsolatedAsyncioTestCase):
     self.assertEqual(calls, [("rflink/send_command", {"device_id": "x", "command": "on"})])
 
   async def test_connects_and_calls_service_against_fake_server(self) -> None:
-    """Verify the handshake completes, states are cached, and a service call receives its result."""
+    """Verify the handshake completes, states and service definitions are cached, a service call and a raw command receive their result."""
     calls: list[dict[str, Any]] = []
 
     async def handler(socket: Any) -> None:
@@ -183,7 +183,12 @@ class HomeAssistantWebSocketTests(unittest.IsolatedAsyncioTestCase):
       await socket.send(json.dumps({"type": "auth_ok"}))
       async for raw in socket:
         message = json.loads(raw)
-        results: dict[str, Any] = {"get_states": [{"entity_id": "sensor.temp", "state": "20", "attributes": {}}], "get_config": {}, "get_services": {}}
+        results: dict[str, Any] = {
+          "get_states": [{"entity_id": "sensor.temp", "state": "20", "attributes": {}}],
+          "get_config": {},
+          "get_services": {"light": {"turn_on": {}}},
+          "config/area_registry/list": [{"area_id": "kitchen"}],
+        }
         if message["type"] == "call_service":
           calls.append(message)
         await socket.send(json.dumps({"id": message["id"], "type": "result", "success": True, "result": results.get(message["type"])}))
@@ -198,6 +203,10 @@ class HomeAssistantWebSocketTests(unittest.IsolatedAsyncioTestCase):
           while not client.is_connected():  # noqa: ASYNC110
             await asyncio.sleep(0.02)
         self.assertTrue(client.entity_exists("sensor.temp"))
+        self.assertEqual(client.service_defs(), {"light": {"turn_on": {}}})
+        client.service_defs()["light"]["turn_on"]["changed"] = True
+        self.assertEqual(client.service_defs(), {"light": {"turn_on": {}}})
+        self.assertEqual(await client.call_ws({"type": "config/area_registry/list"}), [{"area_id": "kitchen"}])
         await client.call_service("input_text/set_value", entity_id="input_text.x", value="a")
       finally:
         await client.stop()

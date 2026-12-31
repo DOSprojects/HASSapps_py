@@ -75,7 +75,7 @@ class AppExample1(App):
     """Log the payload delivered by the named ``ping`` event.
 
     Args:
-      data (dict[str, Any]): Event payload to log.
+      data: Event payload to log.
     """
     self.logger.info("ping %s", data)
 
@@ -83,7 +83,7 @@ class AppExample1(App):
     """Log old and new values when the ``sensor.temp`` state trigger fires.
 
     Args:
-      data (dict[str, Any]): State-change payload containing ``old`` and ``new``.
+      data: State-change payload containing ``old`` and ``new``.
     """
     self.logger.info("temp %s %s", data.get("old"), data.get("new"))
 
@@ -91,7 +91,7 @@ class AppExample1(App):
     """Log each firing of the repeating tick timer.
 
     Args:
-      _ (dict[str, Any]): Timer payload, unused by this callback.
+      _: Timer payload, unused by this callback.
     """
     self.logger.info("tick")
 
@@ -99,7 +99,7 @@ class AppExample1(App):
     """Read and log the configured sensor when the one-shot delayed trigger fires.
 
     Args:
-      _ (dict[str, Any]): Delayed-trigger payload, unused by this callback.
+      _: Delayed-trigger payload, unused by this callback.
     """
     try:
       sensor = self.entities.get_state(SENSOR_ID)

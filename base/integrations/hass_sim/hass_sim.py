@@ -40,7 +40,8 @@ class LibHassSim:
     entities: Configured entity IDs mapped to normalized domains.
     states: Current values keyed by entity ID.
     attributes: Entity attributes keyed by entity ID.
-    connected: Whether operations requiring Home Assistant connectivity are allowed."""
+    connected: Whether operations requiring Home Assistant connectivity are allowed.
+  """
 
   def __init__(
     self,
@@ -58,7 +59,8 @@ class LibHassSim:
       rng: Optional random generator used for initial values.
       on_change: Optional callback for state changes.
       connected: Initial connection state.
-      on_connection: Optional callback for connection changes."""
+      on_connection: Optional callback for connection changes.
+    """
     self.entities = {str(entity_id): str(domain).replace("-", "_") for entity_id, domain in (entities or {}).items()}
     self.states: dict[str, Any] = {}
     self.attributes: dict[str, dict[str, Any]] = {}
@@ -71,7 +73,8 @@ class LibHassSim:
     """Report whether the simulator is connected.
 
     Returns:
-      bool: Current connection state."""
+      bool: Current connection state.
+    """
     return self.connected
 
   def connect(self) -> None:
@@ -86,7 +89,8 @@ class LibHassSim:
     """Return configured entity IDs in sorted order.
 
     Returns:
-      list[str]: Configured entity IDs."""
+      list[str]: Configured entity IDs.
+    """
     return sorted(self.entities)
 
   def get_state(self, entity_id: str) -> dict[str, Any]:
@@ -100,7 +104,8 @@ class LibHassSim:
 
     Raises:
       RuntimeError: When the simulator is disconnected.
-      ValueError: When the entity is not configured."""
+      ValueError: When the entity is not configured.
+    """
     self._require_connected()
     entity_id = str(entity_id)
     if entity_id not in self.entities:
@@ -118,7 +123,8 @@ class LibHassSim:
     """Return the current state for every configured entity.
 
     Returns:
-      dict[str, dict[str, Any]]: State records keyed by entity ID."""
+      dict[str, dict[str, Any]]: State records keyed by entity ID.
+    """
     return {entity_id: self.get_state(entity_id) for entity_id in self.configured_entities()}
 
   def set_state(self, entity_id: str, value: Any, *, attributes: dict[str, Any] | None = None) -> None:
@@ -131,7 +137,8 @@ class LibHassSim:
 
     Raises:
       RuntimeError: When the simulator is disconnected.
-      ValueError: When the entity is not configured."""
+      ValueError: When the entity is not configured.
+    """
     self._require_connected()
     entity_id = str(entity_id)
     if entity_id not in self.entities:
@@ -147,7 +154,8 @@ class LibHassSim:
     """Assign a new domain-appropriate random value to every entity.
 
     Returns:
-      dict[str, dict[str, Any]]: Updated state records."""
+      dict[str, dict[str, Any]]: Updated state records.
+    """
     for entity_id, domain in self.entities.items():
       self.set_state(entity_id, self._random_value(domain))
     return self.get_states()
@@ -156,7 +164,8 @@ class LibHassSim:
     """Change connection state and invoke the connection callback.
 
     Args:
-      connected: New connection state."""
+      connected: New connection state.
+    """
     if self.connected == connected:
       return
     self.connected = connected
@@ -167,7 +176,8 @@ class LibHassSim:
     """Raise when operations require an active simulator connection.
 
     Raises:
-      RuntimeError: When the simulator is disconnected."""
+      RuntimeError: When the simulator is disconnected.
+    """
     if not self.connected:
       raise RuntimeError("Home Assistant is not connected")
 
@@ -178,7 +188,8 @@ class LibHassSim:
       domain: Home Assistant domain controlling the value shape.
 
     Returns:
-      Any: Domain-appropriate simulated state."""
+      Any: Domain-appropriate simulated state.
+    """
     if domain == "binary_sensor":
       return self.rng.choice(["on", "off"])
     if domain == "sensor":

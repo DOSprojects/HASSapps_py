@@ -1,1 +1,1 @@
-"""Rule `tariff`."""
+"""Rule `current_tariff`."""

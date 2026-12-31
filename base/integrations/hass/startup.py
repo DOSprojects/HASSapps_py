@@ -55,7 +55,8 @@ def start_from_config(engine: Engine, store: ProjectStore) -> HomeAssistantClien
 
   Raises:
     ValueError: When required Home Assistant settings are missing.
-    RuntimeError: When the integration is already started."""
+    RuntimeError: When the integration is already started.
+  """
   config = store.config.get("integrations", {}).get("hass")
   if not isinstance(config, dict):
     raise ValueError("Missing required configuration: [integrations.hass]")
@@ -103,7 +104,8 @@ def _string_list(value: Any) -> list[str] | None:
     list[str] | None: A copied list of event names, or None.
 
   Raises:
-    ValueError: When value is not a list containing only strings."""
+    ValueError: When value is not a list containing only strings.
+  """
   if value is None:
     return None
   if not is_string_list(value):
@@ -121,7 +123,8 @@ def _watch_links(value: Any) -> list[dict[str, Any]]:
     list[dict[str, Any]]: Links with ``name``, ``entity``, ``up`` and ``expect_every``.
 
   Raises:
-    ValueError: When the list or one of its links is invalid."""
+    ValueError: When the list or one of its links is invalid.
+  """
   if value is None:
     return []
   if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):

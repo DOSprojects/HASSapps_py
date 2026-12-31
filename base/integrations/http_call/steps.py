@@ -76,7 +76,8 @@ async def fetch_http(
     accept: Optional predicate on the decoded payload; a payload that is not accepted stops the run.
 
   Raises:
-    PipelineStop: When the request fails or the payload is rejected."""
+    PipelineStop: When the request fails or the payload is rejected.
+  """
   attempts: list[int] = [0]
   link = f"http:{urllib.parse.urlsplit(url).netloc}"
   try:

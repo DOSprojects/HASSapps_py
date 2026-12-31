@@ -1,0 +1,116 @@
+type: custom:plotly-graph
+fn: |-
+  $ex {
+    /* settings */
+    const ids = {
+      run: "sensor.ems_quart_home_run",
+      predict_prev: "sensor.ems_quart_home_predict_prev",
+      mean: "sensor.dsmr_elek_quart_mean",
+      month: "sensor.dsmr_elek_quart_month",
+    };
+    const minutes = 15;
+    const y_min_max = 5;
+    const off = -0.1; /* x offset of the grid, ticks and data */
+
+    const num = id => Number(hass.states[id]?.state) || 0;
+    const qattr = hass.states[ids.run]?.attributes || {};
+    const slots = minutes * 2 + 1;
+
+    const idx = qattr.idx || 0;
+    let sum = 0;
+    const cons = [0, ...(qattr.current ?? []).slice(0, idx + 1).map(v => (sum += v))];
+    const pred = [null, ...(qattr.predict ?? []).slice(0, idx + 1)];
+    const mpeak = num(ids.mean);
+    const rpeak = num(ids.month);
+    const pstate = num(ids.predict_prev);
+    vars.data = {
+      minutes: minutes,
+      y_min_max: y_min_max,
+      x_axis: Array.from({length: slots}, (_, i) => i/2 + off),
+      tickvals: Array.from({length: slots + 3}, (_, i) => i/2 - 1.5 + off),
+      ticktext: ["M", "G", "V", ...Array.from({length: slots}, (_, i) => i % 2 ? '' : String(i/2))],
+      y_max: Math.max(y_min_max, ...cons, ...pred) + 0.1,
+      idx: (idx + 1)/2 + off,
+      off: off,
+      mpeak: mpeak,
+      rpeak: rpeak,
+      pstate: pstate,
+      cons: cons,
+      pred: pred,
+    };
+  }
+entities:
+  - entity: sensor.ems_quart_grid_run
+    name: trigger
+    visible: false
+  - entity: ''
+    name: Cons
+    mode: lines
+    x: $ex vars.data.x_axis
+    'y': $ex vars.data.cons
+    line:
+      color: blue
+      width: 1
+    showlegend: true
+  - entity: ''
+    name: Pred
+    mode: lines
+    x: $ex vars.data.x_axis
+    'y': $ex vars.data.pred
+    line:
+      color: '#CC6600'
+      width: 1
+    showlegend: true
+raw_plotly_config: true
+config:
+  displayModeBar: false
+layout:
+  height: 500
+  margin:
+    t: 40
+    l: 40
+    b: 50
+  shapes: |-
+    $ex {
+      const d = vars.data;
+      if (!d) return [];
+      const m = d.minutes;
+      const line = (x0, y0, x1, y1, color, width = 1, dash = 'solid', yref = 'y') => ({
+        type: 'line', x0, y0, x1, y1, xref: 'x', yref, line: { color, width, dash }
+      });
+      const bar = (x, y, color) => ({
+        type: 'rect', x0: x - 0.3, x1: x + 0.1, y0: 0, y1: y,
+        xref: 'x', yref: 'y', fillcolor: color, line: { width: 0 }
+      });
+      const grid = Array.from({length: m + 1}, (_, i) =>
+        line(i + d.off, 0, i + d.off, 1, i === 0 ? 'black' : 'gainsboro', 1, 'solid', 'paper'));
+      return [
+        ...grid,
+        bar(-1.5, d.mpeak, 'green'),
+        bar(-1, d.rpeak, 'blue'),
+        bar(-0.5, d.pstate, 'orange'),
+        line(d.idx, 0, d.idx, d.y_max, 'magenta', 1, 'dash'),
+        line(d.off, d.pstate, m + d.off, d.pstate, 'orange', 2, 'dash'),
+        line(d.off, 0, m + d.off, d.pstate, 'orange', 2, 'dash'),
+        line(d.off, d.rpeak, m + d.off, d.rpeak, 'blue', 1, 'dash'),
+      ];
+    }
+  xaxis:
+    type: number
+    range: $ex [-2, vars.data.minutes + 0.1]
+    showgrid: false
+    showticklabels: true
+    tickvals: $ex vars.data.tickvals
+    ticktext: $ex vars.data.ticktext
+    tickangle: 0
+  yaxis:
+    range: $ex [0, vars.data.y_max]
+    showgrid: true
+    gridcolor: gainsboro
+    gridwidth: 1
+  legend:
+    orientation: h
+    x: 0.2
+    'y': -0.05
+    xanchor: center
+    yanchor: top

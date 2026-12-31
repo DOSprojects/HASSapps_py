@@ -90,7 +90,7 @@ class AppExampleHass(App):
     """Read and log the real sensor on its periodic timer.
 
     Args:
-      _ (dict[str, Any]): Timer payload, unused by this callback.
+      _: Timer payload, unused by this callback.
     """
     self._log_state(REAL_SENSOR)
 
@@ -98,7 +98,7 @@ class AppExampleHass(App):
     """Log old and new values when the real sensor changes.
 
     Args:
-      data (dict[str, Any]): Payload containing the changed entity and old and new values.
+      data: Payload containing the changed entity and old and new values.
     """
     self.logger.info("HASS entity changed; entity_id=%s old=%s new=%s", data.get("entity"), data.get("old"), data.get("new"))
 
@@ -106,7 +106,7 @@ class AppExampleHass(App):
     """Publish a random numeric value to the test sensor.
 
     Args:
-      _ (dict[str, Any]): Timer payload, unused by this callback.
+      _: Timer payload, unused by this callback.
     """
     await self._set_state(TEST_SENSOR, str(round(random.random() * 100, 2)), {"source": "example_hass"})
 
@@ -114,7 +114,7 @@ class AppExampleHass(App):
     """Publish a random on/off value to the test binary sensor.
 
     Args:
-      _ (dict[str, Any]): Timer payload, unused by this callback.
+      _: Timer payload, unused by this callback.
     """
     await self._set_state(TEST_BINARY_SENSOR, random.choice(["on", "off"]))
 
@@ -122,7 +122,7 @@ class AppExampleHass(App):
     """Set a random text value through the input-text service.
 
     Args:
-      _ (dict[str, Any]): Timer payload, unused by this callback.
+      _: Timer payload, unused by this callback.
     """
     await self._call_service("input_text/set_value", entity_id=TEST_TEXT, value=f"py-{random.randint(1000, 9999)}")
 
@@ -130,7 +130,7 @@ class AppExampleHass(App):
     """Set a random numeric value through the input-number service.
 
     Args:
-      _ (dict[str, Any]): Timer payload, unused by this callback.
+      _: Timer payload, unused by this callback.
     """
     await self._call_service("input_number/set_value", entity_id=TEST_NUMBER, value=round(random.random() * 100, 1))
 
@@ -138,7 +138,7 @@ class AppExampleHass(App):
     """Set the current local time through the input-datetime service.
 
     Args:
-      _ (dict[str, Any]): Timer payload, unused by this callback.
+      _: Timer payload, unused by this callback.
     """
     await self._call_service("input_datetime/set_datetime", entity_id=TEST_TIME, datetime=self.ctx.store.local_time.now().strftime("%Y-%m-%d %H:%M:%S"))
 
@@ -149,7 +149,7 @@ class AppExampleHass(App):
     """Read and log one Home Assistant entity.
 
     Args:
-      entity_id (str): Entity identifier to read.
+      entity_id: Entity identifier to read.
     """
     state = self._read_state(entity_id)
     if state is not None:
@@ -159,7 +159,7 @@ class AppExampleHass(App):
     """Read one Home Assistant entity state.
 
     Args:
-      entity_id (str): Entity identifier to read.
+      entity_id: Entity identifier to read.
 
     Returns:
       dict[str, Any] | None: State mapping, or None when not found.
@@ -173,9 +173,9 @@ class AppExampleHass(App):
     """Write an entity state without blocking the event loop, then log it.
 
     Args:
-      entity_id (str): Entity identifier to update.
-      value (Any): New state value.
-      attrs (dict[str, Any] | None): Optional attributes to write.
+      entity_id: Entity identifier to update.
+      value: New state value.
+      attrs: Optional attributes to write.
     """
     await asyncio.to_thread(self.entities.set_state, entity_id, value, attributes=attrs)
     self._log_state(entity_id)
@@ -184,8 +184,8 @@ class AppExampleHass(App):
     """Call a Home Assistant service and log its target entity.
 
     Args:
-      service (str): Service name to call.
-      **data (Any): Service fields, including ``entity_id``.
+      service: Service name to call.
+      **data: Service fields, including ``entity_id``.
     """
     await self.hass.call_service(service, **data)
     self._log_state(str(data["entity_id"]))

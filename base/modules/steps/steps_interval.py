@@ -38,7 +38,8 @@ class ProcInterval:
     interval: Minimum seconds between two passed values.
     stop_type: StopType raised for a value that is too early.
     clock: Monotonic clock in seconds.
-    next_allowed: Clock value from which the next value passes."""
+    next_allowed: Clock value from which the next value passes.
+  """
 
   interval: float
   stop_type: StopType = StopType.SILENT
@@ -49,11 +50,12 @@ class ProcInterval:
     """Pass the value and start a new interval, or stop it when the interval has not elapsed.
 
     Args:
-      state (PipelineState): PipelineState of the value; not modified.
-      stop_type (StopType | None): StopType to raise when the value is too early.
+      state: PipelineState of the value; not modified.
+      stop_type: StopType to raise when the value is too early.
 
     Raises:
-      PipelineStop: The interval since the last passed value has not elapsed."""
+      PipelineStop: The interval since the last passed value has not elapsed.
+    """
     now = self.clock()
     if now < self.next_allowed:
       raise PipelineStop(f"Value for {state.trigger} within interval of {self.interval} s", stop_type or self.stop_type)
@@ -64,10 +66,11 @@ def min_interval(interval: float, *, stop_type: StopType = StopType.SILENT, cloc
   """Create a gate that passes at most one value per interval.
 
   Args:
-    interval (float): Minimum seconds between two passed values.
-    stop_type (StopType): StopType to raise when a value is too early.
-    clock (Callable[[], float]): Monotonic clock in seconds; tests replace it.
+    interval: Minimum seconds between two passed values.
+    stop_type: StopType to raise when a value is too early.
+    clock: Monotonic clock in seconds; tests replace it.
 
   Returns:
-    ProcInterval: Gate to call with the pipeline state."""
+    ProcInterval: Gate to call with the pipeline state.
+  """
   return ProcInterval(interval=interval, stop_type=stop_type, clock=clock)

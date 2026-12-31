@@ -73,7 +73,7 @@ class AppExample2(App):
     """Randomize the simulated temperature and publish a ``ping`` event.
 
     Args:
-      _ (dict[str, object]): Timer payload, unused by this callback.
+      _: Timer payload, unused by this callback.
     """
     hass: LibHassSim = self.ctx.state["hass"]
     hass.randomize()

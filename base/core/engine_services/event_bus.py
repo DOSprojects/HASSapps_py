@@ -64,7 +64,8 @@ class EventBus:
     events (asyncio.Queue[EngineEvent | None]): Queue of events waiting for dispatch; None signals the dispatcher to stop.
     _listeners (dict[int, tuple[str, Trigger, Callback]]): Internal. Active listeners by id, each with its app name, trigger and callback.
     _listener_next (dict[int, float]): Internal. Monotonic time before which a state trigger with ``min_interval`` accepts no further event.
-    _next_listener_id (int): Internal. Counter used to assign the next listener id."""
+    _next_listener_id (int): Internal. Counter used to assign the next listener id.
+  """
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Class initialization
@@ -73,7 +74,8 @@ class EventBus:
     """Create the bus of one engine.
 
     Args:
-      runtime: Shared engine state."""
+      runtime: Shared engine state.
+    """
     self.runtime = runtime
     self.events: asyncio.Queue[EngineEvent | None] = asyncio.Queue()
     self._listeners: dict[int, tuple[str, Trigger, Callback]] = {}

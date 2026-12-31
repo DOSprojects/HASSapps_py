@@ -31,7 +31,8 @@ class Result:
     value: Plain dict whose structure the producer owns.
     tick: Counter of the tick in which it was produced.
     at: Timestamp of that tick.
-    ttl: Age in ticks above which a reader counts the result as missing."""
+    ttl: Age in ticks above which a reader counts the result as missing.
+  """
 
   value: dict[str, Any]
   tick: int
@@ -44,10 +45,16 @@ class Result:
 class ResultStore:
   """Keep the latest result per rule name."""
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def __init__(self) -> None:
     """Create an empty store."""
     self._results: dict[str, Result] = {}
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Public methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def put(self, name: str, value: dict[str, Any], tick: int, at: float, ttl: int) -> None:
     """Replace the result of a rule.
 
@@ -56,12 +63,17 @@ class ResultStore:
       value: The result.
       tick: Counter of the tick.
       at: Timestamp of the tick.
-      ttl: Age in ticks above which the result counts as missing."""
+      ttl: Age in ticks above which the result counts as missing.
+    """
     self._results[name] = Result(value, tick, at, ttl)
 
   def get(self, name: str) -> Result | None:
     """Return the latest result of a rule, or None when it has not produced one.
 
     Args:
-      name: Name of the rule result."""
+      name: Name of the rule result.
+
+    Returns:
+      Result | None: The latest result, or None when the rule has not produced one.
+    """
     return self._results.get(name)

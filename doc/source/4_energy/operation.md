@@ -28,7 +28,7 @@ The mode and the cadence of a rule are not changed at runtime: edit the YAML and
 
 ## Persistence
 
-`home_profile` and `cost` keep their data in JSON files under the project root (`db_persistent/energy_profile.json`, `db_persistent/energy_cost.json`). They are restored at start and saved in a worker thread. A path outside the project root is rejected. An empty `file` keeps the data in memory only. A crash loses at most the time since the last save (`save_every` for the cost).
+`home_profile`, `cost` and `bill` keep their data in JSON files under the project root (`db_persistent/energy_profile.json`, `db_persistent/energy_cost.json`, `db_persistent/energy_bill.json`). They are restored at start and saved in a worker thread. A path outside the project root is rejected. An empty `file` keeps the data in memory only. A crash loses at most the time since the last save (`save_every` for the cost).
 
 ## Published entities
 
@@ -37,6 +37,7 @@ The mode and the cadence of a rule are not changed at runtime: edit the YAML and
 | `sensor.ems_quart_*` | Quarter-peak run, prediction, previous prediction and mean power per device. |
 | `sensor.ems_balance_state` | State `<arbitrator>:<reason>`, attributes with the actions. |
 | `sensor.ems_cost_day`, `sensor.ems_cost_month` | Cost so far, with the other totals as attributes. |
+| `sensor.ems_bill_elek_variable`, `sensor.ems_bill_elek_all_in`, `sensor.ems_bill_gas_variable`, `sensor.ems_bill_gas_all_in` | Today's cost in EUR without and with the fixed costs; they start again at midnight. |
 
 The Home Assistant packages define the helper entities and template sensors; see [Home Assistant packages](../3_user_project/home-assistant-packages.md).
 

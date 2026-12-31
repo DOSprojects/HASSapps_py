@@ -8,7 +8,6 @@ Public API:
 
     - ``from_config``: build a store from the raw configuration and the secrets
     - ``default``: build a store with the default directories and UTC
-    - ``get_secret``: one secret by name
     - ``logs``: the ``engine.logs`` settings, empty when absent
     - ``runtime_path``: path of ``project/_config/runtime.yaml``
   - ``resolve_secrets``: recursively replace every ``{"secret": "name"}`` mapping in a value by the secret.
@@ -85,12 +84,20 @@ class ProjectStore:
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   @property
   def runtime_path(self) -> Path:
-    """Path of ``runtime.yaml``: the apps to start and the log levels, both applied live when the file changes."""
+    """Return the path of ``runtime.yaml``: the apps to start and the log levels, both applied live when the file changes.
+
+    Returns:
+      Path: Location of ``runtime.yaml`` under the project config directory.
+    """
     return self.project_root / "project" / "_config" / "runtime.yaml"
 
   @property
   def logs(self) -> dict[str, Any]:
-    """Return the ``engine.logs`` settings of project.yaml, or an empty mapping when absent."""
+    """Return the ``engine.logs`` settings of project.yaml, or an empty mapping when absent.
+
+    Returns:
+      dict[str, Any]: The logging settings.
+    """
     return self.config.get("engine", {}).get("logs") or {}
 
   @classmethod
@@ -98,7 +105,7 @@ class ProjectStore:
     """Create a project store using runtime default directories and UTC.
 
     Args:
-      project_root (str | Path): Project root directory.
+      project_root: Project root directory.
 
     Returns:
       ProjectStore: Store populated with default directories and UTC time.
@@ -118,9 +125,9 @@ class ProjectStore:
     """Build an immutable project store from raw configuration and secrets.
 
     Args:
-      project_root (str | Path): Project root directory.
-      config (dict[str, Any]): Raw project configuration mapping.
-      secrets (dict[str, Any]): Secret values used to resolve configuration references.
+      project_root: Project root directory.
+      config: Raw project configuration mapping.
+      secrets: Secret values used to resolve configuration references.
 
     Returns:
       ProjectStore: Store with resolved settings, absolute runtime paths, and configured time zone.
@@ -141,22 +148,6 @@ class ProjectStore:
       local_time=LocalTime.from_name(str(location.get("time_zone", "UTC"))),
     )
 
-  def get_secret(self, name: str) -> Any:
-    """Return one configured secret or raise an explicit error.
-
-    Args:
-      name (str): Secret key to retrieve.
-
-    Returns:
-      Any: Configured value associated with ``name``.
-
-    Raises:
-      SecretError: A referenced secret name is not present in ``secrets``.
-    """
-    if name not in self.secrets:
-      raise SecretError(f"Secret '{name}' is not configured")
-    return self.secrets[name]
-
 
 # =============================================================================
 # SECRET RESOLUTION
@@ -165,8 +156,8 @@ def resolve_secrets(value: Any, secrets: dict[str, Any]) -> Any:
   """Recursively replace nested secret references in a configuration value.
 
   Args:
-    value (Any): Scalar, mapping, or list that may contain ``{"secret": "name"}``.
-    secrets (dict[str, Any]): Secret values keyed by reference name.
+    value: Scalar, mapping, or list that may contain ``{"secret": "name"}``.
+    secrets: Secret values keyed by reference name.
 
   Returns:
     Any: Value with all nested secret references replaced.

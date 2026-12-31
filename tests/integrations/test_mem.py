@@ -118,7 +118,7 @@ class MemTests(unittest.TestCase):
     del self.engine.integrations["hass"]
     with self.assertRaisesRegex(RuntimeError, "no running backend"):
       facade.get_state("sensor.y")
-    state = PipelineState.from_data(7, context=self.engine.integrations)
+    state = PipelineState(7, context=self.engine.integrations)
     set_state(state, entity_id="mem.z")
     get_state(state, entity_id="mem.z")
     self.assertEqual(state.data, 7)

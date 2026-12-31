@@ -1,1 +1,1 @@
-﻿"""Rule `measurements`."""
+﻿"""Rule `read_measurements`."""

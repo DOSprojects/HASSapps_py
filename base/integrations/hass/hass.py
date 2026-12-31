@@ -21,11 +21,6 @@ Public API:
     - ``rest(method, path, *, query=None, body=None)``: send an authenticated REST request
     - ``arest(method, path, *, query=None, body=None)``: the asynchronous form of ``rest``
     - ``set_state(entity_id, state, *, attributes=None, replace=False)``: set an entity state through the REST API
-    - ``remove_entity(entity_id)``: remove an entity state through the REST API
-    - ``render_template(template, *, variables=None)``: render a template through the REST API
-    - ``template_value(expression, *, variables=None)``: render a template expression and decode its JSON value
-    - ``get_history(entity_ids=None, *, days=None, start_time=None, end_time=None, **query)``: fetch historical state changes
-    - ``get_logbook(entity_id=None, *, days=None, start_time=None, end_time=None)``: fetch logbook entries
 
 Events:
 
@@ -41,11 +36,9 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
-import datetime
 import json
 import logging
 import re
-import urllib.parse
 from collections.abc import Coroutine, Mapping
 from typing import Any
 
@@ -70,14 +63,16 @@ class HassError(RuntimeError):
 
   Attributes:
     code: Machine-readable failure category.
-    message: Human-readable failure description."""
+    message: Human-readable failure description.
+  """
 
   def __init__(self, code: str, message: str) -> None:
     """Create a Home Assistant request error with a machine-readable code.
 
     Args:
       code: Short error category used by callers.
-      message: Human-readable description of the failure."""
+      message: Human-readable description of the failure.
+    """
     super().__init__(f"HassError({code}): {message}")
     self.code = code
     self.message = message
@@ -96,7 +91,8 @@ class HomeAssistantClient(EntityStore):
     running: Whether the reconnect task should continue.
     n_reconnect: Number of reconnect attempts started.
     url: Configured Home Assistant HTTP base URL.
-    entity_domains: Entity domains this backend owns; ``*`` makes it the default for every domain no other backend claims."""
+    entity_domains: Entity domains this backend owns; ``*`` makes it the default for every domain no other backend claims.
+  """
 
   entity_domains = "*"
 
@@ -131,9 +127,13 @@ class HomeAssistantClient(EntityStore):
       refresh: Configured refresh interval in seconds.
       max_pending: Most REST requests that may wait at once when they are started from the event loop; further ones are refused.
       monitor_sensor: Entity that shows the engine health after every health cycle; empty disables it.
-      monitor_command: input_text entity whose value runs an ``app:restart`` or ``app:snapshot`` command;       empty disables it.
-            watch: Links of systems behind Home Assistant, checked every health cycle from the state of an entity. Each mapping has
-              ``name``, ``entity``, optional ``up`` (states that mean up) and optional ``expect_every`` (seconds an update may take; 0 off)."""
+      monitor_command: input_text entity whose value runs an ``app:restart`` or ``app:snapshot`` command; empty disables it.
+      watch: Links of systems behind Home Assistant, checked every health cycle from the state of an entity. Each mapping has
+        ``name``, ``entity``, optional ``up`` (states that mean up) and optional ``expect_every`` (seconds an update may take; 0 off).
+
+    Raises:
+      ValueError: ``url`` does not start with http:// or https://, a timeout or retry value is invalid, ``max_pending`` is below 1, or a monitor entity ID is invalid.
+    """
     if not re.match(r"^https?://", url):
       raise ValueError("url must start with http:// or https://")
     if timeout <= 0 or retry < 0 or retry_max < retry or max_pending < 1:
@@ -179,21 +179,24 @@ class HomeAssistantClient(EntityStore):
     """Report whether the WebSocket client is currently connected.
 
     Returns:
-      bool: True while the client has an active authenticated connection."""
+      bool: True while the client has an active authenticated connection.
+    """
     return self.connected
 
   def config(self) -> dict[str, Any]:
     """Return a copy of the Home Assistant server configuration.
 
     Returns:
-      dict[str, Any]: Most recently received configuration."""
+      dict[str, Any]: Most recently received configuration.
+    """
     return dict(self._config)
 
   def service_defs(self) -> dict[str, Any]:
     """Return a deep copy of the available Home Assistant service definitions.
 
     Returns:
-      dict[str, Any]: Service definitions keyed by domain."""
+      dict[str, Any]: Service definitions keyed by domain.
+    """
     return json.loads(json.dumps(self._service_defs))
 
   @property
@@ -201,7 +204,8 @@ class HomeAssistantClient(EntityStore):
     """Create the dynamic service-domain proxy for this client.
 
     Returns:
-      Services: Proxy whose attributes address Home Assistant service domains."""
+      Services: Proxy whose attributes address Home Assistant service domains.
+    """
     return Services(self)
 
   def entity_exists(self, entity_id: str) -> bool:
@@ -214,7 +218,8 @@ class HomeAssistantClient(EntityStore):
       bool: True when the entity is cached.
 
     Raises:
-      ValueError: When entity_id has an invalid format."""
+      ValueError: When entity_id has an invalid format.
+    """
     _check_entity(entity_id)
     return entity_id in self._states
 
@@ -222,7 +227,8 @@ class HomeAssistantClient(EntityStore):
     """Start the background reconnecting WebSocket task.
 
     Raises:
-      RuntimeError: When the client has already been started."""
+      RuntimeError: When the client has already been started.
+    """
     if self.running:
       raise RuntimeError("Home Assistant client already started")
     self.running = True
@@ -335,7 +341,8 @@ class HomeAssistantClient(EntityStore):
       Any: The service response returned by Home Assistant.
 
     Raises:
-      ValueError: When service is not in domain/service format."""
+      ValueError: When service is not in domain/service format.
+    """
     parts = service.split("/", 1)
     if len(parts) != 2 or not all(parts):
       raise ValueError('Service must look like "domain/service"')
@@ -358,7 +365,8 @@ class HomeAssistantClient(EntityStore):
       data: Event payload fields.
 
     Returns:
-      Any: The command result."""
+      Any: The command result.
+    """
     return await self._command({"type": "fire_event", "event_type": event, "event_data": data})
 
   async def call_ws(self, payload: Mapping[str, Any], *, timeout: float | None = None) -> Any:  # noqa: ASYNC109
@@ -369,7 +377,8 @@ class HomeAssistantClient(EntityStore):
       timeout: Optional command timeout in seconds.
 
     Returns:
-      Any: The command result."""
+      Any: The command result.
+    """
     return await self._command(dict(payload), timeout=timeout)
 
   async def ping(self, *, timeout: float = 1.0) -> float:  # noqa: ASYNC109
@@ -379,7 +388,8 @@ class HomeAssistantClient(EntityStore):
       timeout: Maximum wait in seconds for the ping response.
 
     Returns:
-      float: Elapsed round-trip time in seconds."""
+      float: Elapsed round-trip time in seconds.
+    """
     started = asyncio.get_running_loop().time()
     await self._command({"type": "ping"}, timeout=timeout)
     return asyncio.get_running_loop().time() - started
@@ -400,7 +410,8 @@ class HomeAssistantClient(EntityStore):
       Any: Decoded JSON, text, or None for an empty response; a task of it when called on the event loop.
 
     Raises:
-      HassError: When the server returns an HTTP error, cannot be reached or does not answer in time."""
+      HassError: When the server returns an HTTP error, cannot be reached or does not answer in time.
+    """
     return self._dispatch(self.arest(method, path, query=query, body=body), f"{method} {path}")
 
   async def arest(self, method: str, path: str, *, query: Mapping[str, Any] | None = None, body: Any = None) -> Any:
@@ -416,7 +427,8 @@ class HomeAssistantClient(EntityStore):
       Any: Decoded JSON, text, or None for an empty response.
 
     Raises:
-      HassError: When the server returns an HTTP error or cannot be reached."""
+      HassError: When the server returns an HTTP error or cannot be reached.
+    """
     if self._http is None:
       self._http = httpx.AsyncClient(headers={"Authorization": f"Bearer {self.token}"}, timeout=self.timeout)
     params = {key: value for key, value in query.items() if value is not None} if query else None
@@ -445,7 +457,8 @@ class HomeAssistantClient(EntityStore):
       Any: The result when called from a worker thread; a task when called on the event loop.
 
     Raises:
-      HassError: The client is not started, too many requests wait, or the worker-thread wait timed out."""
+      HassError: The client is not started, too many requests wait, or the worker-thread wait timed out.
+    """
     loop = self._loop
     if loop is None or loop.is_closed():
       coro.close()
@@ -475,7 +488,8 @@ class HomeAssistantClient(EntityStore):
 
     Args:
       task: Finished task.
-      label: Short description used in the log message."""
+      label: Short description used in the log message.
+    """
     self._tasks.discard(task)
     if not task.cancelled() and task.exception() is not None:
       _LOGGER.warning("Home Assistant request failed; request=%s reason=%s", label, task.exception())
@@ -499,7 +513,8 @@ class HomeAssistantClient(EntityStore):
 
     Raises:
       ValueError: When entity_id has an invalid format.
-      HassError: As for ``rest``."""
+      HassError: As for ``rest``.
+    """
     _check_entity(entity_id)
     return self._dispatch(self._write_state(entity_id, state, attributes, replace), f"set_state {entity_id}")
 
@@ -513,7 +528,8 @@ class HomeAssistantClient(EntityStore):
       replace: Replace rather than merge the cached attributes.
 
     Returns:
-      Any: REST response from Home Assistant."""
+      Any: REST response from Home Assistant.
+    """
     async with self._write_lock:
       old = self._states.get(entity_id, {})
       merged = dict(self._static.get(entity_id, {}))
@@ -525,134 +541,12 @@ class HomeAssistantClient(EntityStore):
         self._states[entity_id] = result
       return result
 
-  def remove_entity(self, entity_id: str) -> Any:
-    """Remove an entity state through the Home Assistant REST API.
-
-    Args:
-      entity_id: Valid Home Assistant entity ID.
-
-    Returns:
-      Any: REST response from Home Assistant; a task of it when called on the event loop.
-
-    Raises:
-      ValueError: When entity_id has an invalid format."""
-    _check_entity(entity_id)
-    return self._dispatch(self._remove_state(entity_id), f"remove_entity {entity_id}")
-
-  async def _remove_state(self, entity_id: str) -> Any:
-    """Delete one entity state in write order and drop it from the cache.
-
-    Args:
-      entity_id: Entity ID to delete.
-
-    Returns:
-      Any: REST response from Home Assistant."""
-    async with self._write_lock:
-      result = await self.arest("DELETE", f"api/states/{entity_id}")
-      self._states.pop(entity_id, None)
-      self._static.pop(entity_id, None)
-      return result
-
   def _remember_static(self, entity_id: str, state: Mapping[str, Any]) -> None:
     """Remember the static attributes of a state so later writes do not strip them."""
     attributes = state.get("attributes") or {}
     found = {key: attributes[key] for key in _STATIC_ATTRIBUTES if attributes.get(key) is not None}
     if found:
       self._static.setdefault(entity_id, {}).update(found)
-
-  def render_template(self, template: str, *, variables: Mapping[str, Any] | None = None) -> Any:
-    """Render a Home Assistant template through the REST API.
-
-    Args:
-      template: Jinja template source.
-      variables: Optional template variables.
-
-    Returns:
-      Any: Rendered template response."""
-    body: dict[str, Any] = {"template": template}
-    if variables is not None:
-      body["variables"] = dict(variables)
-    return self.rest("POST", "api/template", body=body)
-
-  def template_value(self, expression: str, *, variables: Mapping[str, Any] | None = None) -> Any:
-    """Render a template expression and decode its JSON value.
-
-    Args:
-      expression: Jinja expression to evaluate.
-      variables: Optional template variables.
-
-    Returns:
-      Any: Value produced by the expression; a task of it when called on the event loop."""
-    return self._dispatch(self._template_value(expression, variables), "template_value")
-
-  async def _template_value(self, expression: str, variables: Mapping[str, Any] | None) -> Any:
-    """Render a template expression and decode its JSON value.
-
-    Args:
-      expression: Jinja expression to evaluate.
-      variables: Optional template variables.
-
-    Returns:
-      Any: Value produced by the expression."""
-    body: dict[str, Any] = {"template": f"{{{{ ({expression}) | tojson }}}}"}
-    if variables is not None:
-      body["variables"] = dict(variables)
-    rendered = await self.arest("POST", "api/template", body=body)
-    if isinstance(rendered, str):
-      return json.loads(rendered)
-    return rendered
-
-  def get_history(
-    self,
-    entity_ids: str | list[str] | None = None,
-    *,
-    days: int | None = None,
-    start_time: str | None = None,
-    end_time: str | None = None,
-    **query: Any,
-  ) -> Any:
-    """Fetch historical state changes from Home Assistant.
-
-    Args:
-      entity_ids: Entity ID or IDs to filter.
-      days: Number of days before end_time to request.
-      start_time: ISO timestamp at which history begins.
-      end_time: ISO timestamp at which history ends.
-      query: Additional API query parameters.
-
-    Returns:
-      Any: REST response containing history records."""
-    if days is not None:
-      if end_time is None:
-        end_time = datetime.datetime.now(datetime.UTC).isoformat()
-      end = datetime.datetime.fromisoformat(end_time.replace("Z", "+00:00"))
-      start_time = (end - datetime.timedelta(days=days)).isoformat()
-    path = "api/history/period" if start_time is None else f"api/history/period/{urllib.parse.quote(start_time, safe='')}"
-    if entity_ids is not None:
-      query["filter_entity_id"] = ",".join(entity_ids) if isinstance(entity_ids, list) else entity_ids
-    if end_time is not None:
-      query["end_time"] = end_time
-    return self.rest("GET", path, query=query)
-
-  def get_logbook(self, entity_id: str | None = None, *, days: int | None = None, start_time: str | None = None, end_time: str | None = None) -> Any:
-    """Fetch Home Assistant logbook entries.
-
-    Args:
-      entity_id: Optional entity ID filter.
-      days: Number of days before end_time to request.
-      start_time: ISO timestamp at which entries begin.
-      end_time: ISO timestamp at which entries end.
-
-    Returns:
-      Any: REST response containing logbook entries."""
-    if days is not None:
-      if end_time is None:
-        end_time = datetime.datetime.now(datetime.UTC).isoformat()
-      end = datetime.datetime.fromisoformat(end_time.replace("Z", "+00:00"))
-      start_time = (end - datetime.timedelta(days=days)).isoformat()
-    path = "api/logbook" if start_time is None else f"api/logbook/{urllib.parse.quote(start_time, safe='')}"
-    query = {"entity": entity_id, "end_time": end_time}
-    return self.rest("GET", path, query=query)
 
   async def _run(self) -> None:
     """Maintain the reconnect loop until the client is stopped."""
@@ -709,7 +603,8 @@ class HomeAssistantClient(EntityStore):
     """Dispatch incoming messages until the socket closes and fail pending commands afterwards.
 
     Args:
-      socket: Authenticated WebSocket to read from."""
+      socket: Authenticated WebSocket to read from.
+    """
     try:
       async for message in socket:
         await self._on_message(json.loads(message), socket)
@@ -723,7 +618,8 @@ class HomeAssistantClient(EntityStore):
       socket: Connected WebSocket used for the handshake.
 
     Raises:
-      HassError: When the server sends an unexpected or unsuccessful authentication response."""
+      HassError: When the server sends an unexpected or unsuccessful authentication response.
+    """
     message = json.loads(await socket.recv())
     if message.get("type") != "auth_required":
       raise HassError("protocol", "Unexpected first message from Home Assistant")
@@ -744,7 +640,8 @@ class HomeAssistantClient(EntityStore):
       Any: Result payload returned by Home Assistant.
 
     Raises:
-      HassError: When no socket is connected."""
+      HassError: When no socket is connected.
+    """
     active_socket = socket or self._socket
     if active_socket is None:
       raise HassError("not_connected", "Home Assistant is not connected")
@@ -765,7 +662,8 @@ class HomeAssistantClient(EntityStore):
 
     Args:
       message: Decoded message received from Home Assistant.
-      socket: Socket that delivered the message."""
+      socket: Socket that delivered the message.
+    """
     if message.get("type") == "result":
       request_id = message.get("id")
       future = self._pending.get(request_id) if isinstance(request_id, int) else None
@@ -783,7 +681,8 @@ class HomeAssistantClient(EntityStore):
     """Normalize a Home Assistant event and publish it on the engine bus.
 
     Args:
-      event: Decoded Home Assistant event payload."""
+      event: Decoded Home Assistant event payload.
+    """
     event_type = event.get("event_type", "")
     data = dict(event.get("data") or {})
     data["metadata"] = {key: event[key] for key in ("origin", "time_fired", "context") if key in event}
@@ -805,7 +704,8 @@ class HomeAssistantClient(EntityStore):
     """Run a command written to the monitor helper, then clear the helper so the same command can be sent again.
 
     Args:
-      text: Command text, for example ``app:restart``."""
+      text: Command text, for example ``app:restart``.
+    """
     try:
       await self.engine.health_command(text)
     finally:
@@ -815,7 +715,8 @@ class HomeAssistantClient(EntityStore):
     """Fail every command future waiting on a disconnected socket.
 
     Args:
-      error: Exception to set on each pending command."""
+      error: Exception to set on each pending command.
+    """
     for future in self._pending.values():
       if not future.done():
         future.set_exception(error)
@@ -831,7 +732,8 @@ def _check_entity(entity_id: str) -> None:
     entity_id: Entity ID to validate.
 
   Raises:
-    ValueError: When entity_id does not match the required format."""
+    ValueError: When entity_id does not match the required format.
+  """
   if not re.match(r"^[a-z0-9_]+\.[a-z0-9_]+$", entity_id):
     raise ValueError(f"Invalid entity id: {entity_id}")
 
@@ -843,11 +745,11 @@ class Services:
   """Dynamic proxy for Home Assistant service domains."""
 
   def __init__(self, client: HomeAssistantClient) -> None:
-    """Create a Home Assistant request error with a machine-readable code.
+    """Store the client that sends the service calls.
 
     Args:
-      code: Short error category used by callers.
-      message: Human-readable description of the failure."""
+      client: Home Assistant client used for every service call.
+    """
     self._client = client
 
   def __getattr__(self, domain: str) -> ServiceDomain:
@@ -857,7 +759,8 @@ class Services:
       domain: Service domain requested as an attribute.
 
     Returns:
-      ServiceDomain: Dynamic service proxy for the domain."""
+      ServiceDomain: Dynamic service proxy for the domain.
+    """
     return ServiceDomain(self._client, domain)
 
 
@@ -869,7 +772,8 @@ class ServiceDomain:
 
     Args:
       client: Home Assistant client that sends service calls.
-      domain: Service domain represented by this proxy."""
+      domain: Service domain represented by this proxy.
+    """
     self._client = client
     self._domain = domain
 
@@ -880,7 +784,8 @@ class ServiceDomain:
       service: Service name requested as an attribute.
 
     Returns:
-      Callable: Async function that sends the selected service call."""
+      Callable: Async function that sends the selected service call.
+    """
 
     async def call(**data: Any) -> Any:
       """Call the dynamically selected Home Assistant service.
@@ -889,7 +794,8 @@ class ServiceDomain:
         data: Service data fields passed to Home Assistant.
 
       Returns:
-        Any: Service response."""
+        Any: Service response.
+      """
       return await self._client.call_service(f"{self._domain}/{service}", **data)
 
     return call

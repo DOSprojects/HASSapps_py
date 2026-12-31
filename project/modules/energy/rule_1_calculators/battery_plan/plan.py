@@ -50,7 +50,8 @@ class Pack:
     max_kwh: Highest allowed stored energy, in kWh.
     power_in: Maximum charge power, in kW.
     power_out: Maximum discharge power, in kW.
-    efficiency: Fraction of input energy stored after charging losses."""
+    efficiency: Fraction of input energy stored after charging losses.
+  """
 
   min_kwh: float
   max_kwh: float
@@ -58,27 +59,35 @@ class Pack:
   power_out: float
   efficiency: float = 0.9
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def __post_init__(self) -> None:
     """Reject a pack that cannot be simulated.
 
     Raises:
-      ValueError: The efficiency is outside (0, 1] or a limit is negative or inconsistent.peration cannot complete."""
+      ValueError: The efficiency is outside (0, 1] or a limit is negative or inconsistent.peration cannot complete.
+    """
     if not 0 < self.efficiency <= 1:
       raise ValueError("efficiency must be in (0, 1]")
     if self.min_kwh < 0 or self.max_kwh < self.min_kwh or self.power_in < 0 or self.power_out < 0:
       raise ValueError("pack limits must be non-negative and max_kwh at least min_kwh")
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Public methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   @classmethod
   def from_batteries(cls, devices: Mapping[str, Mapping[str, Any]], values: Mapping[str, Mapping[str, float]], efficiency: float) -> tuple[Pack, float] | None:
     """Combine the enabled batteries that have an ``energy`` capacity and a state of charge into one pack.
 
     Args:
-      devices (Mapping[str, Mapping[str, Any]]): Model devices; the batteries are the ones of kind ``battery``.
-      values (Mapping[str, Mapping[str, float]]): Readings per device.
-      efficiency (float): Share of the charged energy that is stored.
+      devices: Model devices; the batteries are the ones of kind ``battery``.
+      values: Readings per device.
+      efficiency: Share of the charged energy that is stored.
 
     Returns:
-      tuple[Pack, float] | None: The pack and its stored energy in kWh, None when no battery qualifies."""
+      tuple[Pack, float] | None: The pack and its stored energy in kWh, None when no battery qualifies.
+    """
     minimum = maximum = power_in = power_out = stored = 0.0
     found = False
     for device, info in devices.items():
@@ -108,7 +117,8 @@ class Slot:
     home: Expected household power, in kW.
     solar: Expected photovoltaic power, in kW.
     import_price: Price per kWh imported from the grid, or ``None``.
-    export_price: Price per kWh exported to the grid, or ``None``."""
+    export_price: Price per kWh exported to the grid, or ``None``.
+  """
 
   start: int
   hours: float
@@ -126,7 +136,8 @@ class PlannedSlot:
     start: Unix timestamp in seconds at the start of the span.
     soc: Stored energy at the end of the span, in kWh.
     grid: Net grid energy, in kWh; negative means export.
-    charge: Grid energy used to charge the battery, in kWh."""
+    charge: Grid energy used to charge the battery, in kWh.
+  """
 
   start: int
   soc: float
@@ -141,7 +152,8 @@ class Plan:
   Attributes:
     slots: Projected result for each time slot.
     cost: Total energy cost, or ``None`` when a price is missing.
-    charge_hours: Start timestamps of slots with planned grid charging."""
+    charge_hours: Start timestamps of slots with planned grid charging.
+  """
 
   slots: tuple[PlannedSlot, ...]
   cost: float | None
@@ -151,17 +163,17 @@ class Plan:
 def project(soc: float, pack: Pack, slots: Sequence[Slot], grid_charge: Mapping[int, float] | None = None) -> tuple[PlannedSlot, ...]:
   """Follow the battery through the slots.
 
-      The battery takes PV above the home power and covers the home power above PV. In a slot with a grid charge it does not discharge.
-
+  The battery takes PV above the home power and covers the home power above PV. In a slot with a grid charge it does not discharge.
 
   Args:
-    soc (float): Stored energy now.
-    pack (Pack): Battery limits.
-    slots (Sequence[Slot]): Consecutive slots.
-    grid_charge (Mapping[int, float] | None): Wanted grid energy for charging, by slot start.
+    soc: Stored energy now.
+    pack: Battery limits.
+    slots: Consecutive slots.
+    grid_charge: Wanted grid energy for charging, by slot start.
 
   Returns:
-    tuple[PlannedSlot, ...]: One result per slot."""
+    tuple[PlannedSlot, ...]: One result per slot.
+  """
   wanted = grid_charge or {}
   level = clamp(soc, pack.min_kwh, pack.max_kwh)
   result = []
@@ -194,11 +206,12 @@ def cost(slots: Sequence[Slot], planned: Sequence[PlannedSlot]) -> float | None:
   """Return the total cost of the grid energy, None when an import price is missing for a slot that imports.
 
   Args:
-    slots (Sequence[Slot]): Slots that were projected.
-    planned (Sequence[PlannedSlot]): Their projection.
+    slots: Slots that were projected.
+    planned: Their projection.
 
   Returns:
-    float | None: Cost in the price unit."""
+    float | None: Cost in the price unit.
+  """
   total = 0.0
   for slot, result in zip(slots, planned, strict=True):
     if result.grid > 0:
@@ -213,17 +226,17 @@ def cost(slots: Sequence[Slot], planned: Sequence[PlannedSlot]) -> float | None:
 def plan(soc: float, pack: Pack, slots: Sequence[Slot]) -> Plan:
   """Project the battery and add the grid charging that lowers the cost.
 
-      Slots are tried from the cheapest import price up. A charge, at full, half or quarter of the battery power, is kept when the
-      total cost drops. Without an import price in every slot nothing is charged from the grid.
-
+  Slots are tried from the cheapest import price up. A charge, at full, half or quarter of the battery power, is kept when the
+  total cost drops. Without an import price in every slot nothing is charged from the grid.
 
   Args:
-    soc (float): Stored energy now.
-    pack (Pack): Battery limits.
-    slots (Sequence[Slot]): Consecutive slots.
+    soc: Stored energy now.
+    pack: Battery limits.
+    slots: Consecutive slots.
 
   Returns:
-    Plan: The projection with the planned grid charging."""
+    Plan: The projection with the planned grid charging.
+  """
   best = project(soc, pack, slots)
   best_cost = cost(slots, best)
   wanted: dict[int, float] = {}
@@ -249,19 +262,19 @@ def build_slots(
 ) -> list[Slot]:
   """Build hourly slots from the current hour on, from the profile, the PV forecast and the tariff schedule.
 
-      The first slot ends at the next full hour. The list stops at the first slot without an expected home or PV power.
-
+  The first slot ends at the next full hour. The list stops at the first slot without an expected home or PV power.
 
   Args:
-    now (int): Current Unix timestamp in seconds.
-    hours (int): Maximum number of slots.
-    profile (LoadForecaster): Expected home power per hour of the week.
-    forecast (SolarForecaster | None): PV forecast, None when there is none.
-    schedule (PriceSource | None): Tariff schedule, None for unknown prices.
-    local_time (LocalTime): Time zone context of the profile and the tariff schedule.
+    now: Current Unix timestamp in seconds.
+    hours: Maximum number of slots.
+    profile: Expected home power per hour of the week.
+    forecast: PV forecast, None when there is none.
+    schedule: Tariff schedule, None for unknown prices.
+    local_time: Time zone context of the profile and the tariff schedule.
 
   Returns:
-    list[Slot]: Consecutive slots, possibly empty."""
+    list[Slot]: Consecutive slots, possibly empty.
+  """
   slots: list[Slot] = []
   start = now
   for _ in range(hours):

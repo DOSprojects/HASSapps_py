@@ -47,7 +47,14 @@ FALSE_TEXT = ("off", "false", "0")
 # PARSERS
 # =============================================================================
 def parse_float(text: str) -> float | None:
-  """Return the finite number in a text, or None."""
+  """Return the finite number in a text, or None.
+
+  Args:
+    text: Text to parse.
+
+  Returns:
+    float | None: The number, or None when the text is not a finite number.
+  """
   try:
     value = float(text)
   except ValueError:
@@ -56,13 +63,27 @@ def parse_float(text: str) -> float | None:
 
 
 def parse_int(text: str) -> int | None:
-  """Return the whole number in a text, or None: ``3`` and ``3.0`` give 3, ``3.5`` gives None."""
+  """Return the whole number in a text, or None: ``3`` and ``3.0`` give 3, ``3.5`` gives None.
+
+  Args:
+    text: Text to parse.
+
+  Returns:
+    int | None: The whole number, or None.
+  """
   value = parse_float(text)
   return int(value) if value is not None and value.is_integer() else None
 
 
 def parse_bool(text: str) -> bool | None:
-  """Return True for ``on``, ``true`` or ``1`` and False for ``off``, ``false`` or ``0`` (any case), otherwise None."""
+  """Return True for ``on``, ``true`` or ``1`` and False for ``off``, ``false`` or ``0`` (any case), otherwise None.
+
+  Args:
+    text: Text to parse; surrounding whitespace is ignored.
+
+  Returns:
+    bool | None: The boolean, or None when the text is neither.
+  """
   text = text.strip().lower()
   return True if text in TRUE_TEXT else False if text in FALSE_TEXT else None
 
@@ -71,6 +92,9 @@ def size_bytes(size: Any) -> int:
 
   Args:
     size: Non-negative byte count, or a text such as ``5MB`` (1 MB is 1,048,576 bytes).
+
+  Returns:
+    int: The size in bytes.
 
   Raises:
     ValueError: The size is negative or has an unsupported format.
@@ -97,6 +121,9 @@ def is_number(value: Any, *, integer: bool = False, minimum: float | None = None
     minimum: Smallest accepted value, inclusive.
     maximum: Largest accepted value, inclusive.
     above: The value must be strictly greater than this.
+
+  Returns:
+    bool: True when the value qualifies.
   """
   if isinstance(value, bool) or not isinstance(value, int if integer else (int, float)):
     return False
@@ -106,7 +133,14 @@ def is_number(value: Any, *, integer: bool = False, minimum: float | None = None
 
 
 def is_string_list(value: Any) -> bool:
-  """Return whether a value is a list that contains only strings."""
+  """Return whether a value is a list that contains only strings.
+
+  Args:
+    value: Value to test.
+
+  Returns:
+    bool: True when the value is a list of strings.
+  """
   return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
 
@@ -114,21 +148,51 @@ def is_string_list(value: Any) -> bool:
 # MATH
 # =============================================================================
 def clamp(value: float, low: float, high: float) -> float:
-  """Return the value limited to the range ``low..high``."""
+  """Return the value limited to the range ``low..high``.
+
+  Args:
+    value: Value to limit.
+    low: Lower bound.
+    high: Upper bound.
+
+  Returns:
+    float: The limited value.
+  """
   return max(low, min(high, value))
 
 def sind(degrees: float) -> float:
-  """Return the sine of an angle in degrees."""
+  """Return the sine of an angle in degrees.
+
+  Args:
+    degrees: Angle in degrees.
+
+  Returns:
+    float: The sine.
+  """
   return math.sin(math.radians(degrees))
 
 
 def cosd(degrees: float) -> float:
-  """Return the cosine of an angle in degrees."""
+  """Return the cosine of an angle in degrees.
+
+  Args:
+    degrees: Angle in degrees.
+
+  Returns:
+    float: The cosine.
+  """
   return math.cos(math.radians(degrees))
 
 
 def tand(degrees: float) -> float:
-  """Return the tangent of an angle in degrees."""
+  """Return the tangent of an angle in degrees.
+
+  Args:
+    degrees: Angle in degrees.
+
+  Returns:
+    float: The tangent.
+  """
   return math.tan(math.radians(degrees))
 
 
@@ -136,7 +200,15 @@ def tand(degrees: float) -> float:
 # TEXT
 # =============================================================================
 def shorten(text: str, length: int = 200) -> str:
-  """Return the text on one line, cut to ``length`` characters with ``...``."""
+  """Return the text on one line, cut to ``length`` characters with ``...``.
+
+  Args:
+    text: Text to shorten; whitespace runs collapse to one space.
+    length: Longest result before ``...`` is appended.
+
+  Returns:
+    str: The one-line text.
+  """
   text = " ".join(text.split())
   return text if len(text) <= length else f"{text[:length]}..."
 

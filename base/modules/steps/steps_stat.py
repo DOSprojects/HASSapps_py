@@ -49,7 +49,8 @@ class Totalise:
   Attributes:
     maxvalue: The total wraps by subtracting this value while it is exceeded.
     input: Fixed input used instead of state.data when set.
-    total: Current running total."""
+    total: Current running total.
+  """
 
   maxvalue: float = 9007199254740990.0
   input: float | None = None
@@ -59,7 +60,8 @@ class Totalise:
     """Add the input to the total and write the total to state.data. A missing input leaves the total unchanged.
 
     Args:
-      state: Pipeline state whose data is read and replaced."""
+      state: Pipeline state whose data is read and replaced.
+    """
     value = get_input(self, state)
     if value is not None:
       self.total += float(value)
@@ -76,7 +78,8 @@ def totalise(*, value: float | None = None, maxvalue: float = 9007199254740990.0
     maxvalue: Value above which the total wraps around.
 
   Returns:
-    Totalise: The processor."""
+    Totalise: The processor.
+  """
   return Totalise(maxvalue=maxvalue, input=value)
 
 
@@ -92,7 +95,8 @@ class RollingAverage:
     input: Fixed input used instead of state.data when set.
     values: Ring buffer holding the window samples.
     pos: Index in the ring buffer that the next sample replaces.
-    total: Sum of the samples in the ring buffer."""
+    total: Sum of the samples in the ring buffer.
+  """
 
   size: int
   digits: int
@@ -105,7 +109,8 @@ class RollingAverage:
     """Allocate the ring buffer.
 
     Raises:
-      ValueError: The window size is less than one."""
+      ValueError: The window size is less than one.
+    """
     if self.size < 1:
       raise ValueError("size must be positive")
     self.values = [0.0] * self.size
@@ -114,7 +119,8 @@ class RollingAverage:
     """Add the input to the window and write the rounded average to state.data.
 
     Args:
-      state: Pipeline state whose data is read and replaced."""
+      state: Pipeline state whose data is read and replaced.
+    """
     value = float(get_input(self, state))
     self.total += value - self.values[self.pos]
     self.values[self.pos] = value
@@ -131,7 +137,8 @@ def rolling_average(*, size: int, digits: int, value: float | None = None) -> Ro
     value: Fixed input used instead of state.data.
 
   Returns:
-    RollingAverage: The processor."""
+    RollingAverage: The processor.
+  """
   return RollingAverage(size=size, digits=digits, input=value)
 
 
@@ -146,7 +153,8 @@ class AggregateRun:
     values: Ring buffer holding the window samples.
     pos: Index in the ring buffer that the next sample replaces.
     count: Number of samples held, up to size.
-    total: Sum of the samples held."""
+    total: Sum of the samples held.
+  """
 
   size: int = 1
   stop_type: StopType = StopType.ERROR
@@ -160,7 +168,8 @@ class AggregateRun:
     """Allocate the ring buffer.
 
     Raises:
-      ValueError: The window size is less than one."""
+      ValueError: The window size is less than one.
+    """
     if self.size < 1:
       raise ValueError("size must be positive")
     self.values = [0.0] * self.size
@@ -173,7 +182,8 @@ class AggregateRun:
       stop_type: Overrides the configured stop type.
 
     Raises:
-      PipelineStop: The input is missing or not numeric."""
+      PipelineStop: The input is missing or not numeric.
+    """
     value = get_number(self, state, "Aggregate", stop_type or self.stop_type)
     if self.count < self.size:
       self.count += 1
@@ -195,7 +205,8 @@ def aggregate_run(*, size: int = 1, value: float | None = None, stop_type: StopT
     stop_type: Stop type raised when the input is missing or not numeric.
 
   Returns:
-    AggregateRun: The processor."""
+    AggregateRun: The processor.
+  """
   return AggregateRun(size=size, stop_type=stop_type, input=value)
 
 
@@ -216,7 +227,8 @@ class AggregateSimple:
     total: Sum of the inputs in the period.
     minimum: Smallest input in the period, NaN when there is none.
     maximum: Largest input in the period, NaN when there is none.
-    count: Number of inputs in the period."""
+    count: Number of inputs in the period.
+  """
 
   interval: int = 0
   flow: bool = False
@@ -234,7 +246,8 @@ class AggregateSimple:
     """Add the input to the period and write the tuple (total, minimum, maximum) to state.data.
 
     Args:
-      state: Pipeline state whose data is read and replaced."""
+      state: Pipeline state whose data is read and replaced.
+    """
     timestamp = self.clock()
     if timestamp - self.period >= self.interval:
       self.period = period_start(timestamp, self.interval, self.fixed)
@@ -265,7 +278,8 @@ def aggregate_simple(*, value: float | None = None, flow: bool = False, interval
     clock: Returns the current Unix timestamp.
 
   Returns:
-    AggregateSimple: The processor."""
+    AggregateSimple: The processor.
+  """
   return AggregateSimple(interval, flow, fixed, clock, value)
 
 
@@ -280,7 +294,8 @@ class Difference:
     values: Ring buffer holding the window samples.
     pos: Index in the ring buffer that the next sample replaces.
     total: Sum of the samples in the ring buffer.
-    previous: Rolling average at the previous input."""
+    previous: Rolling average at the previous input.
+  """
 
   size: int = 2
   stop_type: StopType = StopType.ERROR
@@ -294,7 +309,8 @@ class Difference:
     """Allocate the ring buffer.
 
     Raises:
-      ValueError: The window size is less than one."""
+      ValueError: The window size is less than one.
+    """
     if self.size < 1:
       raise ValueError("size must be positive")
     self.values = [0.0] * self.size
@@ -307,7 +323,8 @@ class Difference:
       stop_type: Overrides the configured stop type.
 
     Raises:
-      PipelineStop: The input is missing or not numeric."""
+      PipelineStop: The input is missing or not numeric.
+    """
     value = get_number(self, state, "Difference", stop_type or self.stop_type)
     self.total += value - self.values[self.pos]
     self.values[self.pos] = value
@@ -326,7 +343,8 @@ def difference(*, size: int = 2, value: float | None = None, stop_type: StopType
     stop_type: Stop type raised when the input is missing or not numeric.
 
   Returns:
-    Difference: The processor."""
+    Difference: The processor.
+  """
   return Difference(size=size, stop_type=stop_type, input=value)
 
 
@@ -336,7 +354,8 @@ class Derivate(Difference):
 
   Attributes:
     clock: Returns the current Unix timestamp.
-    previous_time: Timestamp of the previous input."""
+    previous_time: Timestamp of the previous input.
+  """
 
   clock: Clock = now_tstamp
   previous_time: int = 0
@@ -351,7 +370,8 @@ class Derivate(Difference):
       stop_type: Overrides the configured stop type.
 
     Raises:
-      PipelineStop: The input is missing or not numeric."""
+      PipelineStop: The input is missing or not numeric.
+    """
     current = self.clock()
     super().__call__(state, stop_type=stop_type)
     delta = current - self.previous_time
@@ -370,7 +390,8 @@ def derivate(*, size: int = 2, value: float | None = None, stop_type: StopType =
     clock: Returns the current Unix timestamp.
 
   Returns:
-    Derivate: The processor."""
+    Derivate: The processor.
+  """
   return Derivate(size=size, stop_type=stop_type, input=value, clock=clock)
 
 
@@ -388,7 +409,8 @@ class Predict:
     period: Start timestamp of the current period.
     value: Latest value or rate.
     total: Sum of the inputs in the current period; cleared when a new period starts.
-    result: Latest estimate; kept unchanged on the call that starts a new period."""
+    result: Latest estimate; kept unchanged on the call that starts a new period.
+  """
 
   interval: int = 0
   flow: bool = False
@@ -405,7 +427,8 @@ class Predict:
     """Update the estimate and write it to state.data.
 
     Args:
-      state: Pipeline state whose data is read and replaced."""
+      state: Pipeline state whose data is read and replaced.
+    """
     timestamp = self.clock()
     delta = timestamp - self.previous_time
     value = get_input(self, state)
@@ -434,5 +457,6 @@ def predict(*, value: float | None = None, flow: bool = False, interval: int = 0
     clock: Returns the current Unix timestamp.
 
   Returns:
-    Predict: The processor."""
+    Predict: The processor.
+  """
   return Predict(interval, flow, fixed, clock, value)

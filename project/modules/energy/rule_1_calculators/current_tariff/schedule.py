@@ -62,7 +62,8 @@ class Tariff:
     name: Display name of the tariff.
     low: Whether this tariff is the low-rate period.
     import_price: Price per kWh imported from the grid, or ``None``.
-    export_price: Price per kWh exported to the grid, or ``None``."""
+    export_price: Price per kWh exported to the grid, or ``None``.
+  """
 
   name: str
   low: bool = False
@@ -78,13 +79,17 @@ class Period:
     tariff: Tariff applying during this period.
     days: Weekday numbers on which this period starts.
     start: Inclusive local time at which the period starts.
-    end: Exclusive local time at which the period ends."""
+    end: Exclusive local time at which the period ends.
+  """
 
   tariff: Tariff
   days: frozenset[int]
   start: time
   end: time
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Public methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def matches(self, moment: datetime) -> bool:
     """Tell whether the moment falls in the period; a period past midnight also covers the early hours of the next day.
 
@@ -92,7 +97,8 @@ class Period:
       moment: Local date and time to evaluate.
 
     Returns:
-      bool: True when the moment is inside this period."""
+      bool: True when the moment is inside this period.
+    """
     now, weekday = moment.time(), moment.weekday()
     if self.start < self.end:
       return weekday in self.days and self.start <= now < self.end
@@ -108,7 +114,8 @@ class Version:
   Attributes:
     start: Date from which this version applies.
     default: Tariff used outside matching periods.
-    periods: Ordered periods overriding the default tariff."""
+    periods: Ordered periods overriding the default tariff.
+  """
 
   start: date
   default: Tariff
@@ -122,15 +129,23 @@ class TariffSchedule:
   """Tariff lookup over one or more dated versions.
 
   Attributes:
-    _versions: Ordered schedule versions, earliest first."""
+    _versions: Ordered schedule versions, earliest first.
+  """
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def __init__(self, versions: list[Version]) -> None:
     """Store the versions ordered by start date.
 
     Args:
-      versions: Schedule versions; they are copied and sorted by start date."""
+      versions: Schedule versions; they are copied and sorted by start date.
+    """
     self._versions = sorted(versions, key=lambda version: version.start)
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Public methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   @classmethod
   def from_config(cls, config: Mapping[str, Any]) -> TariffSchedule:
     """Build a schedule from configuration.
@@ -142,7 +157,8 @@ class TariffSchedule:
       The schedule.
 
     Raises:
-      ValueError: The configuration is invalid; the message lists every problem."""
+      ValueError: The configuration is invalid; the message lists every problem.
+    """
     problems: list[str] = []
     if "versions" in config:
       raw_versions = config["versions"] if isinstance(config["versions"], list) else []
@@ -160,7 +176,11 @@ class TariffSchedule:
     """Return the tariff in force at a local time: the first matching period, else the default of the version in force, None before the first version.
 
     Args:
-      moment: Local date and time for which the tariff is requested."""
+      moment: Local date and time for which the tariff is requested.
+
+    Returns:
+      Tariff | None: The tariff in force, or None before the first version.
+    """
     version = next((item for item in reversed(self._versions) if item.start <= moment.date()), None)
     if version is None:
       return None
@@ -179,7 +199,8 @@ def _version(where: str, raw: Any, problems: list[str]) -> Version | None:
     problems: List receiving validation messages.
 
   Returns:
-    Parsed value, or ``None`` when validation fails."""
+    Parsed value, or ``None`` when validation fails.
+  """
   if not isinstance(raw, Mapping):
     problems.append(f"{where}: must be a mapping")
     return None
@@ -207,7 +228,8 @@ def _period(where: str, raw: Any, problems: list[str]) -> Period | None:
     problems: List receiving validation messages.
 
   Returns:
-    Parsed value, or ``None`` when validation fails."""
+    Parsed value, or ``None`` when validation fails.
+  """
   if not isinstance(raw, Mapping):
     problems.append(f"{where}: must be a mapping")
     return None
@@ -232,7 +254,8 @@ def _days(where: str, raw: Any, problems: list[str]) -> frozenset[int]:
     problems: List receiving validation messages.
 
   Returns:
-    Parsed value, or ``None`` when validation fails."""
+    Parsed value, or ``None`` when validation fails.
+  """
   days: set[int] = set()
   for item in raw if isinstance(raw, list) else [raw]:
     name = str(item).strip().lower()
@@ -254,7 +277,8 @@ def _tariff(where: str, raw: Any, problems: list[str]) -> Tariff:
     problems: List receiving validation messages.
 
   Returns:
-    Parsed value, or ``None`` when validation fails."""
+    Parsed value, or ``None`` when validation fails.
+  """
   if not isinstance(raw, Mapping):
     problems.append(f"{where}: must be a mapping")
     return Tariff("")

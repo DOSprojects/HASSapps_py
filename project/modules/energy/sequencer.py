@@ -38,7 +38,8 @@ class Sequencer:
   Attributes:
     rules: The enabled rules in running order.
     logger: Logger of the controller app.
-    failures: Number of failed runs per rule name."""
+    failures: Number of failed runs per rule name.
+  """
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Configuration and initialization
@@ -48,7 +49,8 @@ class Sequencer:
 
     Args:
       rules: The rules in running order.
-      logger: Logger of the controller app."""
+      logger: Logger of the controller app.
+    """
     self.rules = tuple(rules)
     self.logger = logger
     self.failures: dict[str, int] = {}
@@ -71,7 +73,8 @@ class Sequencer:
       The sequencer with all rules built.
 
     Raises:
-      ValueError: Lists every rule that could not be built."""
+      ValueError: Lists every rule that could not be built.
+    """
     ctx.state["results"] = ResultStore()
     problems: list[str] = []
     rules: list[Rule] = []
@@ -89,7 +92,8 @@ class Sequencer:
     """Return the rules that listen to each named event. This is used to register event callbacks in the controller app during initialization.
 
     Returns:
-      The rules per event name, in running order."""
+      The rules per event name, in running order.
+    """
     events: dict[str, list[Rule]] = {}
     for rule in self.rules:
       if rule.event is not None:
@@ -100,7 +104,8 @@ class Sequencer:
     """Return the rules that subscribe to each state tag, for the state handles of the controller app.
 
     Returns:
-      The rules per tag, in running order."""
+      The rules per tag, in running order.
+    """
     tags: dict[str, list[Rule]] = {}
     for rule in self.rules:
       if rule.entity is not None:
@@ -115,7 +120,8 @@ class Sequencer:
 
     Args:
       tick: Counter of the tick.
-      at: Timestamp of the tick."""
+      at: Timestamp of the tick.
+    """
     state = PipelineState({}, logger=self.logger, context=self.rules[0].ctx.state if self.rules else {})
     for rule in self.rules:
       every = rule.config.n_ticks

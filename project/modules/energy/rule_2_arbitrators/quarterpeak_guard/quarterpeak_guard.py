@@ -1,10 +1,10 @@
-"""Arbitrator ``peak_guard``: protect the quarter peak.
+"""Arbitrator ``quarterpeak_guard``: protect the quarter peak.
 
 Keeps the predicted quarter average of the grid below the limit. It only decides; a commanding actor carries the actions out.
 
 Public API:
 
-  - ``PeakGuard``: the ``Rule`` that decides. Its result is:
+  - ``QuarterpeakGuard``: the ``Rule`` that decides. Its result is:
 
     ::
 
@@ -30,13 +30,13 @@ Public API:
 
 Settings:
 
-  - Naming the inputs:
+  - Naming the inputs (all required except ``measurements_input``, which defaults to ``measurements``):
 
-    - ``measurements`` (default ``measurements``)
-    - ``limit`` (default ``quarterpeak_limit``)
-    - ``peak`` (default ``quarterpeak_grid``)
-    - ``grid``: the grid device in that peak result (default ``grid``).
-    - ``mode``: the setting with the balance mode (default ``mode``).
+    - ``measurements_input``
+    - ``limit_input``
+    - ``peak_input``
+    - ``grid_device``: the grid device in that peak result.
+    - ``mode_entity``: the named entity with the balance mode.
   - Tuning:
 
     - ``max_fast_actions`` (2)
@@ -82,7 +82,7 @@ from ...rule import Rule
 # =============================================================================
 # PEAK GUARD ARBITRATOR CLASS
 # =============================================================================
-class PeakGuard(Rule):
+class QuarterpeakGuard(Rule):
 
   """Decide the fast actions that keep the quarter peak under the guard.
 
@@ -90,7 +90,7 @@ class PeakGuard(Rule):
     _QUARTER_S: Length of a quarter-hour interval in seconds.
     _EPS: Smallest meaningful power difference.
     _NUMBERS: Default numeric settings.
-    _NAMES: Default input and setting names.
+    _NAMES: Input and setting roles; the settings ``<role>_input`` (for an input) or the role itself name them, except ``measurements``, which defaults.
     _SETTINGS: Setting keys the rule accepts.
     _names: Resolved input and setting names.
     _numbers: Resolved numeric settings.
@@ -107,9 +107,9 @@ class PeakGuard(Rule):
   _QUARTER_S: ClassVar[int] = 900
   _EPS: ClassVar[float] = 0.05
   _NUMBERS: ClassVar[dict[str, float]] = {"max_fast_actions": 2, "tactical_hold_s": 120, "min_remaining_s": 60}
-  _NAMES: ClassVar[dict[str, str]] = {"measurements": "measurements", "limit": "quarterpeak_limit", "peak": "quarterpeak_grid", "grid": "grid", "mode": "mode"}
+  _NAMES: ClassVar[tuple[str, ...]] = ("measurements", "limit", "peak", "grid_device", "mode")
 
-  _SETTINGS: ClassVar[frozenset[str]] = frozenset({*_NUMBERS, *_NAMES})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({*_NUMBERS, *Rule.setting_keys(_NAMES)})
 
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the rule with no protection active.
@@ -122,16 +122,17 @@ class PeakGuard(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: An input, a setting or a device setting is invalid."""
+      ValueError: An input, a setting or a device setting is invalid.
+    """
     super().__init__(config, tick_seconds, model, ctx, store)
     where = f"arbitrators.{self.name}"
     problems: list[str] = []
-    self._names = {key: str(self._settings.get(key, default)) for key, default in self._NAMES.items()}
+    self._names = self._resolve_names(self._NAMES)
     for key in ("measurements", "limit", "peak"):
       if self._names[key] not in self.config.input:
         problems.append(f"{where}.input: {self._names[key]} is needed ({key})")
     if self._names["mode"] not in self._model.settings:
-      problems.append(f"{where}.settings.mode: {self._names['mode']} is not in the settings")
+      problems.append(f"{where}.settings.mode_entity: {self._names['mode']} is not in the settings")
     self._numbers: dict[str, float] = {}
     for key, default in self._NUMBERS.items():
       value = self._settings.get(key, default)
@@ -157,7 +158,8 @@ class PeakGuard(Rule):
 
     Args:
       where: Configuration path used in error messages.
-      problems: List to which validation problems are appended."""
+      problems: List to which validation problems are appended.
+    """
     for device, info in self._model.devices.items():
       if info["kind"] == "inverter":
         self._out_max[device] = self._limit(f"{where}: inverter {device}", info, "power_out_max", problems)
@@ -187,7 +189,8 @@ class PeakGuard(Rule):
       problems: List to which validation problems are appended.
 
     Returns:
-      The numeric limit, or 0.0 when invalid."""
+      The numeric limit, or 0.0 when invalid.
+    """
     value = (info["config"].get("settings") or {}).get(key)
     if not is_number(value):
       problems.append(f"{where}.settings.{key}: must be a number")
@@ -204,11 +207,12 @@ class PeakGuard(Rule):
       state: Run state of the tick, shared with the other rules.
 
     Raises:
-      PipelineStop: An input or the grid peak has no current result."""
+      PipelineStop: An input or the grid peak has no current result.
+    """
     measured, limits, peaks = self._read_inputs_or_stop(*(self._names[key] for key in ("measurements", "limit", "peak")))
-    entry = peaks["peaks"].get(self._names["grid"])
+    entry = peaks["peaks"].get(self._names["grid_device"])
     if entry is None:
-      raise PipelineStop(f"no peak of {self._names['grid']}", StopType.SILENT)
+      raise PipelineStop(f"no peak of {self._names['grid_device']}", StopType.SILENT)
     now, values = int(self._at), measured["values"]
     peak = entry["result"].predict
     mode = measured["settings"].get(self._names["mode"])
@@ -255,7 +259,8 @@ class PeakGuard(Rule):
       reason: Decision reason.
       actions: Device actions.
       peak: Predicted grid peak.
-      limit: Configured peak limit."""
+      limit: Configured peak limit.
+    """
     hold = self._last_action_ts + int(self._numbers["tactical_hold_s"]) if self._last_action_ts else 0
     result = {"reason": reason, "actions": actions, "active": self._active, "peak": peak, "limit": limit, "hold_until": hold, "load_off_ts": dict(self._off_ts)}
     self._store_result(result)
@@ -270,7 +275,8 @@ class PeakGuard(Rule):
       actions: List to which an action may be appended.
 
     Returns:
-      Excess power still to remove."""
+      Excess power still to remove.
+    """
     if remaining <= 0 or len(actions) >= self._numbers["max_fast_actions"]:
       return remaining
     current_out = sum(self._battery_out(values, battery) for battery, (owner, _, _) in self._batteries.items() if owner == inverter)
@@ -292,7 +298,8 @@ class PeakGuard(Rule):
       current_out: Current battery output.
 
     Returns:
-      Capped discharge in kW."""
+      Capped discharge in kW.
+    """
     available = 0.0
     for battery, (owner, power_max, soc_min) in self._batteries.items():
       soc = values.get(battery, {}).get("cap_pct")
@@ -313,7 +320,8 @@ class PeakGuard(Rule):
       battery: Battery id.
 
     Returns:
-      Battery discharge in kW."""
+      Battery discharge in kW.
+    """
     reading = values.get(battery, {})
     return max(0.0, reading["power_in_out"]) if "power_in_out" in reading else reading.get("power_out", 0.0)
 
@@ -326,7 +334,8 @@ class PeakGuard(Rule):
       battery: Battery id.
 
     Returns:
-      Battery charge in kW."""
+      Battery charge in kW.
+    """
     reading = values.get(battery, {})
     return max(0.0, -reading["power_in_out"]) if "power_in_out" in reading else reading.get("power_in", 0.0)
 
@@ -339,6 +348,7 @@ class PeakGuard(Rule):
       load: Load id.
 
     Returns:
-      Load consumption in kW."""
+      Load consumption in kW.
+    """
     reading = values.get(load, {})
     return max(0.0, reading.get("power_in", reading.get("power_out", 0.0)))

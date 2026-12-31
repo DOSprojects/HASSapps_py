@@ -125,7 +125,7 @@ class AppServerStats(App):
     """Publish the 15 minute load average with the 1 and 5 minute averages as attributes.
 
     Args:
-      _ (dict[str, Any]): Timer data, not used.
+      _: Timer data, not used.
     """
     try:
       host = self._host_metrics()
@@ -141,7 +141,7 @@ class AppServerStats(App):
     The host metrics are published alone when the Docker API is unavailable.
 
     Args:
-      _ (dict[str, Any]): Timer data, not used.
+      _: Timer data, not used.
     """
     try:
       host = self._host_metrics()
@@ -191,7 +191,7 @@ class AppServerStats(App):
     """Read the size of the mounted disks selected by device prefix and file system type.
 
     Args:
-      proc (Path): The ``/proc`` directory.
+      proc: The ``/proc`` directory.
 
     Returns:
       dict[str, Any]: Disk values in GB by device; empty when the platform has no ``statvfs``.
@@ -231,9 +231,9 @@ class AppServerStats(App):
     """Fill the uptime, CPU, memory and I/O rates of a running container.
 
     Args:
-      container_id (str): Container id.
-      row (dict[str, Any]): Row to update.
-      inspect (dict[str, Any]): Docker inspect document of the container.
+      container_id: Container id.
+      row: Row to update.
+      inspect: Docker inspect document of the container.
     """
     state = self.ctx.state
     settings = self.ctx.config.settings
@@ -314,10 +314,10 @@ class AppServerStats(App):
     """Write a value and its attributes to a Home Assistant sensor.
 
     Args:
-      entity (str): Sensor entity id.
-      value (Any): Sensor state.
-      attrs (dict[str, Any]): Sensor attributes.
-      trig (str): Name of the run, used in log lines.
+      entity: Sensor entity id.
+      value: Sensor state.
+      attrs: Sensor attributes.
+      trig: Name of the run, used in log lines.
     """
     state = PipelineState.init_pipeline(self, {"state": value, "attr": attrs}, trigger=trig)
     with steps_base.section(state, log=True):
@@ -327,7 +327,7 @@ class AppServerStats(App):
     """Publish the 15 minute load average with the 1 and 5 minute averages as attributes.
 
     Args:
-      host (dict[str, dict[str, Any]]): Result of ``_host_metrics``.
+      host: Result of ``_host_metrics``.
     """
     cpu = host["cpu"]
     self._publish_sensor(self.ctx.config.settings["hass_sensor_cpu_load"], cpu["load15"], {"load1": cpu["load1"], "load5": cpu["load5"]}, "cpu_load")
@@ -336,8 +336,8 @@ class AppServerStats(App):
     """Publish the number of running containers with the host and container details as attributes, and the CPU load.
 
     Args:
-      host (dict[str, dict[str, Any]]): Result of ``_host_metrics``.
-      rows (list[dict[str, Any]]): Result of ``_container_rows``.
+      host: Result of ``_host_metrics``.
+      rows: Result of ``_container_rows``.
     """
     running = sum(1 for row in rows if row["status"] == "running")
     display = [{**row, "status": STATUS_ICONS.get(row["status"], "?"), "health": HEALTH_ICONS.get(row["health"], "?")} for row in rows]
@@ -353,8 +353,8 @@ class AppServerStats(App):
     """Sum the block-I/O bytes of one operation.
 
     Args:
-      stats (dict[str, Any]): Docker stats document.
-      op (str): ``read`` or ``write``.
+      stats: Docker stats document.
+      op: ``read`` or ``write``.
 
     Returns:
       int: Total bytes.
@@ -369,8 +369,8 @@ class AppServerStats(App):
     Blocking: the timer callbacks of this app run in the worker pool.
 
     Args:
-      url (str): Docker API URL.
-      path (str): Request path, for example ``/containers/json?all=1``.
+      url: Docker API URL.
+      path: Request path, for example ``/containers/json?all=1``.
 
     Returns:
       Any: Decoded JSON document.

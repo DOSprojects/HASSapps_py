@@ -57,14 +57,14 @@ class Trigger:
     """Acquire resources of this trigger; an exception stops the registration.
 
     Args:
-      app (Any): App that registers the trigger.
+      app: App that registers the trigger.
     """
 
   def on_cancel(self, app: Any) -> None:
     """Release resources acquired by ``on_create``.
 
     Args:
-      app (Any): App that owns the trigger.
+      app: App that owns the trigger.
     """
 
 
@@ -189,7 +189,7 @@ def iscancelled(data: dict[str, Any]) -> bool:
   """Return whether cancellation was requested for a task callback.
 
   Args:
-    data (dict[str, Any]): Callback payload whose ``cancel`` value may be an event or boolean.
+    data: Callback payload whose ``cancel`` value may be an event or boolean.
 
   Returns:
     bool: ``True`` when cancellation was requested, otherwise ``False``.
@@ -204,8 +204,8 @@ async def cancellable_sleep(data: dict[str, Any], seconds: float) -> bool:
   """Sleep in short intervals, returning false when task cancellation is requested.
 
   Args:
-    data (dict[str, Any]): Callback payload whose ``cancel`` value may be an event or boolean.
-    seconds (float): Maximum sleep duration, in seconds; negative values are treated as zero.
+    data: Callback payload whose ``cancel`` value may be an event or boolean.
+    seconds: Maximum sleep duration, in seconds; negative values are treated as zero.
 
   Returns:
     bool: ``True`` when the duration elapsed, or ``False`` when cancellation was requested.

@@ -36,8 +36,8 @@ from modules.steps.steps_base import PipelineState
 
 connection = SerialManager.get_serial(self, "meter")
 await write_bytes(connection=connection,
-                  state=PipelineState.from_data("READ\\n"), timeout=2)
-state = PipelineState.from_data(None)
+                  state=PipelineState("READ\\n"), timeout=2)
+state = PipelineState(None)
 await read_line(connection=connection, state=state, timeout=2)
 # state.data is decoded text without CR/LF
 ```

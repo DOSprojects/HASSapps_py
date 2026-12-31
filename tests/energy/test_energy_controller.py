@@ -9,10 +9,13 @@ from pathlib import Path
 from typing import Any, cast
 from unittest.mock import patch
 
+import yaml
 from core import Engine, ProjectStore
 from core.utils_time import LocalTime
 
 from project.apps.a_controller.energy_controller import AppEnergyController
+
+PACKAGE = Path(__file__).parents[2] / "hass" / "_packages" / "energy_controller.yaml"
 
 
 class FakeHass:
@@ -60,6 +63,21 @@ class EnergyControllerTests(unittest.IsolatedAsyncioTestCase):
     self.assertGreater(hass.written["sensor.ems_quart_grid_run"][0], 0)
     self.assertIn("sensor.ems_quart_grid_predict", hass.written)
     self.assertIn("sensor.ems_quart_grid_pwr_mean", hass.written)
+
+  async def test_the_attributes_written_match_the_package_passthrough(self) -> None:
+    """Verify every quarter peak sensor passes through exactly the attributes the app writes."""
+    hass = FakeHass({"sensor.dsmr_elek_cons": "1.0", "sensor.dsmr_power_cons": "2.0", "sensor.dsmr_timestamp": "900"})
+    app = await self.register(hass)
+    with patch.object(LocalTime, "timestamp_int", side_effect=[900, 960]):
+      await app.on_energy_tick({})
+      hass.states.update({"sensor.dsmr_elek_cons": "1.1", "sensor.dsmr_timestamp": "960"})
+      await app.on_energy_tick({})
+    package = yaml.safe_load(PACKAGE.read_text(encoding="utf-8"))
+    sensors = {f"sensor.{item['name']}": item for block in package["template"] for item in block["sensor"]}
+    quarter = {entity for entity in hass.written if entity.startswith("sensor.ems_quart_")}
+    self.assertTrue(quarter)
+    for entity in quarter:
+      self.assertEqual(set(sensors[entity].get("attributes", {})), set(hass.written[entity][1]), entity)
 
   async def test_the_forecast_tag_reaches_the_solar_forecast_rule(self) -> None:
     """Verify the cloud tag is subscribed and its new value is handed to the rule."""

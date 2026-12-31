@@ -113,7 +113,7 @@ class AppAstroAlmanak(App):
     """Calculate and publish the almanac for now on every timer tick.
 
     Args:
-      data (dict[str, Any]): Timer data, not used.
+      data: Timer data, not used.
     """
     self._astro_calculate("timer")
 
@@ -121,7 +121,7 @@ class AppAstroAlmanak(App):
     """Store the date of the command (``yyyy-mm-dd HH:MM:SS``), then calculate and publish the almanac for it; other values are ignored.
 
     Args:
-      data (dict[str, Any]): State change of the command entity; ``data["new"]`` holds the date text.
+      data: State change of the command entity; ``data["new"]`` holds the date text.
     """
     command = data.get("new")
     self.logger.debug("command received: %r", command)
@@ -153,7 +153,7 @@ class AppAstroAlmanak(App):
     """Calculate the almanac for the calculation time and publish it with the details as attributes.
 
     Args:
-      trig (str): Name of the run, used in log lines (``timer`` or ``command``).
+      trig: Name of the run, used in log lines (``timer`` or ``command``).
     """
     time = self._astro_time()
     self.logger.debug("%s trigger: calculate for %s", trig, dt_to_timestr(time.d))
@@ -176,8 +176,8 @@ class AppAstroAlmanak(App):
     """Return the solar events and the lunar events of the day.
 
     Args:
-      observer (Any): Observer at the project location.
-      time (Any): Calculation time.
+      observer: Observer at the project location.
+      time: Calculation time.
 
     Returns:
       tuple[dict[str, Any], Any]: Sun event times by name, and the moon rise, set and culmination.
@@ -201,8 +201,8 @@ class AppAstroAlmanak(App):
     """Calculate the positions of the Sun, Moon and planets in degrees.
 
     Args:
-      observer (Any): Observer at the project location.
-      time (Any): Calculation time.
+      observer: Observer at the project location.
+      time: Calculation time.
 
     Returns:
       list[dict[str, Any]]: Name, altitude, azimuth, distance to the Sun and distance to the Earth (AU; kilometers for the Moon) per body.
@@ -225,7 +225,7 @@ class AppAstroAlmanak(App):
     """Calculate the lunar age, phase and the phase times of the previous and the current cycle.
 
     Args:
-      time (Any): Calculation time.
+      time: Calculation time.
 
     Returns:
       dict[str, Any]: ``age``, ``phase`` and ``list`` of phase names with their time; the name ends with ``0`` for the previous cycle and ``1``.

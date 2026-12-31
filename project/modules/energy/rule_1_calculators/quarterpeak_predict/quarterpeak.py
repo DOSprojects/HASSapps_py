@@ -7,13 +7,15 @@ Public API:
   - ``QuarterPeak``: follows the energy used since the quarter started and the elapsed time,
     and derives the running average power and a prediction for the full quarter:
 
-    - ``update(now, values)``: update quarter energy, elapsed mean power, predictions, and 30-second history
+    - ``update(now, values)``: update quarter energy, elapsed mean power, predictions, and the 30-second slots
     - ``result()``: the current peak values as an immutable copy; later updates do not change it
   - ``PeakResult``: an immutable copy of the values, published to the configured output entities by the caller.
 
 Behavior:
 
   - At the quarter boundary ``QuarterPeak`` keeps the finished values as the previous quarter and starts over.
+  - ``slot_current`` holds, per 30-second slot, the energy of that slot divided by the quarter length (0.25 h),
+    so the slots add up to the quarter average so far: zero at the start and the quarter peak at the end.
 """
 
 # =============================================================================
@@ -41,9 +43,11 @@ class PeakResult:
     prev_predict: Final current-power prediction from the previous quarter, in kW.
     prev_lin: Final mean-power prediction from the previous quarter, in kW.
     prev_alt: Final alternate prediction from the previous quarter, in kW.
-    idx: Index of the latest 30-second history slot.
-    history_mean: Mean-power history by 30-second slot, in kW.
-    history_pred: Current-power prediction history by 30-second slot, in kW."""
+    idx: Index of the latest 30-second slot.
+    slot_current: Per 30-second slot, the energy used in that slot as power over the full quarter, in kW.
+      The slots add up to the quarter average so far: zero at the start, the quarter peak at the end.
+    slot_predict: Per 30-second slot, the current-power prediction of the quarter average at that moment, in kW.
+  """
 
   energy_run: float
   power_mean: float
@@ -54,8 +58,8 @@ class PeakResult:
   prev_lin: float
   prev_alt: float
   idx: int
-  history_mean: tuple[float, ...]
-  history_pred: tuple[float, ...]
+  slot_current: tuple[float, ...]
+  slot_predict: tuple[float, ...]
 
 
 @dataclass
@@ -69,7 +73,7 @@ class QuarterPeak:
     out_run: Output entity for running energy.
     out_predict: Output entity for the current prediction.
     out_predict_prev: Output entity for the previous quarter prediction.
-    idx: Index of the latest 30-second history slot.
+    idx: Index of the latest 30-second slot.
     quarter_start: Unix timestamp of the current quarter start.
     duration_left: Seconds remaining in the current quarter.
     sensor_start: Reading timestamp at the quarter start.
@@ -83,8 +87,10 @@ class QuarterPeak:
     power_prev_pred_lin: Previous quarter's final mean-power prediction, in kW.
     power_prev_pred_pwr: Previous quarter's final current-power prediction, in kW.
     power_prev_pred_alt: Previous quarter's final alternate prediction, in kW.
-    power_history_mean: Mean-power history by 30-second slot, in kW.
-    power_history_pred: Current-power prediction history by 30-second slot, in kW."""
+    power_slot_current: Per 30-second slot, the energy used in that slot as power over the full quarter, in kW.
+    power_slot_predict: Per 30-second slot, the current-power prediction at that moment, in kW.
+    energy_slot_start: Energy accumulated in the current quarter when the current slot began, in kWh.
+  """
 
   inp_power: str
   inp_energy: str
@@ -106,9 +112,13 @@ class QuarterPeak:
   power_prev_pred_lin: float = 0.0
   power_prev_pred_pwr: float = 0.0
   power_prev_pred_alt: float = 0.0
-  power_history_mean: list[float] = field(default_factory=lambda: [0.0] * 30)
-  power_history_pred: list[float] = field(default_factory=lambda: [0.0] * 30)
+  power_slot_current: list[float] = field(default_factory=lambda: [0.0] * 30)
+  power_slot_predict: list[float] = field(default_factory=lambda: [0.0] * 30)
+  energy_slot_start: float = 0.0
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Public methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def update(self, now: int, values: dict[str, float]) -> bool:
     """Update quarter energy, elapsed mean power, predictions, and 30-second history.
 
@@ -117,7 +127,8 @@ class QuarterPeak:
       values: Current readings keyed by registered metric name.
 
     Returns:
-      True when a usable energy and timestamp reading updated the tracker; otherwise False."""
+      True when a usable energy and timestamp reading updated the tracker; otherwise False.
+    """
     if self.inp_energy not in values:
       return False
     sample_ts = now if self.inp_tstamp == "time" else values.get(self.inp_tstamp)
@@ -135,15 +146,17 @@ class QuarterPeak:
       self.power_prev_pred_pwr = self.power_pred_pwr
       self.power_prev_pred_alt = self.power_pred_alt
       self.quarter_start = start
-      self.power_history_mean = [0.0] * 30
-      self.power_history_pred = [0.0] * 30
+      self.power_slot_predict = [0.0] * 30
       self.idx = 0
     if new_quarter or energy < self.energy_start:
       self.energy_start = energy
       self.sensor_start = int(sample_ts)
       self.energy_run = self.power_mean = 0.0
+      self.energy_slot_start = 0.0
+      self.power_slot_current = [0.0] * 30
       self.power_pred_lin = self.power_pred_pwr = self.power_pred_alt = 0.0
       return True
+    previous_run = self.energy_run
     elapsed = int(sample_ts) - self.sensor_start
     self.energy_run = energy - self.energy_start
     self.power_mean = self.energy_run * 3600 / elapsed if elapsed > 0 else 0.0
@@ -152,16 +165,22 @@ class QuarterPeak:
     self.power_pred_pwr = round((self.energy_run + power * left_hours) / 0.25, 3)
     self.power_pred_alt = round((self.energy_run + max(power, self.power_mean) * left_hours) / 0.25, 3)
     index = min(29, into // 30)
+    if index > self.idx:
+      # The finished slot keeps its value; energy of skipped slots counts in the slot that is reached.
+      self.energy_slot_start = previous_run
     if index > self.idx + 1:
-      self.power_history_mean[self.idx + 1 : index] = [self.power_history_mean[self.idx]] * (index - self.idx - 1)
-      self.power_history_pred[self.idx + 1 : index] = [self.power_history_pred[self.idx]] * (index - self.idx - 1)
-    self.power_history_mean[index] = self.power_mean
-    self.power_history_pred[index] = self.power_pred_pwr
+      self.power_slot_predict[self.idx + 1 : index] = [self.power_slot_predict[self.idx]] * (index - self.idx - 1)
+    self.power_slot_current[index] = (self.energy_run - self.energy_slot_start) / 0.25
+    self.power_slot_predict[index] = self.power_pred_pwr
     self.idx = index
     return True
 
   def result(self) -> PeakResult:
-    """Return the current peak values as an immutable copy; later updates do not change it."""
+    """Return the current peak values as an immutable copy; later updates do not change it.
+
+    Returns:
+      PeakResult: Snapshot of the current peak values.
+    """
     return PeakResult(
       self.energy_run,
       self.power_mean,
@@ -172,6 +191,6 @@ class QuarterPeak:
       self.power_prev_pred_lin,
       self.power_prev_pred_alt,
       self.idx,
-      tuple(self.power_history_mean),
-      tuple(self.power_history_pred),
+      tuple(self.power_slot_current),
+      tuple(self.power_slot_predict),
     )

@@ -14,7 +14,7 @@
 | `a_mqtt` | `dsmr` | Smart meter telegrams received over MQTT. |
 | `a_nosort` | `astro_almanak`, `server_stats` | Sun and moon data, and host and Docker statistics (needs `/proc`, so Linux only). |
 
-Systems behind Home Assistant (for example `rflink`) are not an app. List them under `integrations.hass.watch` in `project.yaml`; the Home Assistant integration reads their entities every health cycle and reports them as links.
+Systems behind Home Assistant that expose an entity are not an app. List them under `integrations.hass.watch` in `project.yaml`; the Home Assistant integration reads their entities every health cycle and reports them as links. `rflink` has no entity: the `devices` app reports the `rflink` link from the RF commands it sends.
 
 `project/_config/runtime.yaml` lists the apps that are started. As in the Julia project, `enovates` and the demos are present but commented out.
 

@@ -55,7 +55,7 @@ class HealthTests(unittest.IsolatedAsyncioTestCase):
     """Verify an event callback increments application success and trigger run statistics."""
     engine = Engine(ProjectStore.default("."))
     await engine.register_app("health", HealthApp)
-    engine.add_event_listener("health", "ping", lambda _, __: None)
+    engine.bus.add_listener("health", TrigEvent("ping"), lambda _, __: None)
     run_task = asyncio.create_task(engine.run_engine())
     engine.fire_event("ping")
     await asyncio.sleep(0.05)
@@ -69,7 +69,7 @@ class HealthTests(unittest.IsolatedAsyncioTestCase):
     """Verify a ``functools.partial`` callback is recorded under the wrapped function name instead of failing."""
     engine = Engine(ProjectStore.default("."))
     await engine.register_app("health", HealthApp)
-    engine.add_event_listener("health", "ping", partial(_on_ping, name="x"))
+    engine.bus.add_listener("health", TrigEvent("ping"), partial(_on_ping, name="x"))
     run_task = asyncio.create_task(engine.run_engine())
     engine.fire_event("ping")
     await asyncio.sleep(0.05)

@@ -19,7 +19,7 @@ class ProcTests(unittest.TestCase):
 
   def test_section_isolates_pipeline_stop(self) -> None:
     """Verify section preserves successful boolean conversion and an OK stop state."""
-    state = PipelineState.from_data("on")
+    state = PipelineState("on")
     with section(state):
       to_bool(state)
     self.assertEqual(state.data, True)
@@ -27,7 +27,7 @@ class ProcTests(unittest.TestCase):
 
   def test_dict_and_buffer_processors(self) -> None:
     """Verify dictionary extraction and buffering decode a big-endian uint32 value."""
-    state = PipelineState.from_data({"value": bytes.fromhex("12345678")})
+    state = PipelineState({"value": bytes.fromhex("12345678")})
     dict_get(state, key="value")
     init_buffer(state)
     read_uint32(state)
@@ -35,27 +35,27 @@ class ProcTests(unittest.TestCase):
 
   def test_scaled_conversion(self) -> None:
     """Verify offset and scale conversion produces the configured rounded value."""
-    state = PipelineState.from_data(10)
+    state = PipelineState(10)
     float_o_scale(state, offset1=-2, scale=0.5, offset2=1, digits=1)
     self.assertEqual(state.data, 5.0)
 
   def test_regex_and_tolerance_stop_conditions(self) -> None:
     """Verify regex extraction converts digits and tolerance stops then confirms values."""
-    state = PipelineState.from_data("value=42")
+    state = PipelineState("value=42")
     int_re(state, pattern=r"value=(\d+)", value=state.data)
     self.assertEqual(state.data, 42)
     gate = in_tolerance(1)
-    state = PipelineState.from_data(10)
+    state = PipelineState(10)
     with self.assertRaises(PipelineStop):
       gate(state)
-    state = PipelineState.from_data(10.5)
+    state = PipelineState(10.5)
     gate(state)
     self.assertTrue(gate.confirmed)
 
   def test_stat_processors(self) -> None:
     """Verify total, rolling average, aggregate, and time-limit processor results."""
     total = totalise(maxvalue=10)
-    state = PipelineState.from_data(7)
+    state = PipelineState(7)
     total(state)
     state.data = 5
     total(state)
@@ -80,14 +80,14 @@ class ProcTests(unittest.TestCase):
 
   def test_latest_api_compatibility(self) -> None:
     """Verify custom regex processing returns parsed named groups as a tuple."""
-    state = PipelineState.from_data("A=12")
+    state = PipelineState("A=12")
     init_buffer(state)
     custom_re(state, pattern=r"([A-Z])=(\d+)", groups=2, parse=lambda name, number: (name, int(number)))
     self.assertEqual(state.data, ("A", 12))
 
   def test_timestamp_offsets(self) -> None:
     """Verify timestamp conversion applies the one-hour offset in both directions."""
-    state = PipelineState.from_data("240101010000")
+    state = PipelineState("240101010000")
     timestr_to_tstamp(state, pattern="%y%m%d%H%M%S", offset=3600)
     self.assertEqual(state.data, 1704067200.0)
     tstamp_to_timestr(state, offset=3600)

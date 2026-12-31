@@ -25,7 +25,7 @@ def _terms(text: str) -> Terms:
   """Parse terms separated by semicolons, each a comma separated list of numbers.
 
   Args:
-    text (str): Series text.
+    text: Series text.
 
   Returns:
     Terms: Parsed terms.

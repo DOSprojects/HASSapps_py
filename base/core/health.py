@@ -72,8 +72,8 @@ class AppLockTimeout(TimeoutError):
     """Create an error describing an application lock timeout.
 
     Args:
-      app (str): Name of the application whose callback lock remained held.
-      seconds (float): Maximum lock duration that was exceeded, in seconds.
+      app: Name of the application whose callback lock remained held.
+      seconds: Maximum lock duration that was exceeded, in seconds.
     """
     super().__init__(f"App '{app}' did not release its lock within {seconds}s")
     self.app = app
@@ -128,8 +128,8 @@ class AppStats:
     """Record one callback outcome in aggregate and per-callback counters.
 
     Args:
-      callback (str): Callback name used to group the outcome.
-      stop_type (StopType): Outcome category to increment.
+      callback: Callback name used to group the outcome.
+      stop_type: Outcome category to increment.
     """
     self.counters[stop_type] = self.counters.get(stop_type, 0) + 1
     per_callback = self.callbacks.setdefault(callback, {})
@@ -140,7 +140,7 @@ class AppStats:
     """Convert typed callback counters to the named fields used in health reports.
 
     Args:
-      counters (dict[StopType, int]): Outcome counts to summarize.
+      counters: Outcome counts to summarize.
 
     Returns:
       dict[str, int]: Counts for all outcomes plus their total under ``run``.
@@ -158,14 +158,21 @@ class AppStats:
     """Build a health-report row with status, ages and counts.
 
     Args:
-      name (str): Application name to include in the report.
+      name: Application name to include in the report.
 
     Returns:
       dict[str, Any]: Serializable health data for this application.
     """
 
     def age(timestamp: float) -> int:
-      """Return the seconds since a monotonic timestamp, or -1 when it was never set."""
+      """Return the seconds since a monotonic timestamp, or -1 when it was never set.
+
+      Args:
+        timestamp: Monotonic timestamp; 0 means never set.
+
+      Returns:
+        int: Whole seconds since the timestamp, or -1.
+      """
       return -1 if timestamp == 0 else round(now - timestamp)
 
     now = monotonic()
@@ -271,8 +278,8 @@ class LinkRegistry:
     """Get or create a link and mark it as expected to be available.
 
     Args:
-      name (str): Stable name of the external link.
-      expect_every (float | None): Seconds without a success before an ``ok`` link reports ``stale``; ``None`` keeps the current value.
+      name: Stable name of the external link.
+      expect_every: Seconds without a success before an ``ok`` link reports ``stale``; ``None`` keeps the current value.
 
     Returns:
       LinkState: Mutable state record for the named link.
@@ -288,7 +295,7 @@ class LinkRegistry:
     """Remove an external link from the registry if it exists.
 
     Args:
-      name (str): Stable name of the link to remove.
+      name: Stable name of the link to remove.
     """
     with self._lock:
       self.links.pop(name, None)
@@ -297,8 +304,8 @@ class LinkRegistry:
     """Mark an external link as healthy and update its status message and timestamp.
 
     Args:
-      name (str): Stable name of the external link.
-      message (str): Optional diagnostic detail to expose in health reports.
+      name: Stable name of the external link.
+      message: Optional diagnostic detail to expose in health reports.
     """
     with self._lock:
       link = self.expect_link(name)
@@ -310,8 +317,8 @@ class LinkRegistry:
     """Mark an external link as failed and update its status message and timestamp.
 
     Args:
-      name (str): Stable name of the external link.
-      message (str): Optional failure detail to expose in health reports.
+      name: Stable name of the external link.
+      message: Optional failure detail to expose in health reports.
     """
     with self._lock:
       link = self.expect_link(name)
@@ -322,8 +329,8 @@ class LinkRegistry:
     """Mark an external link as unavailable and update its status message and timestamp.
 
     Args:
-      name (str): Stable name of the external link.
-      message (str): Optional availability detail to expose in health reports.
+      name: Stable name of the external link.
+      message: Optional availability detail to expose in health reports.
     """
     with self._lock:
       link = self.expect_link(name)
@@ -333,7 +340,7 @@ class LinkRegistry:
     """Increment the reconnect counter for an external link.
 
     Args:
-      name (str): Stable name of the external link.
+      name: Stable name of the external link.
     """
     with self._lock:
       self.expect_link(name).reconnects += 1
@@ -342,7 +349,7 @@ class LinkRegistry:
     """Increment the retry counter for an external link.
 
     Args:
-      name (str): Stable name of the external link.
+      name: Stable name of the external link.
     """
     with self._lock:
       self.expect_link(name).retries += 1
@@ -364,7 +371,8 @@ class LinkReporter:
   """Report the health of external links through short method names.
 
   Attributes:
-    registry (LinkRegistry): Registry that stores the link states."""
+    registry (LinkRegistry): Registry that stores the link states.
+  """
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Configuration and initialization
@@ -373,7 +381,7 @@ class LinkReporter:
     """Wrap a link registry.
 
     Args:
-      registry (LinkRegistry): Registry that stores the link states.
+      registry: Registry that stores the link states.
     """
     self.registry = registry
 
@@ -384,8 +392,8 @@ class LinkReporter:
     """Mark a link as expected to be available.
 
     Args:
-      name (str): Link identifier tracked by the registry.
-      expect_every (float | None): Seconds without a success before an ``ok`` link reports ``stale``; ``0`` disables the check, ``None`` keeps it.
+      name: Link identifier tracked by the registry.
+      expect_every: Seconds without a success before an ``ok`` link reports ``stale``; ``0`` disables the check, ``None`` keeps it.
     """
     self.registry.expect_link(name, expect_every)
 
@@ -393,8 +401,8 @@ class LinkReporter:
     """Record a successful link check.
 
     Args:
-      name (str): Link identifier tracked by the registry.
-      message (str): Optional detail stored with the success state.
+      name: Link identifier tracked by the registry.
+      message: Optional detail stored with the success state.
     """
     self.registry.mark_healthy(name, message)
 
@@ -402,8 +410,8 @@ class LinkReporter:
     """Record that a link failed.
 
     Args:
-      name (str): Link identifier tracked by the registry.
-      message (str): Optional failure detail exposed in health snapshots.
+      name: Link identifier tracked by the registry.
+      message: Optional failure detail exposed in health snapshots.
     """
     self.registry.mark_failed(name, message)
 
@@ -411,8 +419,8 @@ class LinkReporter:
     """Record that a link is unavailable.
 
     Args:
-      name (str): Link identifier tracked by the registry.
-      message (str): Optional availability detail exposed in health snapshots.
+      name: Link identifier tracked by the registry.
+      message: Optional availability detail exposed in health snapshots.
     """
     self.registry.mark_unavailable(name, message)
 
@@ -420,7 +428,7 @@ class LinkReporter:
     """Record a link reconnection attempt.
 
     Args:
-      name (str): Link identifier tracked by the registry.
+      name: Link identifier tracked by the registry.
     """
     self.registry.increment_reconnects(name)
 
@@ -428,7 +436,7 @@ class LinkReporter:
     """Record a link retry attempt.
 
     Args:
-      name (str): Link identifier tracked by the registry.
+      name: Link identifier tracked by the registry.
     """
     self.registry.increment_retries(name)
 
@@ -436,9 +444,9 @@ class LinkReporter:
     """Record one named link event; the entry point for pipeline steps.
 
     Args:
-      name (str): Link identifier tracked by the registry.
-      event (str): One of ``ok``, ``fail``, ``retry`` or ``reconnect``.
-      message (str): Optional detail stored with ``ok`` and ``fail``.
+      name: Link identifier tracked by the registry.
+      event: One of ``ok``, ``fail``, ``retry`` or ``reconnect``.
+      message: Optional detail stored with ``ok`` and ``fail``.
 
     Raises:
       ValueError: If ``event`` is unknown.
@@ -458,7 +466,7 @@ class LinkReporter:
     """Remove a link from health tracking.
 
     Args:
-      name (str): Link identifier to remove.
+      name: Link identifier to remove.
     """
     self.registry.remove_link(name)
 

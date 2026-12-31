@@ -60,7 +60,11 @@ class EnergyModel:
     """Return the value type of a datasource field: ``float``, ``bool`` or ``timestamp``; a field that is not in ``_FIELD_TYPES`` is a ``float``.
 
     Args:
-      field: Datasource field name."""
+      field: Datasource field name.
+
+    Returns:
+      str: ``float``, ``bool`` or ``timestamp``.
+    """
     return EnergyModel._FIELD_TYPES.get(field, "float")
 
   def __init__(self, topology: dict[str, Any], settings: dict[str, Any] | None = None) -> None:
@@ -68,7 +72,8 @@ class EnergyModel:
 
     Args:
       topology: The raw topology.
-      settings: The settings."""
+      settings: The settings.
+    """
     self.devices: dict[str, dict[str, Any]] = {}
     self.problems: list[str] = []
     self.settings = self._entities("settings", settings or {})
@@ -83,7 +88,8 @@ class EnergyModel:
     """Fail when the topology has configuration problems.
 
     Raises:
-      ValueError: Lists every problem."""
+      ValueError: Lists every problem.
+    """
     if self.problems:
       raise ValueError("Invalid energy topology: " + "; ".join(self.problems))
 
@@ -93,7 +99,8 @@ class EnergyModel:
     Args:
       kind: Device kind.
       owner: Device name.
-      config: The unvalidated device configuration."""
+      config: The unvalidated device configuration.
+    """
     where = f"{kind}.{owner}"
     if owner in self.devices:
       self.problems.append(f"{where}: duplicate device name")
@@ -113,7 +120,11 @@ class EnergyModel:
 
     Args:
       where: Path of the value used in problem messages.
-      raw: Mapping of name to entity."""
+      raw: Mapping of name to entity.
+
+    Returns:
+      dict[str, str]: Entity per name, without the invalid values.
+    """
     entities: dict[str, str] = {}
     for name, entity in raw.items():
       if not isinstance(entity, str) or not entity.strip() or entity.strip().startswith("="):

@@ -11,10 +11,10 @@ Public API:
 
 Settings:
 
-  - ``surplus``: the surplus calculator, an extra input (default ``solar_surplus``).
-  - ``tariff``: the tariff calculator, an extra input (default ``tariff``).
-  - ``mode``: the setting that holds the balance mode (default ``mode``).
-  - ``policy``: the setting that holds the charge policy (default ``policy``).
+  - ``surplus_input``: the surplus calculator, an extra input (required).
+  - ``tariff_input``: the tariff calculator, an extra input (required).
+  - ``mode_entity``: the named entity that holds the balance mode (required).
+  - ``policy_entity``: the named entity that holds the charge policy (required).
     ``solar_first`` serves the solar surplus before the grid;
     any other policy prefers the grid during the low tariff.
 
@@ -56,19 +56,28 @@ class GridCharge(ChargeArbitrator):
 
   """
 
-  EXTRA_NAMES: ClassVar[dict[str, str]] = {"surplus": "solar_surplus", "tariff": "tariff", "mode": "mode", "policy": "policy"}
-  NOT_INPUT: ClassVar[tuple[str, ...]] = ("grid", "mode", "policy")
-  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"charge_min", "min_remaining_s", "previous", "measurements", "limit", "peak", "grid", *EXTRA_NAMES})
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Class-level constants
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  EXTRA_NAMES: ClassVar[tuple[str, ...]] = ("surplus", "tariff", "mode", "policy")
+  NOT_INPUT: ClassVar[tuple[str, ...]] = ("grid_device", "mode", "policy")
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({
+    "charge_min", "min_remaining_s", "grid_device", *ChargeArbitrator.setting_keys(("previous", "measurements", "limit", "peak", *EXTRA_NAMES)),
+  })
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Public methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def check(self, where: str, problems: list[str]) -> None:
     """Record a missing setting.
 
     Args:
       where: Configuration path used in error messages.
-      problems: List to which validation problems are appended."""
+      problems: List to which validation problems are appended.
+    """
     for key in ("mode", "policy"):
       if self.names[key] not in self._model.settings:
-        problems.append(f"{where}.settings.{key}: {self.names[key]} is not in the settings")
+        problems.append(f"{where}.settings.{self.setting_key(key)}: {self.names[key]} is not in the settings")
 
   def decide(self, measured: dict[str, Any], room: float, now: int) -> tuple[list[dict[str, Any]], str | None]:
     """Return the charge actions for the surplus and the low tariff.
@@ -79,7 +88,8 @@ class GridCharge(ChargeArbitrator):
       now: Current timestamp in seconds.
 
     Returns:
-      Charge actions and their reason, or no actions and no reason."""
+      Charge actions and their reason, or no actions and no reason.
+    """
     surplus, tariff = self._read_input(self.names["surplus"]), self._read_input(self.names["tariff"])
     if surplus is None or tariff is None:
       return [], None

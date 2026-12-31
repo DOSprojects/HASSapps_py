@@ -16,7 +16,7 @@ apps:
   - file: a_http/openmeteo.py
     log_level: INFO
   - file: a_controller/energy_controller.py
-    log_level: DEBUG
+    log_level: INFO
   - file: a_controller/energy_prices.py
     log_level: DEBUG
   - file: a_mqtt/dsmr.py
@@ -26,11 +26,11 @@ apps:
   - file: a_modbus/enovates.py
     log_level: INFO
   - file: a_device/devices.py
-    log_level: DEBUG
+    log_level: INFO
   - file: a_nosort/astro_almanak.py
     log_level: INFO
   - file: a_nosort/server_stats.py
-    log_level: DEBUG
+    log_level: INFO
 
 # Log levels. File names, sizes and routing stay in project.yaml (restart needed).
 log_levels:

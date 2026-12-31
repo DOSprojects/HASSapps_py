@@ -34,16 +34,16 @@ Settings:
 
   - ``hours``: the horizon, at least 1 (default 24).
   - ``efficiency``: above 0 up to 1 (default 0.9).
-  - ``profile``, ``forecast``, ``tariff``, ``measurements``: the input names below.
+  - ``profile_input``, ``forecast_input``, ``tariff_input``, ``measurements_input``: the input names below.
 
 Behavior:
 
-  - All four inputs must be in ``input``. The names of the calculators it reads are set by the settings of the same name:
+  - All four inputs must be in ``input``. The names of the calculators it reads are set by the ``<role>_input`` settings, all required except ``measurements_input``, which defaults to ``measurements``:
 
-    - ``profile`` (default ``home_profile``).
-    - ``forecast`` (default ``solar_forecast``).
-    - ``tariff`` (default ``tariff``).
-    - ``measurements`` (default ``measurements``).
+    - ``profile_input``
+    - ``forecast_input``
+    - ``tariff_input``
+    - ``measurements_input``
 """
 
 # =============================================================================
@@ -73,16 +73,23 @@ class BatteryPlan(Rule):
 
   Attributes:
     _SETTINGS: Setting keys accepted by this calculator.
-    _NAMES: Internal. Default input names by role.
+    _NAMES: Internal. Input roles; the settings ``<role>_input`` name the quantity of each, except ``measurements``, which defaults.
     _SLOT_S: Internal. Number of seconds in one hourly slot.
     _names: Internal. Configured input names by role.
     _hours: Internal. Number of hourly slots to project.
-    _efficiency: Internal. Fraction of grid charging stored in the battery."""
+    _efficiency: Internal. Fraction of grid charging stored in the battery.
+  """
 
-  _NAMES: ClassVar[dict[str, str]] = {"measurements": "measurements", "profile": "home_profile", "forecast": "solar_forecast", "tariff": "tariff"}
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Class-level constants
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  _NAMES: ClassVar[tuple[str, ...]] = ("measurements", "profile", "forecast", "tariff")
   _SLOT_S: ClassVar[int] = 3600
-  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"hours", "efficiency", *_NAMES})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"hours", "efficiency", *Rule.setting_keys(_NAMES)})
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the rule.
 
@@ -94,11 +101,12 @@ class BatteryPlan(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: An input or a setting is invalid."""
+      ValueError: An input or a setting is invalid.
+    """
     super().__init__(config, tick_seconds, model, ctx, store)
     where = f"calculators.{self.name}"
     problems: list[str] = []
-    self._names = {key: str(self._settings.get(key, default)) for key, default in self._NAMES.items()}
+    self._names = self._resolve_names(self._NAMES)
     for key, name in self._names.items():
       if name not in self.config.input:
         problems.append(f"{where}.input: {name} is needed ({key})")
@@ -115,11 +123,15 @@ class BatteryPlan(Rule):
     self._hours = hours
     self._efficiency = float(efficiency)
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Main execution
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def _run(self, state: PipelineState) -> None:
     """Store the plan and the target of the slot that covers now.
 
     Args:
-      state: Run state of the tick, shared with the other rules."""
+      state: Run state of the tick, shared with the other rules.
+    """
     measured, profile, forecast, tariff = self._read_inputs_or_stop(*(self._names[key] for key in ("measurements", "profile", "forecast", "tariff")))
     now = int(self._at)
     found = Pack.from_batteries(self._model.devices, measured["values"], self._efficiency)
@@ -130,13 +142,20 @@ class BatteryPlan(Rule):
       result = plan(found[1], found[0], slots) if slots else None
     self._store_result({"plan": result, "target": self._target(result, now)})
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Local helper methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   @staticmethod
   def _target(result: Plan | None, now: int) -> dict[str, Any] | None:
     """Return the target of the plan slot that covers now, None when there is no plan or no slot covers now.
 
     Args:
       result: Battery projection, or ``None`` when no projection is available.
-      now: Current Unix timestamp in seconds."""
+      now: Current Unix timestamp in seconds.
+
+    Returns:
+      dict[str, Any] | None: Mode and power in kW of the covering slot, or None.
+    """
     slots = result.slots if result else ()
     for index, slot in enumerate(slots):
       end = slots[index + 1].start if index + 1 < len(slots) else slot.start + BatteryPlan._SLOT_S

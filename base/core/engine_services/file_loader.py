@@ -62,9 +62,9 @@ async def load_app_files(engine: Engine, app_dir: str | Path, files: list[str]) 
   """Load configured application files and register every App subclass they define.
 
   Args:
-    engine (Engine): Engine that registers and starts discovered application classes.
-    app_dir (str | Path): Base directory used to resolve relative application files.
-    files (list[str]): Application file paths listed in configuration, in load order.
+    engine: Engine that registers and starts discovered application classes.
+    app_dir: Base directory used to resolve relative application files.
+    files: Application file paths listed in configuration, in load order.
 
   Returns:
     list[App]: Newly registered and initialized application instances.
@@ -108,8 +108,8 @@ def parse_apps(config: dict[str, Any], app_dir: str | Path) -> tuple[list[str], 
   """Read the ``apps`` list of runtime.yaml: plain file paths, or mappings with ``file`` and an optional ``log_level``.
 
   Args:
-    config (dict[str, Any]): Parsed runtime.yaml.
-    app_dir (str | Path): Base directory used to resolve relative application files.
+    config: Parsed runtime.yaml.
+    app_dir: Base directory used to resolve relative application files.
 
   Returns:
     tuple[list[str], dict[Path, str]]: The files in load order, and the log level per resolved file path.
@@ -139,9 +139,9 @@ async def load_configured_apps(engine: Engine, app_dir: str | Path, config_path:
   """Read the configured ``apps`` list from YAML and load its application files.
 
   Args:
-    engine (Engine): Engine that registers and starts applications.
-    app_dir (str | Path): Base directory used to resolve relative application files.
-    config_path (str | Path): YAML file containing the required ``apps`` list.
+    engine: Engine that registers and starts applications.
+    app_dir: Base directory used to resolve relative application files.
+    config_path: YAML file containing the required ``apps`` list.
 
   Returns:
     list[App]: Newly registered and initialized application instances.
@@ -162,9 +162,9 @@ def get_configured_component_names(store: ProjectStore, section: str, group: str
   """Return configured component names from one section and group.
 
   Args:
-    store (ProjectStore): Resolved project configuration.
-    section (str): Configuration section, ``integrations``.
-    group (str): Component group, either ``core`` or ``project``.
+    store: Resolved project configuration.
+    section: Configuration section, ``integrations``.
+    group: Component group, either ``core`` or ``project``.
 
   Returns:
     list[str]: Component names in their configured order.
@@ -182,10 +182,10 @@ def load_component(kind: str, name: str, group: str, directory: Path) -> ModuleT
   """Import one core or project integration.
 
   Args:
-    kind (str): Component category, ``integrations``.
-    name (str): Component name to import.
-    group (str): Source group, either ``core`` or ``project``.
-    directory (Path): Project directory searched for project components.
+    kind: Component category, ``integrations``.
+    name: Component name to import.
+    group: Source group, either ``core`` or ``project``.
+    directory: Project directory searched for project components.
 
   Returns:
     ModuleType: Imported component module.
@@ -216,8 +216,8 @@ def start_configured_integrations(engine: Engine, store: ProjectStore) -> None:
   """Import configured integrations and start those exposing ``start_from_config``.
 
   Args:
-    engine (Engine): Engine that owns integrations started from configuration.
-    store (ProjectStore): Resolved configuration containing integration names and directories.
+    engine: Engine that owns integrations started from configuration.
+    store: Resolved configuration containing integration names and directories.
 
   Raises:
     ValueError: A configured integration group is not a list of strings.
@@ -240,7 +240,7 @@ def _import_module_from_file(path: Path) -> ModuleType:
   """Load one Python application source file under a generated module name.
 
   Args:
-    path (Path): Python source file to import.
+    path: Python source file to import.
 
   Returns:
     ModuleType: Dynamically imported module object.
@@ -261,8 +261,8 @@ def _get_app_type_from_file(path: Path, class_name: str) -> type[App]:
   """Find a named App subclass in an application source file.
 
   Args:
-    path (Path): Python source file to inspect.
-    class_name (str): Application class name expected in the source file.
+    path: Python source file to inspect.
+    class_name: Application class name expected in the source file.
 
   Returns:
     type[App]: Application subclass found in the source file.

@@ -39,7 +39,7 @@ doc/source/      Sphinx documentation
 - Apps and steps read and write entity states through `Entities` (`self.entities`), never through a backend directly. The domain of the entity ID selects the backend (`hass` is the default, `mem` claims `mem.`).
 - A backend declares `entity_domains` and caches records with `EntityStore` (`core/entity_store.py`).
 - Pipeline steps for entities are in `modules/steps/steps_entities.py`; call them as `steps_entities.<step>(...)`.
-- Home Assistant packages (`hass/source`, generated into `hass/_packages` by `packager.py`) declare only the entity, its helper settings and static fields such as the icon. They never declare attributes: the app writes them at runtime.
+- Home Assistant packages (`hass/source`, generated into `hass/_packages` by `packager.py`) declare only the entity, its helper settings and static fields such as the icon. They never declare attribute values: the app writes them at runtime. A template sensor that carries app-written attributes lists their names under ``attributes`` so the template keeps them.
 
 ## Configuration and secrets
 
@@ -65,7 +65,7 @@ Docstrings feed the Sphinx reference (autodoc and napoleon), so they must be val
   - `Events:` the events it fires or listens to, with the payload keys.
   - `Behavior:` the rules that are not obvious from the signatures: ordering, defaults, limits, errors, threading.
 - **Class:** a one-line summary, then `Attributes:` with one line per public attribute; mark internal ones `Internal.`.
-- **Function and method:** a one-line summary in the imperative, then Google style `Args:`, `Returns:` (with the type) and `Raises:` (the exception and the condition) when they apply. The closing quotes follow the last line. A private helper may have only the summary line.
+- **Function and method:** a one-line summary in the imperative, then Google style `Args:`, `Returns:` (with the type) and `Raises:` (the exception and the condition) when they apply. A multi-line docstring (module, class, function) puts the closing quotes on their own line. A private helper may have only the summary line.
 - A docstring says what the code does and promises; it does not retell the implementation. Change it in the same edit as the behavior.
 
 Module docstring template (the text after the colon is the content, one bullet per item, continuation lines indented):
@@ -103,7 +103,8 @@ class Mem:
 
   Attributes:
     name: Public attribute and what it holds.
-    _states: Internal. Record per entity ID."""
+    _states: Internal. Record per entity ID.
+  """
 
   def get_state(self, entity_id: str) -> dict[str, Any] | None:
     """Return a copy of one record.
@@ -115,7 +116,8 @@ class Mem:
       dict[str, Any] | None: The record, or None when it is unknown.
 
     Raises:
-      RuntimeError: No running backend owns the domain."""
+      RuntimeError: No running backend owns the domain.
+    """
 ```
 
 ## File layout

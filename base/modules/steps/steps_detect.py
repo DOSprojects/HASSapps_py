@@ -58,7 +58,8 @@ class PeakDetectD:
     derivative_total: Sum of the derivative window.
     previous_value_total: Value total at the previous input.
     previous_derivative_total: Derivative total at the previous input.
-    primed: Whether the windows have been filled with the first value."""
+    primed: Whether the windows have been filled with the first value.
+  """
 
   v_size: int = 2
   d_size: int = 2
@@ -78,7 +79,8 @@ class PeakDetectD:
     """Allocate the ring buffers.
 
     Raises:
-      ValueError: A window size is less than one."""
+      ValueError: A window size is less than one.
+    """
     if self.v_size < 1 or self.d_size < 1:
       raise ValueError("window sizes must be positive")
     self.values, self.derivatives = [0.0] * self.v_size, [0.0] * self.d_size
@@ -91,7 +93,8 @@ class PeakDetectD:
       stop_type: Overrides the configured stop type.
 
     Raises:
-      PipelineStop: The input is missing or not numeric."""
+      PipelineStop: The input is missing or not numeric.
+    """
     value = get_number(self, state, "Peak detector", stop_type or self.stop_type)
     if not self.primed:
       self.values = [value] * self.v_size
@@ -123,7 +126,8 @@ def peak_detect_d(*, value: float | None = None, v_size: int = 2, d_size: int = 
     stop_type: Stop type raised when the input is missing or not numeric.
 
   Returns:
-    PeakDetectD: The processor."""
+    PeakDetectD: The processor.
+  """
   return PeakDetectD(v_size=v_size, d_size=d_size, stop_type=stop_type, input=value)
 
 
@@ -141,7 +145,8 @@ class OutlierDetectM:
     input: Fixed input used instead of state.data when set.
     values: Ring buffer holding the window samples.
     pos: Index in the ring buffer that the next sample replaces.
-    primed: Whether the window has been filled with the first sample."""
+    primed: Whether the window has been filled with the first sample.
+  """
 
   size: int = 20
   factor: float = 3.5
@@ -155,7 +160,8 @@ class OutlierDetectM:
     """Allocate the ring buffer.
 
     Raises:
-      ValueError: The window size is less than one."""
+      ValueError: The window size is less than one.
+    """
     if self.size < 1:
       raise ValueError("size must be positive")
     self.values = [0.0] * self.size
@@ -168,7 +174,8 @@ class OutlierDetectM:
       stop_type: Overrides the configured stop type.
 
     Raises:
-      PipelineStop: The input is missing or not numeric."""
+      PipelineStop: The input is missing or not numeric.
+    """
     value = get_number(self, state, "Moving outlier detector", stop_type or self.stop_type)
     self._prime(value)
     mean = sum(self.values) / self.size
@@ -179,7 +186,8 @@ class OutlierDetectM:
     """Fill the window with the first sample, once.
 
     Args:
-      value: First sample."""
+      value: First sample.
+    """
     if not self.primed:
       self.values = [value] * self.size
       self.primed = True
@@ -195,7 +203,8 @@ def outlier_detect_m(*, size: int = 20, factor: float = 3.5, value: float | None
     stop_type: Stop type raised when the input is missing or not numeric.
 
   Returns:
-    OutlierDetectM: The processor."""
+    OutlierDetectM: The processor.
+  """
   return OutlierDetectM(size=size, factor=factor, stop_type=stop_type, input=value)
 
 
@@ -209,7 +218,8 @@ class OutlierDetectZ(OutlierDetectM):
   Attributes:
     threshold: Outlier threshold in standard deviations.
     influence: Weight, 0 to 1, of an outlier when it enters the window; the remainder is the mean.
-    epsilon: Lower limit of the deviation, so a flat signal does not flag every change."""
+    epsilon: Lower limit of the deviation, so a flat signal does not flag every change.
+  """
 
   threshold: float = 3.5
   influence: float = 0.5
@@ -223,7 +233,8 @@ class OutlierDetectZ(OutlierDetectM):
       stop_type: Overrides the configured stop type.
 
     Raises:
-      PipelineStop: The input is missing or not numeric."""
+      PipelineStop: The input is missing or not numeric.
+    """
     value = get_number(self, state, "Z-score outlier detector", stop_type or self.stop_type)
     self._prime(value)
     mean = sum(self.values) / self.size
@@ -254,5 +265,6 @@ def outlier_detect_z(
     stop_type: Stop type raised when the input is missing or not numeric.
 
   Returns:
-    OutlierDetectZ: The processor."""
+    OutlierDetectZ: The processor.
+  """
   return OutlierDetectZ(size=size, factor=0, stop_type=stop_type, input=value, threshold=threshold, influence=influence, epsilon=epsilon)

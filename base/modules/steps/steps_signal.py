@@ -59,7 +59,8 @@ class Merge:
     values: Latest value of each named signal.
     do_or: Combine with OR (any on) instead of AND (all on).
     invert_out: Invert the combined result.
-    output: Latest combined result."""
+    output: Latest combined result.
+  """
 
   values: dict[str, Any] = field(default_factory=dict)
   do_or: bool = False
@@ -70,7 +71,8 @@ class Merge:
     """Update the stored signals from state.data and write the combined result to state.data. Without a dict the previous result is written again.
 
     Args:
-      state: Pipeline state whose data is read and replaced."""
+      state: Pipeline state whose data is read and replaced.
+    """
     if state.data is not None:
       self.values.update({str(key): value for key, value in state.data.items()})
       self.output = any(value is True for value in self.values.values()) if self.do_or else all(value is True for value in self.values.values())
@@ -88,7 +90,8 @@ def merge_signals(*, init_value: dict[str, Any] | None = None, do_or: bool = Fal
     invert_out: Invert the combined result.
 
   Returns:
-    Merge: The processor."""
+    Merge: The processor.
+  """
   return Merge(dict(init_value or {}), do_or, invert_out)
 
 
@@ -110,7 +113,8 @@ class Switch:
     output: Current output.
     wait_time: Timestamp of the last output change.
     glitch_time: Timestamp at which the current trigger started.
-    glitch: Whether a trigger is currently being timed."""
+    glitch: Whether a trigger is currently being timed.
+  """
 
   wait_on: int
   wait_off: int
@@ -129,7 +133,8 @@ class Switch:
       timestamp: Current Unix timestamp in seconds.
 
     Returns:
-      bool: Current output."""
+      bool: Current output.
+    """
     wait, glitch = (self.wait_off, self.glitch_off) if self.output else (self.wait_on, self.glitch_on)
     if timestamp - self.wait_time < wait:
       return self.output
@@ -153,7 +158,8 @@ class DigitalFilter:
     switch: Debouncer that holds the output.
     invert: Treat the input as inverted.
     clock: Returns the current Unix timestamp.
-    input: Fixed input used instead of state.data when set."""
+    input: Fixed input used instead of state.data when set.
+  """
 
   switch: Switch
   invert: bool
@@ -164,7 +170,8 @@ class DigitalFilter:
     """Debounce the input and write the boolean output to state.data.
 
     Args:
-      state: Pipeline state whose data is read and replaced."""
+      state: Pipeline state whose data is read and replaced.
+    """
     data = get_input(self, state)
     value = data is True or (isinstance(data, (int, float)) and data != 0)
     active = value != self.invert
@@ -196,7 +203,8 @@ def digital_filter(
     clock: Returns the current Unix timestamp.
 
   Returns:
-    DigitalFilter: The processor."""
+    DigitalFilter: The processor.
+  """
   return DigitalFilter(Switch(t_wait2on, t_wait2off, t_glitch2on, t_glitch2off, out_init), out_invert, clock, value)
 
 
@@ -217,7 +225,8 @@ class AnalogThreshold:
     invert: Output on for a low value instead of a high value.
     clock: Returns the current Unix timestamp.
     input: Fixed input used instead of state.data when set.
-    value: Latest accepted input; None until the first one is accepted."""
+    value: Latest accepted input; None until the first one is accepted.
+  """
 
   switch: Switch
   minimum: float
@@ -234,7 +243,8 @@ class AnalogThreshold:
     """Update the value and write the debounced boolean output to state.data.
 
     Args:
-      state: Pipeline state whose data is read and replaced."""
+      state: Pipeline state whose data is read and replaced.
+    """
     raw = get_input(self, state)
     if raw is not None:
       number = float(raw)
@@ -285,7 +295,8 @@ def analog_threshold(
     clock: Returns the current Unix timestamp.
 
   Returns:
-    AnalogThreshold: The processor."""
+    AnalogThreshold: The processor.
+  """
   return AnalogThreshold(Switch(t_wait2on, t_wait2off, t_glitch2on, t_glitch2off, out_init), limit_min, limit_max, limit_clamp, hyst_min, hyst_max, out_invert, clock, value)
 
 
@@ -301,7 +312,8 @@ class TimeLimiter:
     clock: Returns the current Unix timestamp.
     input: Fixed input used instead of state.data when set.
     previous_time: Start timestamp of the current period.
-    result: Latest value."""
+    result: Latest value.
+  """
 
   interval: int
   fixed: bool
@@ -320,7 +332,8 @@ class TimeLimiter:
       stop_type: Overrides the configured stop type.
 
     Raises:
-      PipelineStop: The value is suppressed."""
+      PipelineStop: The value is suppressed.
+    """
     timestamp = self.clock()
     previous = self.result
     value = get_input(self, state)
@@ -347,7 +360,8 @@ def time_limiter(
     clock: Returns the current Unix timestamp.
 
   Returns:
-    TimeLimiter: The processor."""
+    TimeLimiter: The processor.
+  """
   return TimeLimiter(interval, fixed, blind, stop_type, clock, value)
 
 
@@ -359,7 +373,8 @@ class TimeLimiterHyst(TimeLimiter):
 
   Attributes:
     hysteresis: Smallest change from the last passed value that passes early.
-    previous_value: Last value that passed."""
+    previous_value: Last value that passed.
+  """
 
   hysteresis: float = 0.0
   previous_value: float = 0.0
@@ -372,7 +387,8 @@ class TimeLimiterHyst(TimeLimiter):
       stop_type: Overrides the configured stop type.
 
     Raises:
-      PipelineStop: The value is suppressed."""
+      PipelineStop: The value is suppressed.
+    """
     timestamp = self.clock()
     value = get_input(self, state)
     if value is not None:
@@ -399,5 +415,6 @@ def time_limiter_hyst(
     clock: Returns the current Unix timestamp.
 
   Returns:
-    TimeLimiterHyst: The processor."""
+    TimeLimiterHyst: The processor.
+  """
   return TimeLimiterHyst(interval, fixed, False, stop_type, clock, value, hysteresis=hyst)

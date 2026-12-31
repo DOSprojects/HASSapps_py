@@ -43,7 +43,8 @@ class EntityStore:
   """Cache of entity records with lookups by entity ID and domain.
 
   Attributes:
-    _states: Internal. Entity record per entity ID; a subclass creates it in its own ``__init__``."""
+    _states: Internal. Entity record per entity ID; a subclass creates it in its own ``__init__``.
+  """
 
   _states: dict[str, dict[str, Any]]
 
@@ -54,7 +55,8 @@ class EntityStore:
       entity_id: Entity ID to look up.
 
     Returns:
-      dict[str, Any] | None: Cached record, or None when it is unknown."""
+      dict[str, Any] | None: Cached record, or None when it is unknown.
+    """
     state = self._states.get(entity_id)
     return None if state is None else copy.deepcopy(state)
 
@@ -65,7 +67,8 @@ class EntityStore:
       entity_id: Entity ID to look up.
 
     Returns:
-      dict[str, Any] | None: Cached record, or None when it is unknown."""
+      dict[str, Any] | None: Cached record, or None when it is unknown.
+    """
     return self._states.get(entity_id)
 
   def get_states(self, domain: str | None = None) -> dict[str, dict[str, Any]]:
@@ -75,7 +78,8 @@ class EntityStore:
       domain: Entity domain prefix to filter, for example ``sensor`` or ``mem``, or None for all domains.
 
     Returns:
-      dict[str, dict[str, Any]]: Records keyed by entity ID."""
+      dict[str, dict[str, Any]]: Records keyed by entity ID.
+    """
     prefix = None if domain is None else f"{domain}."
     return {key: copy.deepcopy(value) for key, value in self._states.items() if prefix is None or key.startswith(prefix)}
 
@@ -86,7 +90,8 @@ class EntityStore:
       entity_id: Entity ID in domain.object format.
 
     Returns:
-      bool: True when the entity is cached."""
+      bool: True when the entity is cached.
+    """
     return entity_id in self._states
 
 
@@ -104,7 +109,8 @@ def state_changed_data(entity_id: str, old_state: dict[str, Any] | None, new_sta
 
   Returns:
     dict[str, Any]: ``entity`` and ``entity_id``, the state values ``old`` and ``new``, the full records ``old_state`` and ``new_state``, the ``attributes``
-    of the new record and the ``metadata``."""
+    of the new record and the ``metadata``.
+  """
   return {
     "entity": entity_id,
     "entity_id": entity_id,

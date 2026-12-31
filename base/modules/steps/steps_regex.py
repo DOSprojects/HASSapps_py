@@ -52,7 +52,8 @@ def int_re(state: PipelineState, *, pattern: str | re.Pattern[str], value: Any =
     stop_type: Stop type used when the match or the conversion fails.
 
   Raises:
-    PipelineStop: The input is not text, the pattern does not match, or the capture is not an integer."""
+    PipelineStop: The input is not text, the pattern does not match, or the capture is not an integer.
+  """
   match = _match(state, pattern, value, 1, "int_re", stop_type)
   try:
     state.data = int(match.group(1))
@@ -71,7 +72,8 @@ def float_re(state: PipelineState, *, pattern: str | re.Pattern[str], digits: in
     stop_type: Stop type used when the match or the conversion fails.
 
   Raises:
-    PipelineStop: The input is not text, the pattern does not match, or the capture is not numeric."""
+    PipelineStop: The input is not text, the pattern does not match, or the capture is not numeric.
+  """
   match = _match(state, pattern, value, 1, "float_re", stop_type)
   try:
     state.data = round(float(match.group(1)), digits)
@@ -97,7 +99,8 @@ def tstamp_re(
     stop_type: Stop type used when the match or the conversion fails.
 
   Raises:
-    PipelineStop: The input is not text, the pattern does not match, or the timestamp cannot be parsed."""
+    PipelineStop: The input is not text, the pattern does not match, or the timestamp cannot be parsed.
+  """
   match = _match(state, pattern, value, 1, "tstamp_re", stop_type)
   try:
     state.data = parse(match.group(1)) if parse else utc_timestr_to_tstamp(match.group(1), COMPACT_TIMESTAMP)
@@ -125,7 +128,8 @@ def float_and_tstamp_re(
     stop_type: Stop type used when the match or a conversion fails.
 
   Raises:
-    PipelineStop: The input is not text, the pattern does not match, or a capture cannot be converted."""
+    PipelineStop: The input is not text, the pattern does not match, or a capture cannot be converted.
+  """
   match = _match(state, pattern, value, 2, "float_and_tstamp_re", stop_type)
   try:
     timestamp = parse(match.group(1)) if parse else utc_timestr_to_tstamp(match.group(1), COMPACT_TIMESTAMP)
@@ -155,7 +159,8 @@ def custom_re(
     stop_type: Stop type used when the match fails or the parser raises.
 
   Raises:
-    PipelineStop: The input is not text, the pattern does not match, or the parser raises an exception."""
+    PipelineStop: The input is not text, the pattern does not match, or the parser raises an exception.
+  """
   match = _match(state, pattern, value, groups, "custom_re", stop_type)
   texts = match.groups()[:groups]
   try:
@@ -183,7 +188,8 @@ def _match(state: PipelineState, pattern: str | re.Pattern[str], value: Any, gro
     re.Match[str]: The first match.
 
   Raises:
-    PipelineStop: The input is not text, or the pattern does not match or has too few capture groups."""
+    PipelineStop: The input is not text, or the pattern does not match or has too few capture groups.
+  """
   source = state.buffer if value is None else value
   if not isinstance(source, str):
     raise PipelineStop(f"{name} requires text input", stop_type)

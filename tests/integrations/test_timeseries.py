@@ -6,10 +6,11 @@ through a mock transport.
 
 import asyncio
 import unittest
-from typing import cast
+from types import SimpleNamespace
+from typing import Any, cast
 
 import httpx
-from integrations.timeseries import Point, Timeseries, TimeseriesBackend, TimeseriesError, write_data
+from integrations.timeseries import Point, Timeseries, TimeseriesBackend, TimeseriesError, TimeseriesManager, write_data
 from integrations.timeseries_influxdb.influxdb import InfluxDbBackend
 from modules.steps.steps_base import PipelineState, PipelineStop
 
@@ -51,6 +52,19 @@ class TimeseriesTests(unittest.IsolatedAsyncioTestCase):
   def test_line_protocol_escapes_names_and_types(self):
     line = InfluxDbBackend.encode_points([Point("my meter", {"temp": 21.5, "count": 3, "ok": True, "label": 'say "hi"'}, {"room": "a b,c=d"}, time_ns=123)])
     self.assertEqual(line, 'my\\ meter,room=a\\ b\\,c\\=d temp=21.5,count=3i,ok=true,label="say \\"hi\\"" 123')
+
+  def test_get_timeseries_returns_the_named_connection_or_fails_explicitly(self):
+    connection = cast(Timeseries, object())
+
+    def app(integrations: dict) -> Any:
+      return SimpleNamespace(ctx=SimpleNamespace(engine=SimpleNamespace(integrations=integrations)))
+
+    started = app({"timeseries": TimeseriesManager({"main": connection})})
+    self.assertIs(TimeseriesManager.get_timeseries(started, "main"), connection)
+    with self.assertRaises(KeyError):
+      TimeseriesManager.get_timeseries(started, "other")
+    with self.assertRaises(RuntimeError):
+      TimeseriesManager.get_timeseries(app({}), "main")
 
   def test_point_rejects_empty_fields_and_non_finite_floats(self):
     with self.assertRaises(ValueError):
@@ -103,7 +117,7 @@ class TimeseriesTests(unittest.IsolatedAsyncioTestCase):
   async def test_write_data_step_rejects_data_that_is_not_a_mapping(self):
     connection = make_connection(FakeBackend())
     with self.assertRaises(PipelineStop):
-      write_data(timeseries=connection, measurement="temp", state=PipelineState.from_data([1, 2]))
+      write_data(timeseries=connection, measurement="temp", state=PipelineState([1, 2]))
     await connection.stop()
 
   async def test_influxdb_writes_line_protocol_with_token_and_query_parses_csv(self):

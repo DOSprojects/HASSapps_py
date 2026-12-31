@@ -25,6 +25,14 @@
       "problemMatcher": []
     },
     {
+      "label": "Home Assistant Container: Restart",
+      "type": "shell",
+      "command": ".venv\\Scripts\\python.exe",
+      "args": ["scripts\\restart_container.py", "400_homeassistant"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
       "label": "HASSapps_PY Container: Delete base, project and logs",
       "type": "shell",
       "command": ".venv\\Scripts\\python.exe",

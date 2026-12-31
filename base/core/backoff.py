@@ -38,7 +38,8 @@ class Backoff:
     initial (float): First delay in seconds.
     maximum (float): Upper bound of the delay in seconds.
     stable (float): Run time in seconds after which the delay starts over.
-    delay (float): Delay the next ``wait`` sleeps."""
+    delay (float): Delay the next ``wait`` sleeps.
+  """
 
   def __init__(self, initial: float, maximum: float, stable: float) -> None:
     """Create a backoff.
@@ -49,7 +50,8 @@ class Backoff:
       stable: Run time in seconds after which the delay starts over.
 
     Raises:
-      ValueError: When a value is negative or ``maximum`` is below ``initial``."""
+      ValueError: When a value is negative or ``maximum`` is below ``initial``.
+    """
     if initial < 0 or maximum < initial or stable < 0:
       raise ValueError("backoff values must be non-negative and ordered")
     self.initial = initial
@@ -64,7 +66,8 @@ class Backoff:
       ran_for: Seconds the last attempt stayed up.
 
     Returns:
-      float: Delay in seconds."""
+      float: Delay in seconds.
+    """
     if ran_for >= self.stable:
       self.delay = self.initial
     wait = self.delay
@@ -75,5 +78,6 @@ class Backoff:
     """Sleep for the next delay.
 
     Args:
-      ran_for: Seconds the last attempt stayed up."""
+      ran_for: Seconds the last attempt stayed up.
+    """
     await asyncio.sleep(self.next_delay(ran_for))

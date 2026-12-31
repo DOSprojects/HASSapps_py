@@ -66,31 +66,51 @@ class Moon(Luminary):
 
   @property
   def mean_longitude(self) -> float:
-    """Mean longitude in radians."""
+    """Return the mean longitude.
+
+    Returns:
+      float: Mean longitude in radians.
+    """
     t = self.time
     return (3.810340 + 8399.709112 * t.t - 0.0000275518 * t.t_2 + t.t_3 / 9404.5 - t.t_3 / 1137849.9) % TWOPI
 
   @property
   def mean_elongation(self) -> float:
-    """Mean elongation from the Sun in radians."""
+    """Return the mean elongation from the Sun.
+
+    Returns:
+      float: Mean elongation in radians.
+    """
     t = self.time
     return (5.198467 + 7771.377145 * t.t - 0.0000328454 * t.t_2 + t.t_3 / 9527.2 - t.t_4 / 1973356.5) % TWOPI
 
   @property
   def mean_anomaly(self) -> float:
-    """Mean anomaly in radians."""
+    """Return the mean anomaly.
+
+    Returns:
+      float: Mean anomaly in radians.
+    """
     t = self.time
     return (2.355556 + 8328.691425 * t.t + 0.0001525662 * t.t_2 + t.t_3 / 1216.5 - t.t_4 / 256772.8) % TWOPI
 
   @property
   def argument_of_latitude(self) -> float:
-    """Argument of latitude in radians."""
+    """Return the argument of latitude.
+
+    Returns:
+      float: Argument of latitude in radians.
+    """
     t = self.time
     return (1.627905 + 8433.466158 * t.t - 0.0000637726 * t.t_2 - t.t_3 / 61540.3 + t.t_4 / 15067602.0) % TWOPI
 
   @cached_property
   def latitude(self) -> float:
-    """Ecliptic latitude in radians."""
+    """Return the ecliptic latitude.
+
+    Returns:
+      float: Ecliptic latitude in radians.
+    """
     ldash, d, m = self.mean_longitude, self.mean_elongation, self.earth.mean_anomaly
     mdash, f, e = self.mean_anomaly, self.argument_of_latitude, self.earth.eccentricity_factor
     a1 = (119.75 + 131.849 * self.time.t) % TWOPI
@@ -114,7 +134,11 @@ class Moon(Luminary):
 
   @cached_property
   def longitude(self) -> float:
-    """Normalized ecliptic longitude in radians."""
+    """Return the normalized ecliptic longitude.
+
+    Returns:
+      float: Ecliptic longitude in radians.
+    """
     ldash, d, m = self.mean_longitude, self.mean_elongation, self.earth.mean_anomaly
     mdash, f, e = self.mean_anomaly, self.argument_of_latitude, self.earth.eccentricity_factor
     a1 = (2.090032 + 2.301199 * self.time.t) % TWOPI
@@ -132,7 +156,11 @@ class Moon(Luminary):
 
   @cached_property
   def radius(self) -> float:
-    """Geocentric distance in kilometers."""
+    """Return the geocentric distance.
+
+    Returns:
+      float: Distance in kilometers.
+    """
     d, m, mdash = self.mean_elongation, self.earth.mean_anomaly, self.mean_anomaly
     f, e = self.argument_of_latitude, self.earth.eccentricity_factor
     sigma = 0.0
@@ -145,14 +173,18 @@ class Moon(Luminary):
 
   @property
   def horizontal_parallax(self) -> float:
-    """Horizontal parallax in radians."""
+    """Return the horizontal parallax.
+
+    Returns:
+      float: Horizontal parallax in radians.
+    """
     return math.asin(6378.14 / self.radius)
 
   def seen_from(self, observer: AstroObserver) -> tuple[float, float, float]:
     """Calculate equatorial and local data.
 
     Args:
-      observer (AstroObserver): Observer.
+      observer: Observer.
 
     Returns:
       tuple[float, float, float]: Distance in kilometers, altitude and azimuth in radians.
@@ -165,7 +197,7 @@ class Moon(Luminary):
     """Return the topocentric equatorial position, corrected for the parallax of ``observer``.
 
     Args:
-      observer (AstroObserver): Observer.
+      observer: Observer.
 
     Returns:
       Equatorial: Declination and right ascension in radians.
@@ -187,9 +219,9 @@ class Moon(Luminary):
     """Calculate rise, set and culmination by scanning the day.
 
     Args:
-      observer (AstroObserver): Observer.
-      time (AstroTime): A time on the day.
-      resolution (int): Scan step in seconds.
+      observer: Observer.
+      time: A time on the day.
+      resolution: Scan step in seconds.
 
     Returns:
       tuple[AstroTime, AstroTime, AstroTime]: Rise, set and culmination; unchanged midnight when the event does not occur.
@@ -219,7 +251,11 @@ class Moon(Luminary):
   # ---------------------------------------------------------------------------
   @property
   def age(self) -> float:
-    """Lunar age in days, in [0, 28)."""
+    """Return the lunar age.
+
+    Returns:
+      float: Age in days, in [0, 28).
+    """
     time = self.time
     delta = (time.jd - 2382148) ** 2 / (41048480 * SECS_IN_DAY)
     t = jd_to_jc(time.jd + delta)
@@ -232,7 +268,11 @@ class Moon(Luminary):
 
   @property
   def phase(self) -> tuple[float, int]:
-    """Lunar age in days and the index of the eight phases, 0 (new) to 7."""
+    """Return the lunar age and phase index.
+
+    Returns:
+      tuple[float, int]: Age in days and the index of the eight phases, 0 (new) to 7.
+    """
     age = self.age
     for index, limit in enumerate(self._PHASE_LIMITS):
       if age < limit:
@@ -243,7 +283,7 @@ class Moon(Luminary):
     """Calculate the corrected time of a new, first quarter, full or last quarter moon.
 
     Args:
-      phase (int): 0 new moon, 2 first quarter, 4 full moon or 6 last quarter.
+      phase: 0 new moon, 2 first quarter, 4 full moon or 6 last quarter.
 
     Returns:
       AstroTime: Time of the phase in the zone of this moment; the lunation is selected by this moment.

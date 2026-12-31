@@ -50,7 +50,8 @@ def to_bool(state: PipelineState, value: Any = None, *, stop_type: StopType = St
     stop_type: Stop type used when the input cannot be converted.
 
   Raises:
-    PipelineStop: The input is not a bool, a finite number or one of the accepted texts."""
+    PipelineStop: The input is not a bool, a finite number or one of the accepted texts.
+  """
   source = state.data if value is None else value
   if isinstance(source, bool):
     state.data = source
@@ -73,7 +74,8 @@ def to_int(state: PipelineState, value: Any = None, *, stop_type: StopType = Sto
     stop_type: Stop type used when the input cannot be converted.
 
   Raises:
-    PipelineStop: The input is not a valid integer."""
+    PipelineStop: The input is not a valid integer.
+  """
   source = state.data if value is None else value
   try:
     state.data = int(source.strip()) if isinstance(source, str) else int(source)
@@ -91,7 +93,8 @@ def to_float(state: PipelineState, *, digits: int, value: Any = None, stop_type:
     stop_type: Stop type used when the input is not numeric.
 
   Raises:
-    PipelineStop: The input is not numeric."""
+    PipelineStop: The input is not numeric.
+  """
   _set_float(state, state.data if value is None else value, 1, 0, digits, "to_float", stop_type)
 
 
@@ -106,7 +109,8 @@ def float_scale(state: PipelineState, *, scale: float, digits: int, value: Any =
     stop_type: Stop type used when the input is not numeric.
 
   Raises:
-    PipelineStop: The input is not numeric."""
+    PipelineStop: The input is not numeric.
+  """
   _set_float(state, state.data if value is None else value, scale, 0, digits, "float_scale", stop_type)
 
 
@@ -123,7 +127,8 @@ def float_o_scale(state: PipelineState, *, offset1: float, scale: float, offset2
     stop_type: Stop type used when the input is not numeric.
 
   Raises:
-    PipelineStop: The input is not numeric."""
+    PipelineStop: The input is not numeric.
+  """
   _set_float(state, state.data if value is None else value, scale, offset1, digits, "float_o_scale", stop_type, offset2)
 
 
@@ -140,7 +145,8 @@ def timestr_to_tstamp(state: PipelineState, *, pattern: str, offset: float = 0, 
     stop_type: Stop type used when the input cannot be parsed.
 
   Raises:
-    PipelineStop: The input does not match the pattern or cannot form a timestamp."""
+    PipelineStop: The input does not match the pattern or cannot form a timestamp.
+  """
   source = state.data if value is None else value
   try:
     parsed = datetime.datetime.strptime(str(source), pattern)
@@ -159,7 +165,8 @@ def tstamp_to_timestr(state: PipelineState, *, offset: float = 0, value: Any = N
     stop_type: Stop type used when the timestamp is invalid.
 
   Raises:
-    PipelineStop: The timestamp is not a finite number or is out of range."""
+    PipelineStop: The timestamp is not a finite number or is out of range.
+  """
   source = state.data if value is None else value
   try:
     timestamp = float(source)
@@ -190,7 +197,8 @@ def _set_float(state: PipelineState, source: Any, scale: float, offset: float, d
     offset2: Offset added after scaling.
 
   Raises:
-    PipelineStop: The source is not numeric."""
+    PipelineStop: The source is not numeric.
+  """
   try:
     state.data = round((float(source) + offset) * scale + offset2, digits)
   except (TypeError, ValueError, OverflowError):

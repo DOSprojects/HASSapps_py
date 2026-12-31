@@ -104,7 +104,7 @@ class ReloadSupervisor:
     """Return the modification times of an app file and of its optional YAML file.
 
     Args:
-      file (Path): Source file of the app.
+      file: Source file of the app.
 
     Returns:
       tuple[float, float | None]: Modification time of the file and of its YAML file; None when the YAML file is absent.
@@ -119,7 +119,11 @@ class ReloadSupervisor:
     return file.stat().st_mtime, yaml_modified
 
   def runtime_modified(self) -> float | None:
-    """Return the modification time of runtime.yaml, or None when the file does not exist."""
+    """Return the modification time of runtime.yaml, or None when the file does not exist.
+
+    Returns:
+      float | None: Modification time in seconds, or None when the file is absent.
+    """
     try:
       return self.runtime.store.runtime_path.stat().st_mtime
     except OSError:

@@ -58,12 +58,12 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
     self._temp.cleanup()
 
   async def test_round_trip_keeps_parameter_values_out_of_the_sql_text(self):
-    create = PipelineState.from_data(None)
+    create = PipelineState(None)
     await write_data(database=self.db, sql="CREATE TABLE events (name TEXT, value REAL)", state=create)
     quoted = "O'Brien; DROP TABLE events"
-    write = PipelineState.from_data([quoted, 1.5])
+    write = PipelineState([quoted, 1.5])
     await write_data(database=self.db, sql="INSERT INTO events (name, value) VALUES (?, ?)", state=write)
-    read = PipelineState.from_data({"name": quoted})
+    read = PipelineState({"name": quoted})
     await read_data(database=self.db, sql="SELECT name, value FROM events WHERE name = :name", state=read)
     self.assertEqual(read.data, [{"name": quoted, "value": 1.5}])
     self.assertTrue((self.root / "data" / "test.db").is_file())
@@ -78,12 +78,12 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
       DatabaseManager.get_database(self.app, "missing")
 
   async def test_invalid_parameters_stop_the_pipeline(self):
-    state = PipelineState.from_data(42)
+    state = PipelineState(42)
     with self.assertRaisesRegex(PipelineStop, "need a list, tuple, dict or None"):
       await write_data(database=self.db, sql="SELECT 1", state=state)
 
   async def test_bad_sql_stops_the_pipeline(self):
-    state = PipelineState.from_data(None)
+    state = PipelineState(None)
     with self.assertRaisesRegex(PipelineStop, "database read on main failed"):
       await read_data(database=self.db, sql="SELECT * FROM no_such_table", state=state)
 
@@ -94,7 +94,7 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
       await self.db.query("SELECT value FROM numbers", limit=2)
 
   async def test_slow_statement_times_out_as_pipeline_stop(self):
-    state = PipelineState.from_data(None)
+    state = PipelineState(None)
     with self.assertRaisesRegex(PipelineStop, "timed out"):
       await read_data(database=cast(Database, SlowDatabase()), sql="SELECT 1", state=state, timeout=0.05)
 

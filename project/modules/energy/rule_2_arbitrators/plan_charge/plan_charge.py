@@ -10,7 +10,7 @@ Public API:
 
 Settings:
 
-  - ``plan``: the calculator that holds the plan target, an extra input (default ``battery_plan``).
+  - ``plan_input``: the calculator that holds the plan target, an extra input (default ``battery_plan``).
 
 Behavior:
 
@@ -46,9 +46,17 @@ class PlanCharge(ChargeArbitrator):
 
   """
 
-  EXTRA_NAMES: ClassVar[dict[str, str]] = {"plan": "battery_plan"}
-  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"charge_min", "min_remaining_s", "previous", "measurements", "limit", "peak", "grid", *EXTRA_NAMES})
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Class-level constants
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  EXTRA_NAMES: ClassVar[tuple[str, ...]] = ("plan",)
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({
+    "charge_min", "min_remaining_s", "grid_device", *ChargeArbitrator.setting_keys(("previous", "measurements", "limit", "peak", *EXTRA_NAMES)),
+  })
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Public methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def decide(self, measured: dict[str, Any], room: float, now: int) -> tuple[list[dict[str, Any]], str | None]:
     """Return the charge actions of the planned slot.
 
@@ -58,7 +66,8 @@ class PlanCharge(ChargeArbitrator):
       now: Current timestamp in seconds.
 
     Returns:
-      Charge actions and their reason, or no actions and no reason."""
+      Charge actions and their reason, or no actions and no reason.
+    """
     planned = self._read_input(self.names["plan"])
     target = None if planned is None else planned["target"]
     if target is None or target["mode"] != "charge" or target["kw"] <= 0:

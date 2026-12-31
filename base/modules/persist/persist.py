@@ -49,15 +49,17 @@ class Persist:
 
   Attributes:
     path: File that holds the value.
-    max_bytes: Largest file ``load`` accepts and ``save`` writes."""
+    max_bytes: Largest file ``load`` accepts and ``save`` writes.
+  """
 
   def __init__(self, path: str | Path, max_bytes: int = DEFAULT_MAX_BYTES, logger: logging.Logger | None = None) -> None:
     """Store the path and the size limit.
 
     Args:
-      path (str | Path): File that holds the value.
-      max_bytes (int): Largest accepted file size in bytes.
-      logger (logging.Logger | None): Logger for warnings; the module logger when omitted."""
+      path: File that holds the value.
+      max_bytes: Largest accepted file size in bytes.
+      logger: Logger for warnings; the module logger when omitted.
+    """
     self.path = Path(path)
     self.max_bytes = max_bytes
     self.logger = logger or logging.getLogger(__name__)
@@ -66,10 +68,11 @@ class Persist:
     """Read the stored value.
 
     Args:
-      default (Any): Returned when the file is missing, too large or not valid JSON.
+      default: Returned when the file is missing, too large or not valid JSON.
 
     Returns:
-      Any: The stored value, or ``default``."""
+      Any: The stored value, or ``default``.
+    """
     try:
       if self.path.stat().st_size > self.max_bytes:
         self.logger.warning("State file too large, ignored; path=%s limit=%d", self.path, self.max_bytes)
@@ -85,10 +88,11 @@ class Persist:
     """Write the value atomically.
 
     Args:
-      value (Any): JSON-compatible value.
+      value: JSON-compatible value.
 
     Returns:
-      bool: True when written; False when the value is not serializable, too large, or the write failed. The previous file stays intact."""
+      bool: True when written; False when the value is not serializable, too large, or the write failed. The previous file stays intact.
+    """
     temp_name: str | None = None
     try:
       text = json.dumps(value, separators=(",", ":"), allow_nan=False)

@@ -49,7 +49,7 @@ Cancellation of an awaited RF callback or Modbus operation propagates normally. 
 
 ## Real app usage
 
-The device app builds RF devices from its `AppConfig.settings["devices"]`, registers `TrigState` on each command entity, and publishes with `device_state` and `hass.set_state`. It uses `asyncio.wait_for` around the Home Assistant RFLink service with the configured RF timeout. A fake or real Modbus connection can be supplied to `DeviceModbus`.
+The device app builds RF devices from its `AppConfig.settings["devices"]`, registers `TrigState` on each command entity, and publishes with `device_state` and `hass.set_state`. It uses `asyncio.wait_for` around the Home Assistant RFLink service with the configured RF timeout. The result of each command is reported on the health link `rflink`: ok when the service accepted it, failed when it raised or timed out. A fake or real Modbus connection can be supplied to `DeviceModbus`.
 
 ```python
 async def on_command(self, data, device):

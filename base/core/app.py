@@ -109,15 +109,19 @@ class AppContext:
 
   @property
   def link(self) -> LinkReporter:
-    """LinkReporter: Report the health of an external link of this app."""
+    """Return the reporter for the health of an external link of this app.
+
+    Returns:
+      LinkReporter: The engine link reporter.
+    """
     return self.engine.link
 
   def fire_event(self, name: str, data: dict[str, Any] | None = None) -> None:
     """Queue a named event on the engine event bus.
 
     Args:
-      name (str): Event name used to select matching listeners.
-      data (dict[str, Any] | None): Payload passed to callbacks.
+      name: Event name used to select matching listeners.
+      data: Payload passed to callbacks.
     """
     self.engine.fire_event(name, data)
 
@@ -151,23 +155,34 @@ class App:
     """Create the app.
 
     Args:
-      context (AppContext): Runtime context created by the engine.
+      context: Runtime context created by the engine.
     """
     self.ctx = context
 
   @property
   def logger(self) -> logging.Logger:
-    """Logger of this app; falls back to a plain named logger when the engine has not attached one."""
+    """Return the logger of this app.
+
+    Returns:
+      logging.Logger: The logger attached by the engine, or a plain logger named after the app when none is attached.
+    """
     return logging.getLogger(self.ctx.name) if self.ctx.logger is None else self.ctx.logger
 
   @property
   def entities(self) -> Entities:
-    """Entity states of every backend: read, write and typed readers, chosen by the domain of the entity ID."""
+    """Return the entity interface; the domain of the entity ID selects the backend.
+
+    Returns:
+      Entities: Reads, writes and typed readers over the entity states of every backend.
+    """
     return self.ctx.state.get("entities") or Entities(self.ctx.state)
 
   @property
   def hass(self) -> Any:
-    """Home Assistant client for direct calls that only Home Assistant has, such as services and events.
+    """Return the Home Assistant client for direct calls that only Home Assistant has, such as services and events.
+
+    Returns:
+      Any: The Home Assistant client.
 
     Raises:
       RuntimeError: If the Home Assistant integration is not configured.
@@ -187,20 +202,32 @@ class App:
     return AppConfig()
 
   def initialize(self) -> Any:
-    """Start the app; register triggers and create state here. Called by the engine after the integrations started."""
+    """Start the app; register triggers and create state here.
+
+    The engine calls it after the integrations started.
+
+    Returns:
+      Any: None, or an awaitable when the override is a coroutine function.
+    """
     return None
 
   def terminate(self) -> Any:
-    """Stop the app; release resources here. Triggers are cancelled by the engine afterwards."""
+    """Stop the app; release resources here.
+
+    The engine cancels the triggers afterwards.
+
+    Returns:
+      Any: None, or an awaitable when the override is a coroutine function.
+    """
     return None
 
   def add_handle(self, key: str, trigger: Trigger, callback: Callback) -> TriggerHandle:
     """Register a trigger for this app; an existing trigger with the same key is replaced and cancelled.
 
     Args:
-      key (str): Key to register the trigger under.
-      trigger (Trigger): Trigger definition.
-      callback (Callback): Function to call as callback(app, data) when the trigger fires.
+      key: Key to register the trigger under.
+      trigger: Trigger definition.
+      callback: Function to call as callback(app, data) when the trigger fires.
 
     Returns:
       TriggerHandle: The new handle.
@@ -217,7 +244,7 @@ class App:
     """Cancel and remove one trigger of this app; an unknown key is ignored.
 
     Args:
-      key (str): Key the trigger was registered under.
+      key: Key the trigger was registered under.
     """
     context = self.ctx
     handle = context.handles.pop(key, None)

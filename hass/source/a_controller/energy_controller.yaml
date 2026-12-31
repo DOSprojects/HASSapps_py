@@ -10,14 +10,14 @@ entities:
   sensor:
     # Grid quarter-peak
     ems_quart_grid_pwr_mean: {icon: mdi:flash, device_class: power, state_class: measurement, unit_of_measurement: kW}
-    ems_quart_grid_run: {icon: mdi:counter, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
-    ems_quart_grid_predict: {icon: mdi:chart-line, device_class: power, state_class: measurement, unit_of_measurement: kW}
-    ems_quart_grid_predict_prev: {icon: mdi:chart-line-variant, device_class: power, state_class: measurement, unit_of_measurement: kW}
+    ems_quart_grid_run: {icon: mdi:counter, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh, attributes: [idx, current, predict]}
+    ems_quart_grid_predict: {icon: mdi:chart-line, device_class: power, state_class: measurement, unit_of_measurement: kW, attributes: [l, a]}
+    ems_quart_grid_predict_prev: {icon: mdi:chart-line-variant, device_class: power, state_class: measurement, unit_of_measurement: kW, attributes: [l, a]}
     # Home quarter-peak
     ems_quart_home_pwr_mean: {icon: mdi:home-lightning-bolt-outline, device_class: power, state_class: measurement, unit_of_measurement: kW}
-    ems_quart_home_run: {icon: mdi:home-clock-outline, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh}
-    ems_quart_home_predict: {icon: mdi:home-chart-line, device_class: power, state_class: measurement, unit_of_measurement: kW}
-    ems_quart_home_predict_prev: {icon: mdi:home-chart-line-variant, device_class: power, state_class: measurement, unit_of_measurement: kW}
+    ems_quart_home_run: {icon: mdi:home-clock-outline, device_class: energy, state_class: total_increasing, unit_of_measurement: kWh, attributes: [idx, current, predict]}
+    ems_quart_home_predict: {icon: mdi:home-chart-line, device_class: power, state_class: measurement, unit_of_measurement: kW, attributes: [l, a]}
+    ems_quart_home_predict_prev: {icon: mdi:home-chart-line-variant, device_class: power, state_class: measurement, unit_of_measurement: kW, attributes: [l, a]}
     # Balance
     ems_balance_state: {icon: mdi:scale-balance}
     ems_surplus_state: {icon: mdi:scale-balance}

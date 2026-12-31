@@ -9,12 +9,12 @@ from __future__ import annotations
 import asyncio
 import unittest
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 from unittest import mock
 
 # OWN MODULES
 from core import Engine, ProjectStore
-from integrations.serial import SerialConnection, SerialError, read_line, write_bytes
+from integrations.serial import SerialConnection, SerialError, SerialManager, read_line, write_bytes
 from integrations.serial import serial as serial_module
 from integrations.serial import start_from_config as start_serial
 from modules.steps.steps_base import PipelineState, PipelineStop
@@ -95,3 +95,16 @@ class SerialTests(unittest.IsolatedAsyncioTestCase):
   def test_config_without_port_is_rejected(self):
     with self.assertRaises(ValueError):
       start_serial(_engine(), cast(ProjectStore, SimpleNamespace(config={"integrations": {"serial": {"connections": {"bad": {"baudrate": 9600}}}}})))
+
+  def test_get_serial_returns_the_named_connection_or_fails_explicitly(self):
+    connection = SerialConnection("meter", "COM1", 9600, 1)
+
+    def app(integrations: dict) -> Any:
+      return SimpleNamespace(ctx=SimpleNamespace(engine=SimpleNamespace(integrations=integrations)))
+
+    started = app({"serial": SerialManager({"meter": connection})})
+    self.assertIs(SerialManager.get_serial(started, "meter"), connection)
+    with self.assertRaises(KeyError):
+      SerialManager.get_serial(started, "other")
+    with self.assertRaises(RuntimeError):
+      SerialManager.get_serial(app({}), "meter")

@@ -11,7 +11,7 @@ Public API:
       {"ts": <Unix seconds>, "tick": <tick counter>, "results": {input name: result}}
 
     - ``results``: the current result of every input that has one; a missing or stale input is left out.
-      A value that is not plain JSON is converted: a dataclass becomes a dict, a set a list, anything else its text.
+      A value that is not plain JSON is converted: a dataclass becomes a dict, a set a list, an object with ``as_dict()`` that dict, anything else its text.
   - ``append_line(path, line, max_bytes)``: append one line to a file, rotating it first when it would grow beyond ``max_bytes``.
 
 Settings:
@@ -64,10 +64,17 @@ class ResultLog(Rule):
   Attributes:
     _SETTINGS: Setting keys the rule accepts.
     _path: Internal. The log file.
-    _max_bytes: Internal. Size at which the file rotates."""
+    _max_bytes: Internal. Size at which the file rotates.
+  """
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Class-level constants
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   _SETTINGS: ClassVar[frozenset[str]] = frozenset({"file", "max_mb"})
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the rule.
 
@@ -79,7 +86,8 @@ class ResultLog(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: There is no input, or the file or the size is invalid."""
+      ValueError: There is no input, or the file or the size is invalid.
+    """
     super().__init__(config, tick_seconds, model, ctx, store)
     where = f"actors.{self.name}"
     problems: list[str] = []
@@ -102,6 +110,9 @@ class ResultLog(Rule):
     if problems:
       raise ValueError("; ".join(problems))
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Main execution
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   async def _run(self, state: PipelineState) -> None:
     """Append one line with the current results of the inputs.
 
@@ -109,7 +120,8 @@ class ResultLog(Rule):
       state: Run state of the tick, shared with the other rules.
 
     Raises:
-      OSError: The file cannot be written; the failure is logged and counted."""
+      OSError: The file cannot be written; the failure is logged and counted.
+    """
     results = {name: value for name in self.config.input if (value := self._read_input(name)) is not None}
     line = json.dumps({"ts": int(self._at), "tick": self._tick, "results": results}, default=_plain, separators=(",", ":"))
     await asyncio.to_thread(append_line, self._path, line, self._max_bytes)
@@ -127,7 +139,8 @@ def append_line(path: Path, line: str, max_bytes: int) -> None:
     max_bytes: Size limit of the file; the full file becomes ``<name>.1`` and replaces an older one.
 
   Raises:
-    OSError: The folder or the file cannot be written."""
+    OSError: The folder or the file cannot be written.
+  """
   path.parent.mkdir(parents=True, exist_ok=True)
   if path.exists() and path.stat().st_size + len(line) + 1 > max_bytes:
     os.replace(path, path.with_name(path.name + ".1"))
@@ -136,9 +149,12 @@ def append_line(path: Path, line: str, max_bytes: int) -> None:
 
 
 def _plain(value: Any) -> Any:
-  """Convert a value that JSON cannot hold: a dataclass to a dict, a set to a sorted list, anything else to its text."""
+  """Convert a value that JSON cannot hold: a dataclass to a dict, a set to a sorted list, an object with ``as_dict()`` to that dict, anything else to its text."""
   if dataclasses.is_dataclass(value) and not isinstance(value, type):
     return dataclasses.asdict(value)
   if isinstance(value, (set, frozenset)):
     return sorted(value, key=str)
+  as_dict = getattr(value, "as_dict", None)
+  if callable(as_dict):
+    return as_dict()
   return str(value)

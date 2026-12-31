@@ -26,7 +26,7 @@ topology: {}              # devices and their sensors
 
 Each key is a *runtime setting*: the name maps to a Home Assistant helper entity (`input_select`, `input_number`). Rules refer to these names in their own `settings`.
 
-The `measurements` calculator snapshots the runtime settings every tick as lower-case text, so all rules of a tick see the same mode and presets and a change is seen on the next tick. The helper entities come from the Home Assistant packages; the controller does not create them.
+The `read_measurements` calculator snapshots the runtime settings every tick as lower-case text, so all rules of a tick see the same mode and presets and a change is seen on the next tick. The helper entities come from the Home Assistant packages; the controller does not create them.
 
 Used by the shipped rules:
 
@@ -51,6 +51,10 @@ Used by the shipped rules:
 
 Instance names are unique over all three sections. `rule` must name a rule of its section; an unknown name is an error that lists the known ones.
 
+A setting that names another input, a device, a field or an entity has no default and must be written in the YAML. A missing one stops the start with an error that names the setting. Only `measurements_input` defaults to the quantity `measurements`. Numeric tuning settings do have defaults.
+
+The key of such a setting is `<role>_<kind>`, where the kind is `input`, `device`, `field` or `entity`: for example `limit_input`, `grid_device`, `tariff_field` and `prices_entity`. An `_entity` setting that names a key of the top-level `entities:` section, such as `mode_entity` and `policy_entity`, holds that key and not a Home Assistant entity ID.
+
 Example: two instances of one class, each providing its own quantity.
 
 ```yaml
@@ -60,11 +64,10 @@ calculators:
     provides: quarterpeak_grid
     input: [measurements]
     settings:
-      device:
-        grid:
-          run: sensor.ems_quart_grid_run
-          predict: sensor.ems_quart_grid_predict
-          predict_prev: sensor.ems_quart_grid_predict_prev
+      peak_device: grid
+      run_entity: sensor.ems_quart_grid_run
+      predict_entity: sensor.ems_quart_grid_predict
+      predict_prev_entity: sensor.ems_quart_grid_predict_prev
 ```
 
 ## `topology`
@@ -100,10 +103,10 @@ Fields in use: `power_in`, `power_out`, `energy_in`, `energy_out`, `tstamp`, `ta
 
 | Kind | Setting | Used by |
 |---|---|---|
-| inverter | `power_out_max`, `power_in_max` (kW) | `peak_guard`, `surplus_loads`, the charge arbitrators |
+| inverter | `power_out_max`, `power_in_max` (kW) | `quarterpeak_guard`, `surplus_loads`, the charge arbitrators |
 | battery | `inverter` (owner), `power_out_max`, `power_in_max`, `cap_pct_min`, `cap_pct_max`, `energy` (kWh) | guard, charging, `battery_plan` (needs `energy`) |
 | solar | `inverter`, panel values (`panel_tilt`, `panel_azimuth`, `panel_power`, `panels_n`, ...) | `solar_forecast` |
-| home | `functions`, `power_in_min`, `power_in_max`, `priority`, `min_off_s` | `peak_guard`, `surplus_loads` |
+| home | `functions`, `power_in_min`, `power_in_max`, `priority`, `min_off_s` | `quarterpeak_guard`, `surplus_loads` |
 
 A load's `functions` list says what the rules may do with it:
 

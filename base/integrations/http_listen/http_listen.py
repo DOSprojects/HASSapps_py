@@ -67,7 +67,8 @@ class _Endpoint:
     min_interval: Minimum seconds between accepted requests.
     expect_every: Expected request interval used for monitoring.
     next_allowed: Monotonic time at which the next request may be accepted.
-    lock: Lock serializing rate-limit checks and event publication."""
+    lock: Lock serializing rate-limit checks and event publication.
+  """
 
   name: str
   path: str
@@ -100,7 +101,8 @@ class HttpListenServer:
       max_body: Largest accepted request body in bytes; larger requests get HTTP 413.
 
     Raises:
-      ValueError: When the host, port, body limit, or retry settings are invalid."""
+      ValueError: When the host, port, body limit, or retry settings are invalid.
+    """
     if not host or port < 0 or port > 65535 or max_body < 1:
       raise ValueError("HTTP listener requires valid host, port and body limit")
     self.engine = engine
@@ -138,7 +140,8 @@ class HttpListenServer:
       expect_every: Expected interval used for endpoint monitoring.
 
     Raises:
-      ValueError: When path or interval settings are invalid, or the route conflicts."""
+      ValueError: When path or interval settings are invalid, or the route conflicts.
+    """
     clean_path = path.strip("/")
     if not clean_path or min_interval < 0 or expect_every < 0:
       raise ValueError(f"HTTP endpoint {name} has invalid path or min_interval")
@@ -153,7 +156,8 @@ class HttpListenServer:
     """Remove an endpoint and its engine health link.
 
     Args:
-      name: Registered endpoint name."""
+      name: Registered endpoint name.
+    """
     self.endpoints.pop(name, None)
     self.engine.link.remove(f"http_listen:{name}")
 
@@ -161,7 +165,8 @@ class HttpListenServer:
     """Start supervising the listener bind task.
 
     Raises:
-      RuntimeError: When the listener is already bound."""
+      RuntimeError: When the listener is already bound.
+    """
     if self._runner is not None:
       raise RuntimeError("HTTP listener already started")
     self._task = asyncio.create_task(self._supervise())
@@ -198,7 +203,8 @@ class HttpListenServer:
     """Start the aiohttp site on the configured host and port.
 
     Raises:
-      OSError: When the address cannot be bound."""
+      OSError: When the address cannot be bound.
+    """
     app = web.Application(client_max_size=self.max_body)
     app.router.add_route("*", "/{tail:.*}", self._handle)
     runner = web.AppRunner(app, access_log=None)
@@ -216,8 +222,11 @@ class HttpListenServer:
   def bound_port(self) -> int:
     """Return the TCP port the listener is bound to, which differs from ``port`` when that is 0.
 
+    Returns:
+      int: Bound TCP port.
+
     Raises:
-      RuntimeError: When the listener is not bound."""
+    """
     server = self._site._server if self._site is not None else None
     if not isinstance(server, asyncio.Server) or not server.sockets:
       raise RuntimeError("HTTP listener is not bound")
@@ -230,7 +239,8 @@ class HttpListenServer:
       request: Incoming aiohttp request. A body above ``max_body`` is answered with 413 by aiohttp.
 
     Returns:
-      web.Response: JSON response."""
+      web.Response: JSON response.
+    """
     body = await request.read()
     status, payload = await self._dispatch(request.method, request.path, request.query, request.content_type, body)
     return web.json_response(payload, status=status)
@@ -246,7 +256,8 @@ class HttpListenServer:
       body: Raw request body bytes.
 
     Returns:
-      tuple[int, dict[str, str]]: HTTP status code and JSON response payload."""
+      tuple[int, dict[str, str]]: HTTP status code and JSON response payload.
+    """
     endpoint = next((item for item in self.endpoints.values() if item.path == path.strip("/")), None)
     if endpoint is None:
       return 404, {"status": "error", "reason": "not found"}
@@ -339,7 +350,8 @@ def _parse_payload(content_type: str, body: bytes) -> dict[str, Any] | None:
     body: Raw request body bytes.
 
   Returns:
-    dict[str, Any] | None: Parsed object, or None for an empty or invalid payload."""
+    dict[str, Any] | None: Parsed object, or None for an empty or invalid payload.
+  """
   if not body:
     return None
   try:
@@ -369,7 +381,8 @@ def start_from_config(engine: Engine, store: ProjectStore) -> HttpListenServer:
     HttpListenServer: The started listener.
 
   Raises:
-    ValueError: When the required port setting is missing."""
+    ValueError: When the required port setting is missing.
+  """
   config = store.config.get("integrations", {}).get("http_listen")
   if not isinstance(config, dict) or "port" not in config:
     raise ValueError("Missing required configuration: [integrations.http_listen].port")

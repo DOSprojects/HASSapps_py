@@ -84,9 +84,9 @@ class DatabaseBackend(ABC):
     """Run a statement that returns no rows, such as INSERT, UPDATE, DELETE, or DDL, and commit it.
 
     Args:
-      sql (str): Statement text with parameter placeholders.
-      params (Sequence[Any] | Mapping[str, Any]): Values bound to the placeholders.
-      timeout (float): Maximum duration of the statement, in seconds.
+      sql: Statement text with parameter placeholders.
+      params: Values bound to the placeholders.
+      timeout: Maximum duration of the statement, in seconds.
 
     Returns:
       int: Row count reported by the backend; DDL may report -1.
@@ -104,11 +104,11 @@ class DatabaseBackend(ABC):
     A statement that writes and returns rows, such as ``INSERT ... RETURNING``, is committed too.
 
     Args:
-      sql (str): Query text with parameter placeholders.
-      params (Sequence[Any] | Mapping[str, Any]): Values bound to the placeholders.
-      timeout (float): Maximum duration of the query, in seconds.
-      limit (int): Maximum number of rows allowed.
-      max_bytes (int): Maximum size of the text and binary values of all rows together.
+      sql: Query text with parameter placeholders.
+      params: Values bound to the placeholders.
+      timeout: Maximum duration of the query, in seconds.
+      limit: Maximum number of rows allowed.
+      max_bytes: Maximum size of the text and binary values of all rows together.
 
     Returns:
       list[dict[str, Any]]: The result rows.
@@ -145,9 +145,9 @@ class Database:
     """Wrap a backend connection and register its health link.
 
     Args:
-      backend (DatabaseBackend): Backend connection to wrap.
-      engine (Engine): Engine that receives the link health and provides the integration log.
-      slow_query (float): Statements that take longer than this many seconds are logged as slow.
+      backend: Backend connection to wrap.
+      engine: Engine that receives the link health and provides the integration log.
+      slow_query: Statements that take longer than this many seconds are logged as slow.
     """
     self.name = backend.name
     self._backend = backend
@@ -161,19 +161,47 @@ class Database:
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
   async def execute(self, sql: str, params: Sequence[Any] | Mapping[str, Any] = (), *, timeout: float = 5) -> int:  # noqa: ASYNC109
-    """Run a statement that returns no rows and commit it; see ``DatabaseBackend.execute``."""
+    """Run a statement that returns no rows and commit it; see ``DatabaseBackend.execute``.
+
+    Args:
+      sql: Statement text with parameter placeholders.
+      params: Values bound to the placeholders.
+      timeout: Maximum duration of the statement, in seconds.
+
+    Returns:
+      int: Row count reported by the backend; DDL may report -1.
+
+    Raises:
+      DatabaseError: The statement failed.
+      TimeoutError: The statement took longer than ``timeout``.
+    """
     return await self._observe("execute", sql, self._backend.execute(sql, params, timeout=timeout))
 
   async def query(
     self, sql: str, params: Sequence[Any] | Mapping[str, Any] = (), *, timeout: float = 5, limit: int = 1000, max_bytes: int = 1_048_576  # noqa: ASYNC109
   ) -> list[dict[str, Any]]:
-    """Run a query and return each row as a column-name dictionary; see ``DatabaseBackend.query``."""
+    """Run a query and return each row as a column-name dictionary; see ``DatabaseBackend.query``.
+
+    Args:
+      sql: Query text with parameter placeholders.
+      params: Values bound to the placeholders.
+      timeout: Maximum duration of the query, in seconds.
+      limit: Maximum number of rows allowed.
+      max_bytes: Maximum size of the text and binary values of all rows together.
+
+    Returns:
+      list[dict[str, Any]]: The result rows.
+
+    Raises:
+      DatabaseError: The query failed, or returned more than ``limit`` rows or ``max_bytes`` of data.
+      TimeoutError: The query took longer than ``timeout``.
+    """
     return await self._observe("query", sql, self._backend.query(sql, params, timeout=timeout, limit=limit, max_bytes=max_bytes))
 
   async def close(self) -> None:
     """Close the connection and remove its health link."""
     await self._backend.close()
-    self._engine.link_remove(self._link)
+    self._engine.link.remove(self._link)
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Observation
@@ -188,12 +216,12 @@ class Database:
     except (DatabaseError, TimeoutError) as error:
       reason = str(error) or "timed out"
       logger.warning("Database %s %s failed after %.2fs: %s | %s", self.name, operation, monotonic() - started, reason, shorten(sql))
-      self._engine.link_fail(self._link, reason[:300])
+      self._engine.link.fail(self._link, reason[:300])
       raise
     elapsed = monotonic() - started
     if elapsed > self._slow_query:
       logger.warning("Database %s %s took %.2fs: %s", self.name, operation, elapsed, shorten(sql))
-    self._engine.link_ok(self._link)
+    self._engine.link.ok(self._link)
     return result
 
 
@@ -215,7 +243,7 @@ class DatabaseManager:
     """Create a manager for already opened connections.
 
     Args:
-      connections (dict[str, Database]): Open connections keyed by configuration name.
+      connections: Open
     """
     self.connections = connections
 
@@ -235,9 +263,9 @@ class DatabaseManager:
     """Make a backend available to ``integrations.database`` connections.
 
     Args:
-      engine (Engine): Engine that holds the backend registry.
-      backend (str): Name used as ``backend`` in a connection, for example ``sqlite``.
-      factory (BackendFactory): Called as ``factory(name, options, project_root)`` to open one connection.
+      engine: Engine that holds the backend registry.
+      backend: Name used as ``backend`` in a connection, for example ``sqlite``.
+      factory: Called as ``factory(name, options, project_root)`` to open one connection.
     """
     engine.integrations.setdefault(BACKENDS_KEY, {})[backend] = factory
 
@@ -246,8 +274,8 @@ class DatabaseManager:
     """Return a started connection for an application.
 
     Args:
-      app (Any): Application whose engine holds the started database integration.
-      name (str): Connection name from ``integrations.database.connections``.
+      app: Application whose engine holds the started database integration.
+      name: Connection name from ``integrations.database.connections``.
 
     Returns:
       Database: The started connection.
@@ -272,8 +300,8 @@ def start_from_config(engine: Engine, store: ProjectStore) -> None:
   """Open the connections under ``integrations.database.connections``.
 
   Args:
-    engine (Engine): Engine that receives the started connections.
-    store (ProjectStore): Project configuration with the optional ``connections`` mapping.
+    engine: Engine that receives the started connections.
+    store: Project configuration with the optional ``connections`` mapping.
 
   Raises:
     ValueError: A connection is not a mapping, names a backend that is not registered, or has a non-positive ``slow_query``.

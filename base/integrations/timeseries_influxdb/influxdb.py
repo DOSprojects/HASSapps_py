@@ -62,13 +62,13 @@ class InfluxDbBackend(TimeseriesBackend):
     """Create the HTTP client; prefer ``create`` for configuration options.
 
     Args:
-      name (str): Connection name from the configuration.
-      url (str): Server base URL without a trailing slash.
-      token (str): API token sent as the authorization header; never logged.
-      org (str): Organization name.
-      bucket (str): Bucket that receives the points.
-      timeout (float): Request timeout in seconds.
-      transport (httpx.AsyncBaseTransport | None): Replacement transport, for tests.
+      name: Connection name from the configuration.
+      url: Server base URL without a trailing slash.
+      token: API token sent as the authorization header; never logged.
+      org: Organization name.
+      bucket: Bucket that receives the points.
+      timeout: Request timeout in seconds.
+      transport: Replacement transport, for tests.
     """
     self.name = name
     self._url = url
@@ -81,9 +81,9 @@ class InfluxDbBackend(TimeseriesBackend):
     """Create the client of one InfluxDB connection.
 
     Args:
-      name (str): Connection name, used in error messages.
-      options (Mapping[str, Any]): ``url``, ``token``, ``org`` and ``bucket`` (required) and optional ``timeout`` in seconds. The token is never logged.
-      project_root (Path): Project root; not used.
+      name: Connection name, used in error messages.
+      options: ``url``, ``token``, ``org`` and ``bucket`` (required) and optional ``timeout`` in seconds. The token is never logged.
+      project_root: Project root; not used.
 
     Returns:
       InfluxDbBackend: The connection.
@@ -114,7 +114,7 @@ class InfluxDbBackend(TimeseriesBackend):
     """Send the points in one write request with nanosecond precision.
 
     Args:
-      points (Sequence[Point]): Points to store.
+      points: Points to store.
 
     Raises:
       TimeseriesError: The request failed or the server answered with an error status.
@@ -134,8 +134,8 @@ class InfluxDbBackend(TimeseriesBackend):
     """Run Flux text.
 
     Args:
-      query (str): Flux query.
-      limit (int): Maximum number of rows to return.
+      query: Flux query.
+      limit: Maximum number of rows to return.
 
     Returns:
       list[dict[str, str]]: Rows as column-name dictionaries with string values.
@@ -168,9 +168,9 @@ class InfluxDbBackend(TimeseriesBackend):
     """Return a required setting.
 
     Args:
-      name (str): Connection name, used in the error message.
-      options (Mapping[str, Any]): Connection options from the configuration.
-      key (str): Setting to read.
+      name: Connection name, used in the error message.
+      options: Connection options from the configuration.
+      key: Setting to read.
 
     Returns:
       Any: The setting value.
@@ -188,7 +188,7 @@ class InfluxDbBackend(TimeseriesBackend):
     """Describe an HTTP error without the URL or headers, which may hold the token.
 
     Args:
-      error (httpx.HTTPError): Error raised by the HTTP client.
+      error: Error raised by the HTTP client.
 
     Returns:
       str: The HTTP status code, or the error class name when there is no response.
@@ -202,7 +202,7 @@ class InfluxDbBackend(TimeseriesBackend):
     """Encode points as InfluxDB line protocol.
 
     Args:
-      points (Sequence[Point]): Points to encode.
+      points: Points to encode.
 
     Returns:
       str: One line per point.
@@ -214,7 +214,7 @@ class InfluxDbBackend(TimeseriesBackend):
     """Encode one point as a line protocol line.
 
     Args:
-      point (Point): Point to encode.
+      point: Point to encode.
 
     Returns:
       str: Measurement, sorted tags, fields and nanosecond time.
@@ -231,8 +231,8 @@ class InfluxDbBackend(TimeseriesBackend):
     """Backslash-escape characters in a text.
 
     Args:
-      text (str): Text to escape.
-      characters (str): Characters that get a backslash.
+      text: Text to escape.
+      characters: Characters that get a backslash.
 
     Returns:
       str: The escaped text.
@@ -246,7 +246,7 @@ class InfluxDbBackend(TimeseriesBackend):
     """Encode one field value in line protocol syntax: ``true``/``false``, ``12i``, a float, or a quoted string.
 
     Args:
-      value (FieldValue): Value to encode.
+      value: Value to encode.
 
     Returns:
       str: The encoded value.
@@ -264,9 +264,9 @@ class InfluxDbBackend(TimeseriesBackend):
     """Parse Flux annotated CSV from all tables into dictionaries.
 
     Args:
-      text (str): Response body.
-      name (str): Connection name, used in error messages.
-      limit (int): Maximum number of rows.
+      text: Response body.
+      name: Connection name, used in error messages.
+      limit: Maximum number of rows.
 
     Returns:
       list[dict[str, str]]: Rows keyed by column name.
@@ -300,7 +300,7 @@ def start_from_config(engine: Engine, store: ProjectStore) -> None:
   """Register the ``influxdb`` backend for ``integrations.timeseries``.
 
   Args:
-    engine (Engine): Engine that holds the backend registry.
-    store (ProjectStore): Project configuration; not used, connections open when ``integrations.timeseries`` starts.
+    engine: Engine that holds the backend registry.
+    store: Project configuration; not used, connections open when ``integrations.timeseries`` starts.
   """
   TimeseriesManager.register_backend(engine, "influxdb", InfluxDbBackend.create)

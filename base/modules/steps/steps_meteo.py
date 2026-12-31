@@ -40,7 +40,8 @@ def compass_point(degrees: float) -> str:
     degrees: Bearing in degrees; any value is wrapped around the compass, so 360 is N and -90 is W.
 
   Returns:
-    str: Label from N, NNE, NE, ... to NNW."""
+    str: Label from N, NNE, NE, ... to NNW.
+  """
   points = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
   return points[int(math.floor((degrees + 11.25) / 22.5)) % 16]
 
@@ -54,7 +55,8 @@ def to_compass(state: PipelineState, value: Any = None, *, stop_type: StopType =
     stop_type: Stop type used when the input is not a finite number.
 
   Raises:
-    PipelineStop: The input is not a finite number."""
+    PipelineStop: The input is not a finite number.
+  """
   source = state.data if value is None else value
   if not isinstance(source, (int, float)) or not math.isfinite(source):
     raise PipelineStop(f"to_compass conversion failed, value={source!r}", stop_type)
@@ -75,7 +77,8 @@ def dewpoint(temp: float, humidity: float) -> float:
     float: Dew point in degrees Celsius, rounded to one decimal.
 
   Raises:
-    ValueError: The humidity is not positive."""
+    ValueError: The humidity is not positive.
+  """
   if humidity <= 0:
     raise ValueError(f"Invalid humidity for dewpoint: {humidity}")
   alpha = 17.27 * temp / (237.7 + temp) + math.log(humidity / 100)
@@ -92,7 +95,8 @@ def windchill(temp: float, wind: float) -> float:
     wind: Wind speed in kilometres per hour.
 
   Returns:
-    float: Wind-chill temperature in degrees Celsius, rounded to one decimal."""
+    float: Wind-chill temperature in degrees Celsius, rounded to one decimal.
+  """
   if wind < 8.1 or temp > 10:
     return round(temp, 1)
   speed = wind**0.16

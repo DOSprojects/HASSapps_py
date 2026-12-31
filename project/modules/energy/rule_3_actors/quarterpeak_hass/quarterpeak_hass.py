@@ -6,7 +6,7 @@ Public API:
 
   - ``QuarterpeakHass``: the ``Rule`` that writes, for each device:
 
-    - the running energy, with the 30 second history in the attributes ``idx``, ``ac`` and ``ap``;
+    - the running energy, with the 30 second slots in the attributes ``idx``, ``current`` and ``predict``;
     - the prediction and the previous prediction, with the attributes ``l`` and ``a``;
     - the mean power, when that entity is set.
 
@@ -46,6 +46,9 @@ from ...rule import PipelineState, Rule
 class QuarterpeakHass(Rule):
   """Write the quarter peak sensors."""
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the rule.
 
@@ -57,11 +60,15 @@ class QuarterpeakHass(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: The rule has no input."""
+      ValueError: The rule has no input.
+    """
     super().__init__(config, tick_seconds, model, ctx, store)
     if not self.config.input:
       raise ValueError(f"actors.{self.name}.input: needs at least one input, a quarter peak calculator")
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Main execution
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   async def _run(self, state: PipelineState) -> None:
     """Write every sensor, then raise the first write error so the failure is logged and counted.
 
@@ -70,12 +77,13 @@ class QuarterpeakHass(Rule):
 
     Raises:
       PipelineStop: No peak has a current result.
-      BaseException: A sensor write fails."""
+      BaseException: A sensor write fails.
+    """
     peaks = {device: entry for value in self._read_all_inputs() for device, entry in value["peaks"].items()}
     sets: list[tuple[str, float, dict[str, Any] | None]] = []
     for entry in peaks.values():
       result = entry["result"]
-      history = {"idx": result.idx, "ac": [round(item, 2) for item in result.history_mean], "ap": [round(item, 2) for item in result.history_pred]}
+      history = {"idx": result.idx, "current": [round(item, 2) for item in result.slot_current], "predict": [round(item, 2) for item in result.slot_predict]}
       sets.append((entry["run"], round(result.energy_run, 2), history))
       sets.append((entry["predict"], round(result.predict, 2), {"l": round(result.predict_lin, 2), "a": round(result.predict_alt, 2)}))
       sets.append((entry["predict_prev"], round(result.prev_predict, 2), {"l": round(result.prev_lin, 2), "a": round(result.prev_alt, 2)}))

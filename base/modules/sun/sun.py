@@ -72,9 +72,9 @@ def next_fire(trigger: TrigSun, store: ProjectStore, after: dt.datetime) -> dt.d
   """Return the next sunrise or sunset, shifted by the trigger offset, after a moment.
 
   Args:
-    trigger (TrigSun): Trigger with the event and offset.
-    store (ProjectStore): Project configuration with ``[location]`` latitude and longitude.
-    after (dt.datetime): Aware moment; the result is later than this.
+    trigger: Trigger with the event and offset.
+    store: Project configuration with ``[location]`` latitude and longitude.
+    after: Aware moment; the result is later than this.
 
   Returns:
     dt.datetime: Aware UTC time of the next event.
@@ -99,8 +99,8 @@ def sun_task(trigger: TrigSun, callback: Callback) -> Callable[[Any, dict[str, A
   Register it with ``app.add_handle(key, trigger, sun_task(trigger, callback))``. The task ends when the trigger is cancelled.
 
   Args:
-    trigger (TrigSun): Trigger with the event and offset.
-    callback (Callback): Callback ``callback(app, data)`` scheduled at every event.
+    trigger: Trigger with the event and offset.
+    callback: Callback ``callback(app, data)`` scheduled at every event.
 
   Returns:
     Callable[[Any, dict[str, Any]], Any]: Asynchronous task callback for ``TrigTask`` registration.
@@ -110,8 +110,8 @@ def sun_task(trigger: TrigSun, callback: Callback) -> Callable[[Any, dict[str, A
     """Wait for each event and schedule the callback until cancelled.
 
     Args:
-      app (Any): Application that owns the trigger.
-      data (dict[str, Any]): Task payload with the cancellation event.
+      app: Application that owns the trigger.
+      data: Task payload with the cancellation event.
     """
     while not iscancelled(data) and app.ctx.active:
       moment = next_fire(trigger, app.ctx.store, dt.datetime.now(dt.UTC))
@@ -132,10 +132,10 @@ def sun_time(date: dt.date, latitude: float, longitude: float, event: str) -> dt
   """Calculate the UTC time of sunrise or sunset on a date.
 
   Args:
-    date (dt.date): Day to calculate.
-    latitude (float): Latitude in degrees, north positive.
-    longitude (float): Longitude in degrees, east positive.
-    event (str): ``sunrise`` or ``sunset``.
+    date: Day to calculate.
+    latitude: Latitude in degrees, north positive.
+    longitude: Longitude in degrees, east positive.
+    event: ``sunrise`` or ``sunset``.
 
   Returns:
     dt.datetime | None: Aware UTC time, or None when the sun does not rise or set that day (polar day or night).

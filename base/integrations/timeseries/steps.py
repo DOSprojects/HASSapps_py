@@ -40,11 +40,11 @@ def write_data(
   The write returns before the server answers; the connection sends it in a later batch.
 
   Args:
-    timeseries (Timeseries): Connection to write to.
-    measurement (str): Series name.
-    state (PipelineState): Pipeline state whose data holds the field values.
-    tags (Mapping[str, str] | None): Optional indexed string labels.
-    stop_type (StopType): Stop type when the data or the point is invalid.
+    timeseries: Connection to write to.
+    measurement: Series name.
+    state: Pipeline state whose data holds the field values.
+    tags: Optional indexed string labels.
+    stop_type: Stop type when the data or the point is invalid.
 
   Raises:
     PipelineStop: When the data is not a mapping or the point is invalid.
@@ -70,12 +70,12 @@ async def read_data(
   """Run a query and replace the pipeline data with the rows.
 
   Args:
-    timeseries (Timeseries): Connection to query.
-    query (str): Query text in the backend's language, for example Flux.
-    state (PipelineState): Pipeline state that receives the rows.
-    timeout (float): Seconds to wait for the query.
-    limit (int): Largest number of rows accepted.
-    stop_type (StopType): Stop type when the query fails.
+    timeseries: Connection to query.
+    query: Query text in the backend's language, for example Flux.
+    state: Pipeline state that receives the rows.
+    timeout: Seconds to wait for the query.
+    limit: Largest number of rows accepted.
+    stop_type: Stop type when the query fails.
 
   Raises:
     PipelineStop: When the query fails, returns more than ``limit`` rows or times out.

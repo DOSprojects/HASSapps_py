@@ -14,6 +14,7 @@ Public API:
     - ISO text: ``dt_to_timestr``, ``parse_iso_time``, ``parse_timestamp``, ``is_date_text``
   - Age: ``iso_time_age_sec`` gives the seconds elapsed since an ISO time, for example the ``last_updated`` of an entity state.
   - Truncation and differences: ``trunc_to_day``, ``trunc_to_quarthour``, ``quarthour_diff_sec``, ``date_diff_sec`` and ``days_before``.
+  - Timestamp days: ``LocalTime.tstamp_midnight`` gives the local midnight of a day and ``tstamp_add_days`` moves a timestamp by calendar days.
 
 Settings:
 
@@ -85,8 +86,8 @@ class LocalTime:
     """Create a local-time context from an IANA time zone name.
 
     Args:
-      name (str): IANA time zone name, such as ``"Europe/Brussels"``.
-      clock (Callable[[], datetime]): Source of the current aware time.
+      name: IANA time zone name, such as ``"Europe/Brussels"``.
+      clock: Source of the current aware time.
 
     Returns:
       LocalTime: Context with the configured time zone.
@@ -145,7 +146,7 @@ class LocalTime:
     """Return the current local time shifted by a number of seconds.
 
     Args:
-      seconds (float): Offset in seconds; may be fractional.
+      seconds: Offset in seconds; may be fractional.
 
     Returns:
       datetime: Shifted aware time.
@@ -156,8 +157,8 @@ class LocalTime:
     """Return whether the current local time falls within a time range.
 
     Args:
-      start_time (time): Range start.
-      end_time (time): Range end; a range crossing midnight is supported.
+      start_time: Range start.
+      end_time: Range end; a range crossing midnight is supported.
 
     Returns:
       bool: True when the current local time falls within the range, endpoints included.
@@ -168,18 +169,45 @@ class LocalTime:
     """Convert a Unix timestamp to an aware date-time in the configured time zone.
 
     Args:
-      timestamp (float): Unix timestamp in seconds.
+      timestamp: Unix timestamp in seconds.
 
     Returns:
       datetime: Aware local date-time.
     """
     return datetime.fromtimestamp(timestamp, self.zone)
 
+  def tstamp_midnight(self, timestamp: float | None = None) -> int:
+    """Return the Unix timestamp of the local midnight that starts the day of a timestamp.
+
+    Args:
+      timestamp: Unix timestamp in seconds; the current time when omitted.
+
+    Returns:
+      int: Unix timestamp in whole seconds of 00:00 local time on that day.
+    """
+    day = (self.now() if timestamp is None else self.tstamp_to_dt(timestamp)).date()
+    return int(datetime.combine(day, time.min, tzinfo=self.zone).timestamp())
+
+  def tstamp_add_days(self, timestamp: float, days: int) -> int:
+    """Return a Unix timestamp moved by calendar days, keeping the local clock time.
+
+    A day with a daylight saving change is 23 or 25 hours long, so the result is not always ``days * 86400`` seconds away.
+
+    Args:
+      timestamp: Unix timestamp in seconds.
+      days: Number of calendar days to add; negative goes back.
+
+    Returns:
+      int: Unix timestamp in whole seconds.
+    """
+    local = self.tstamp_to_dt(timestamp)
+    return int(datetime.combine(local.date() + timedelta(days=days), local.time(), tzinfo=self.zone).timestamp())
+
   def tstamp_to_timestr(self, timestamp: float) -> str:
     """Convert a Unix timestamp to an ISO date-time string in the configured time zone.
 
     Args:
-      timestamp (float): Unix timestamp in seconds.
+      timestamp: Unix timestamp in seconds.
 
     Returns:
       str: ISO date-time string.
@@ -192,8 +220,8 @@ class LocalTime:
     An ambiguous local time (the repeated hour when daylight saving ends) resolves to its first occurrence.
 
     Args:
-      text (str): Date-time string.
-      pattern (str): ``strptime`` pattern.
+      text: Date-time string.
+      pattern: ``strptime`` pattern.
 
     Returns:
       datetime: Aware local date-time.
@@ -207,8 +235,8 @@ class LocalTime:
     """Parse a date-time string in the configured time zone and return its Unix timestamp.
 
     Args:
-      text (str): Date-time string.
-      pattern (str): ``strptime`` pattern.
+      text: Date-time string.
+      pattern: ``strptime`` pattern.
 
     Returns:
       float: Unix timestamp in seconds.
@@ -222,9 +250,9 @@ class LocalTime:
     """Parse a date-time string that ends with a letter choosing between the two occurrences of an ambiguous local time.
 
     Args:
-      text (str): Date-time string followed by one mark letter.
-      pattern (str): ``strptime`` pattern for the text without the mark.
-      marks (tuple[str, str]): Letters for the first and the second occurrence, for example ``("S", "W")``.
+      text: Date-time string followed by one mark letter.
+      pattern: ``strptime`` pattern for the text without the mark.
+      marks: Letters for the first and the second occurrence, for example ``("S", "W")``.
 
     Returns:
       datetime: Aware local date-time.
@@ -241,9 +269,9 @@ class LocalTime:
     """Parse a date-time string ending with a mark letter and return its Unix timestamp.
 
     Args:
-      text (str): Date-time string followed by one mark letter.
-      pattern (str): ``strptime`` pattern for the text without the mark.
-      marks (tuple[str, str]): Letters for the first and the second occurrence, for example ``("S", "W")``.
+      text: Date-time string followed by one mark letter.
+      pattern: ``strptime`` pattern for the text without the mark.
+      marks: Letters for the first and the second occurrence, for example ``("S", "W")``.
 
     Returns:
       float: Unix timestamp in seconds.
@@ -261,9 +289,9 @@ def dt_is_between(value: time, start_time: time, end_time: time) -> bool:
   """Return whether a clock time falls within a time range, endpoints included.
 
   Args:
-    value (time): Time to test.
-    start_time (time): Range start.
-    end_time (time): Range end; a range crossing midnight is supported.
+    value: Time to test.
+    start_time: Range start.
+    end_time: Range end; a range crossing midnight is supported.
 
   Returns:
     bool: True when ``value`` falls within the range.
@@ -277,7 +305,7 @@ def hhmm_to_time(hhmm: int) -> time:
   """Convert an HHMM integer to a time.
 
   Args:
-    hhmm (int): Four-digit hour and minute value, such as ``1830``.
+    hhmm: Four-digit hour and minute value, such as ``1830``.
 
   Returns:
     time: Parsed time.
@@ -295,7 +323,7 @@ def dt_to_hhmm(value: time) -> int:
   """Convert a time to an HHMM integer.
 
   Args:
-    value (time): Time to convert.
+    value: Time to convert.
 
   Returns:
     int: HHMM integer.
@@ -307,8 +335,8 @@ def dt_to_timestr(value: datetime, timespec: str = "milliseconds") -> str:
   """Convert a date-time to ISO 8601 text with its UTC offset.
 
   Args:
-    value (datetime): Date-time to convert, normally aware.
-    timespec (str, optional): Precision of the time part: ``seconds``, ``milliseconds`` or ``microseconds``.
+    value: Date-time to convert, normally aware.
+    timespec: Precision of the time part: ``seconds``, ``milliseconds`` or ``microseconds``.
 
   Returns:
     str: Text such as ``"2025-06-21T22:04:29.299+02:00"``.
@@ -320,8 +348,8 @@ def utc_timestr_to_tstamp(text: str, pattern: str) -> float:
   """Parse a date-time string that is in UTC and return its Unix timestamp.
 
   Args:
-    text (str): Date-time string.
-    pattern (str): ``strptime`` pattern.
+    text: Date-time string.
+    pattern: ``strptime`` pattern.
 
   Returns:
     float: Unix timestamp in seconds.
@@ -339,7 +367,7 @@ def trunc_to_day(value: datetime) -> datetime:
   """Truncate a date-time to the start of its day.
 
   Args:
-    value (datetime): Date-time to truncate.
+    value: Date-time to truncate.
 
   Returns:
     datetime: Date-time at 00:00:00 on the same day.
@@ -354,8 +382,8 @@ def days_before(value: datetime, days: int) -> datetime:
   moves one hour later.
 
   Args:
-    value (datetime): Aware date-time.
-    days (int): Number of calendar days to go back.
+    value: Aware date-time.
+    days: Number of calendar days to go back.
 
   Returns:
     datetime: Aware date-time in the same zone.
@@ -368,7 +396,7 @@ def trunc_to_quarthour(value: datetime) -> datetime:
   """Truncate a date-time to the previous fifteen-minute boundary.
 
   Args:
-    value (datetime): Date-time to truncate.
+    value: Date-time to truncate.
 
   Returns:
     datetime: Date-time at the previous quarter-hour boundary.
@@ -380,7 +408,7 @@ def quarthour_diff_sec(value: datetime) -> int:
   """Return the seconds elapsed since the previous fifteen-minute boundary.
 
   Args:
-    value (datetime): Date-time to inspect.
+    value: Date-time to inspect.
 
   Returns:
     int: Elapsed whole seconds.
@@ -392,8 +420,8 @@ def date_diff_sec(first: datetime, second: datetime) -> int:
   """Return the difference between two aware date-times in whole seconds.
 
   Args:
-    first (datetime): Start date-time.
-    second (datetime): End date-time.
+    first: Start date-time.
+    second: End date-time.
 
   Returns:
     int: ``second - first`` in whole seconds, truncated toward zero.
@@ -405,7 +433,7 @@ def parse_iso_time(raw: Any) -> datetime | None:
   """Return the timezone-aware time of an ISO text, or None when it is not one.
 
   Args:
-    raw (Any): ISO 8601 text; a trailing ``Z`` is accepted.
+    raw: ISO 8601 text; a trailing ``Z`` is accepted.
 
   Returns:
     datetime | None: The parsed time; a time without offset is taken as UTC.
@@ -418,7 +446,14 @@ def parse_iso_time(raw: Any) -> datetime | None:
 
 
 def parse_timestamp(text: str) -> float | None:
-  """Return Unix time from a text, or None: a plain number is taken as seconds, otherwise an ISO time is parsed."""
+  """Return Unix time from a text, or None: a plain number is taken as seconds, otherwise an ISO time is parsed.
+
+  Args:
+    text: Number of seconds or ISO 8601 text.
+
+  Returns:
+    float | None: Unix time in seconds, or None when the text is neither.
+  """
   number = parse_float(text)
   if number is not None:
     return number
@@ -430,8 +465,8 @@ def iso_time_age_sec(raw: Any, now: float | None = None) -> float | None:
   """Return the seconds elapsed since an ISO time.
 
   Args:
-    raw (Any): ISO 8601 text, for example ``state.get("last_updated")``; may be None.
-    now (float | None): Unix time to measure against; the current time when None.
+    raw: ISO 8601 text, for example ``state.get("last_updated")``; may be None.
+    now: Unix time to measure against; the current time when None.
 
   Returns:
     float | None: Age in seconds, never negative; None when ``raw`` is absent or not an ISO time.
@@ -443,7 +478,14 @@ def iso_time_age_sec(raw: Any, now: float | None = None) -> float | None:
 
 
 def is_date_text(value: Any) -> bool:
-  """Return whether a value is a valid date text ``YYYY-MM-DD``."""
+  """Return whether a value is a valid date text ``YYYY-MM-DD``.
+
+  Args:
+    value: Value to test.
+
+  Returns:
+    bool: True when the value is such a text.
+  """
   if not isinstance(value, str) or len(value) != 10:
     return False
   try:

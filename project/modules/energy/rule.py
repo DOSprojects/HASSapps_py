@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+from collections.abc import Iterable
 from typing import Any, ClassVar
 
 # OWN MODULES
@@ -61,12 +62,15 @@ class Rule:
     _ttl: Internal. Age in ticks after which a result of this rule counts as missing.
     _pipeline: Internal. The run state of the tick, whose ``data`` mirrors the results put so far.
 
-  Helpers for subclasses: ``_store_result``, ``_read_input``, ``_read_all_inputs`` and ``_read_inputs_or_stop``."""
+  Helpers for subclasses: ``_store_result``, ``_read_input``, ``_read_all_inputs``, ``_read_inputs_or_stop``, ``_required_name`` and ``_resolve_names``.
+  """
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Class-level constants
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   _SETTINGS: ClassVar[frozenset[str]] = frozenset()
+  INPUT_ROLES: ClassVar[frozenset[str]] = frozenset({"measurements", "previous", "limit", "peak", "surplus", "guard", "plan", "profile", "forecast", "tariff"})
+  ENTITY_ROLES: ClassVar[frozenset[str]] = frozenset({"mode", "policy"})
   _DEFAULT_AGE_PERIODS: ClassVar[int] = 2
   commands: ClassVar[bool] = False
 
@@ -84,7 +88,8 @@ class Rule:
       store: The shared result store.
 
     Raises:
-      ValueError: a setting is unknown or invalid."""
+      ValueError: a setting is unknown or invalid.
+    """
     settings = dict(config.settings)
     max_age = settings.pop("max_age_ticks", None)
     unknown = sorted(str(key) for key in settings if key not in self._SETTINGS)
@@ -108,7 +113,11 @@ class Rule:
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   @property
   def name(self) -> str:
-    """Instance name of the rule."""
+    """Return the instance name of the rule.
+
+    Returns:
+      str: The configured instance name.
+    """
     return self.config.name
 
   async def execute(self, tick: int, at: float, state: PipelineState) -> None:
@@ -120,7 +129,8 @@ class Rule:
       state: Run state of the tick, shared with the other rules.
 
     Raises:
-      PipelineStop: The rule stopped the tick; the sequencer handles it by its stop type."""
+      PipelineStop: The rule stopped the tick; the sequencer handles it by its stop type.
+    """
     self._tick, self._at, self._pipeline = tick, at, state
     state.stop, state.message, state.trigger = StopType.OK, "", self.name
     outcome = self._run(state)
@@ -134,7 +144,8 @@ class Rule:
           data: Event payload, or the new value of the tag.
 
     Raises:
-      NotImplementedError: The rule does not override this method."""
+      NotImplementedError: The rule does not override this method.
+    """
     raise NotImplementedError(f"{self.name} has no on_event")
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -152,9 +163,71 @@ class Rule:
     Args:
       state: Run state of the tick, shared with the other rules.
 
+    Returns:
+      Any: Nothing, or an awaitable that ``execute`` awaits.
+
     Raises:
-      NotImplementedError: The rule does not override it."""
+      NotImplementedError: The rule does not override it.
+    """
     raise NotImplementedError(f"{self.name} has no _run")
+
+  def _required_name(self, key: str, allow_empty: bool = False) -> str:
+    """Return a setting that names an input, device, entity or file. The name has no default, so a typo cannot select another one silently.
+
+    Args:
+      key: Setting key.
+      allow_empty: An empty text is a valid value; it switches the feature off.
+
+    Returns:
+      str: The configured name.
+
+    Raises:
+      ValueError: The setting is missing, not a text, or empty while ``allow_empty`` is False.
+    """
+    value = self._settings.get(key)
+    if not isinstance(value, str) or not (value.strip() or allow_empty):
+      raise ValueError(f"{self.config.role}.{self.name}.settings.{key}: is required, a name without a default")
+    return value.strip()
+
+  @staticmethod
+  def setting_key(role: str) -> str:
+    """Return the setting key of a role: an input role gets the suffix ``_input``, ``mode`` and ``policy`` get ``_entity``, any other role keeps its name.
+
+    Args:
+      role: Role of a name, for example ``limit`` or ``grid_device``.
+
+    Returns:
+      str: The setting key, for example ``limit_input``, ``mode_entity`` or ``grid_device``.
+    """
+    if role in Rule.INPUT_ROLES:
+      return f"{role}_input"
+    return f"{role}_entity" if role in Rule.ENTITY_ROLES else role
+
+  @staticmethod
+  def setting_keys(roles: Iterable[str]) -> frozenset[str]:
+    """Return the setting keys of several roles, see ``setting_key``.
+
+    Args:
+      roles: Roles of names.
+
+    Returns:
+      frozenset[str]: The setting keys.
+    """
+    return frozenset(Rule.setting_key(role) for role in roles)
+
+  def _resolve_names(self, roles: Iterable[str]) -> dict[str, str]:
+    """Return the configured names by role. Only ``measurements`` has a default, the quantity of the snapshot.
+
+    Args:
+      roles: Roles of names that point at an input, device or entity; the setting of a role is ``setting_key(role)``.
+
+    Returns:
+      dict[str, str]: Name by role.
+
+    Raises:
+      ValueError: A role other than ``measurements`` is not configured.
+    """
+    return {role: str(self._settings.get(self.setting_key(role), role)) if role == "measurements" else self._required_name(self.setting_key(role)) for role in roles}
 
   def _read_input(self, quantity: str) -> dict[str, Any] | None:
     """Return the latest result of an input quantity, or None when it is missing or too old.
@@ -166,7 +239,8 @@ class Rule:
       The value of the result, or None.
 
     Raises:
-      LookupError: ``quantity`` is not an input of this rule."""
+      LookupError: ``quantity`` is not an input of this rule.
+    """
     if quantity not in self.config.input:
       raise LookupError(f"{self.name}: {quantity} is not an input")
     result = self._store.get(quantity)
@@ -185,7 +259,8 @@ class Rule:
 
     Raises:
       PipelineStop: A quantity has no current result; the type is ``SILENT``, so the tick goes on and the rule keeps its previous result.
-      LookupError: A quantity is not an input of this rule."""
+      LookupError: A quantity is not an input of this rule.
+    """
     values = [self._read_input(quantity) for quantity in quantities]
     missing = [quantity for quantity, value in zip(quantities, values, strict=True) if value is None]
     if missing:
@@ -200,6 +275,7 @@ class Rule:
     """Store the result of this tick, and show it in the ``data`` of the tick's run state.
 
     Args:
-      value: The result; a plain dict whose shape the producer documents."""
+      value: The result; a plain dict whose shape the producer documents.
+    """
     self._store.put(self.config.provides, value, self._tick, self._at, self._ttl)
     self._pipeline.data[self.config.provides] = value

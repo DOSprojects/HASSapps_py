@@ -130,7 +130,7 @@ class TimeseriesBackend(ABC):
     """Store the points in one request.
 
     Args:
-      points (Sequence[Point]): Points to store.
+      points: Points to store.
 
     Raises:
       TimeseriesError: The server rejected or did not receive the points.
@@ -141,8 +141,8 @@ class TimeseriesBackend(ABC):
     """Run a query.
 
     Args:
-      query (str): Query text in the language of the backend.
-      limit (int): Maximum number of rows to return.
+      query: Query text in the language of the backend.
+      limit: Maximum number of rows to return.
 
     Returns:
       list[dict[str, str]]: Rows as column-name dictionaries with string values.
@@ -171,12 +171,12 @@ class Timeseries:
     """Create a connection; the writer task starts with the first point.
 
     Args:
-      name (str): Connection name from the configuration.
-      backend (TimeseriesBackend): Server access used to send batches and run queries.
-      batch_size (int): Maximum number of points per write request.
-      flush_interval (float): Seconds to wait for more points before sending a partial batch.
-      queue_size (int): Maximum number of queued points.
-      engine (Engine | None): Engine that receives the health of the link `timeseries:<name>`; no reporting when omitted.
+      name: Connection name from the configuration.
+      backend: Server access used to send batches and run queries.
+      batch_size: Maximum number of points per write request.
+      flush_interval: Seconds to wait for more points before sending a partial batch.
+      queue_size: Maximum number of queued points.
+      engine: Engine that receives the health of the link `timeseries:<name>`; no reporting when omitted.
     """
     self.name = name
     self._engine = engine
@@ -194,7 +194,7 @@ class Timeseries:
     Must be called while the event loop runs.
 
     Args:
-      point (Point): Point to send with the next batch.
+      point: Point to send with the next batch.
 
     Returns:
       bool: ``True`` when queued; ``False`` when the queue is full, which also logs a warning.
@@ -212,8 +212,8 @@ class Timeseries:
     """Run a query on the backend; queued writes are not awaited first.
 
     Args:
-      query (str): Query text in the language of the backend.
-      limit (int): Maximum number of rows to return.
+      query: Query text in the language of the backend.
+      limit: Maximum number of rows to return.
 
     Returns:
       list[dict[str, str]]: Rows as column-name dictionaries with string values.
@@ -287,7 +287,7 @@ class Timeseries:
   def _report(self, event: str, message: str = "") -> None:
     """Report `ok` or `fail` for the health link `timeseries:<name>`."""
     if self._engine is not None:
-      self._engine.link_event(f"timeseries:{self.name}", event, message[:300])
+      self._engine.link.event(f"timeseries:{self.name}", event, message[:300])
 
 
 # =============================================================================
@@ -304,7 +304,7 @@ class TimeseriesManager:
     """Hold the started connections.
 
     Args:
-      connections (dict[str, Timeseries]): Open connections keyed by configuration name.
+      connections: Open connections keyed by configuration name.
     """
     self.connections = connections
 
@@ -324,9 +324,9 @@ class TimeseriesManager:
     """Make a backend available to ``integrations.timeseries`` connections.
 
     Args:
-      engine (Engine): Engine that holds the backend registry.
-      backend (str): Name used as ``backend`` in a connection, for example ``influxdb``.
-      factory (BackendFactory): Called as ``factory(name, options, project_root)`` to open one connection.
+      engine: Engine that holds the backend registry.
+      backend: Name used as ``backend`` in a connection, for example ``influxdb``.
+      factory: Called as ``factory(name, options, project_root)`` to open one connection.
     """
     engine.integrations.setdefault(BACKENDS_KEY, {})[backend] = factory
 
@@ -335,8 +335,8 @@ class TimeseriesManager:
     """Return a started connection for an application.
 
     Args:
-      app (Any): Application whose engine holds the started timeseries integration.
-      name (str): Connection name from ``integrations.timeseries.connections``.
+      app: Application whose engine holds the started timeseries integration.
+      name: Connection name from ``integrations.timeseries.connections``.
 
     Returns:
       Timeseries: The started connection.
@@ -363,8 +363,8 @@ def start_from_config(engine: Engine, store: ProjectStore) -> None:
   Each connection accepts ``batch_size``, ``flush_interval`` (seconds) and ``queue_size`` next to its backend options.
 
   Args:
-    engine (Engine): Engine that receives the started connections.
-    store (ProjectStore): Project configuration with the optional ``connections`` mapping.
+    engine: Engine that receives the started connections.
+    store: Project configuration with the optional ``connections`` mapping.
 
   Raises:
     ValueError: A connection is not a mapping, names a backend that is not registered, or has invalid batch settings.
@@ -393,8 +393,8 @@ def _batch_settings(name: str, options: Mapping[str, Any]) -> dict[str, Any]:
   """Return the batch and queue settings of one connection.
 
   Args:
-    name (str): Connection name, used in the error message.
-    options (Mapping[str, Any]): Connection settings with optional ``batch_size``, ``flush_interval`` and ``queue_size``.
+    name: Connection name, used in the error message.
+    options: Connection settings with optional ``batch_size``, ``flush_interval`` and ``queue_size``.
 
   Returns:
     dict[str, Any]: Keyword arguments for ``Timeseries``.

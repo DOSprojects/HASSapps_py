@@ -47,7 +47,6 @@ class FoundationTests(unittest.TestCase):
       store = ProjectStore.from_config(root, config, {"token": "value"})
       self.assertEqual(store.config["nested"]["token"], "value")
       self.assertEqual(store.app_dir, (root / "project/apps").resolve())
-      self.assertEqual(store.get_secret("token"), "value")
 
   def test_unknown_secret_raises(self) -> None:
     """Verify referencing an absent secret raises an explicit missing-secret error."""

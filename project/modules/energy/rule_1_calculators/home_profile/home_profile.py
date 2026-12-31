@@ -19,9 +19,9 @@ Public API:
 
 Settings:
 
-  - ``home``: the device whose ``power_in`` is the home consumption (default ``total``).
+  - ``home_device``: the device whose ``power_in`` is the home consumption (required).
   - ``file``: a JSON file inside the project root that restores and saves the profile
-    (default empty; without it the profile is not kept).
+    (required; an empty text keeps nothing).
   - ``weeks`` (default 8)
   - ``min_samples`` (default 30)
 
@@ -65,10 +65,17 @@ class HomeProfile(Rule):
     _SETTINGS: Setting keys accepted by this calculator.
     _home: Internal. Device whose ``power_in`` measures household consumption.
     _persist: Internal. Optional persistent store for the learned profile.
-    _profile: Internal. Learned household power profile."""
+    _profile: Internal. Learned household power profile.
+  """
 
-  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"home", "file", "weeks", "min_samples"})
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Class-level constants
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"home_device", "file", "weeks", "min_samples"})
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Configuration and initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def __init__(self, config: RuleConfig, tick_seconds: float, model: EnergyModel, ctx: AppContext, store: ResultStore) -> None:
     """Create the profile and restore it from its file.
 
@@ -80,15 +87,16 @@ class HomeProfile(Rule):
       store: The shared result store.
 
     Raises:
-      ValueError: The input or a setting is invalid."""
+      ValueError: The input or a setting is invalid.
+    """
     super().__init__(config, tick_seconds, model, ctx, store)
     where = f"calculators.{self.name}"
     problems: list[str] = []
     if len(self.config.input) != 1:
       problems.append(f"{where}.input: needs exactly one input, the measurements")
-    self._home = str(self._settings.get("home", "total"))
+    self._home = self._required_name("home_device")
     if self._home not in self._model.devices:
-      problems.append(f"{where}.settings.home: {self._home} is not a device of the topology")
+      problems.append(f"{where}.settings.home_device: {self._home} is not a device of the topology")
     numbers: list[int] = []
     for key, default in (("weeks", 8), ("min_samples", 30)):
       value = self._settings.get(key, default)
@@ -97,10 +105,8 @@ class HomeProfile(Rule):
         value = default
       numbers.append(value)
     self._persist: Persist | None = None
-    name = self._settings.get("file", "")
-    if not isinstance(name, str):
-      problems.append(f"{where}.settings.file: must be text")
-    elif name:
+    name = self._required_name("file", allow_empty=True)
+    if name:
       root = Path(self.ctx.store.project_root).resolve()
       path = (root / name).resolve()
       if path.is_relative_to(root):
@@ -113,11 +119,15 @@ class HomeProfile(Rule):
     if self._persist is not None and not self._profile.load_state(self._persist.load(None)):
       self._logger.info("%s starts empty; no valid stored profile", self.name)
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Main execution
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   async def _run(self, state: PipelineState) -> None:
     """Add the home power and store the power expected now.
 
     Args:
-      state: Run state of the tick, shared with the other rules."""
+      state: Run state of the tick, shared with the other rules.
+    """
     (measured,) = self._read_inputs_or_stop(self.config.input[0])
     moment = self.ctx.store.local_time.tstamp_to_dt(int(self._at))
     folded = self._profile.add(moment, measured["values"].get(self._home, {}).get("power_in"))

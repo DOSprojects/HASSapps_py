@@ -37,8 +37,8 @@ from modules.steps.steps_base import PipelineState
 connection = TimeseriesManager.get_timeseries(self, "main")
 write_data(timeseries=connection, measurement="temperature",
            tags={"room": "kitchen"},
-           state=PipelineState.from_data({"value": 21.5}))
-state = PipelineState.from_data(None)
+           state=PipelineState({"value": 21.5}))
+state = PipelineState(None)
 await read_data(timeseries=connection,
                 query='from(bucket: "hass")', state=state, limit=100)
 ```

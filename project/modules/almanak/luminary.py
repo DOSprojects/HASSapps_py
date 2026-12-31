@@ -39,7 +39,7 @@ class Luminary:
     """Create the body at a moment.
 
     Args:
-      time (AstroTime): Moment.
+      time: Moment.
     """
     self.time = time
     self.earth = Earth(time)
@@ -48,7 +48,7 @@ class Luminary:
     """Return the equatorial position as seen by ``observer``.
 
     Args:
-      observer (AstroObserver): Observer.
+      observer: Observer.
 
     Returns:
       Equatorial: Declination and right ascension in radians.
@@ -66,10 +66,10 @@ class Luminary:
     """Calculate a rise, set or transit time for the day of ``time``.
 
     Args:
-      observer (AstroObserver): Observer.
-      time (AstroTime): A time on the day.
-      zenith (float): Event zenith angle in radians; zero requests the culmination.
-      direction (bool): ``False`` for rising and ``True`` for setting.
+      observer: Observer.
+      time: A time on the day.
+      zenith: Event zenith angle in radians; zero requests the culmination.
+      direction: ``False`` for rising and ``True`` for setting.
 
     Returns:
       AstroTime | None: Event time, or None when the event does not happen.
@@ -110,9 +110,9 @@ class Luminary:
     """Calculate named events from a table of zenith definitions.
 
     Args:
-      observer (AstroObserver): Observer.
-      time (AstroTime): A time on the day.
-      timedefs (dict[str, tuple[float, bool]]): Event name to zenith in radians and direction.
+      observer: Observer.
+      time: A time on the day.
+      timedefs: Event name to zenith in radians and direction.
 
     Returns:
       dict[str, AstroTime | None]: Event times, None for events that do not happen.

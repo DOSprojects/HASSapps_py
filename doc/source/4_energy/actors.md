@@ -7,6 +7,7 @@ Actors run last. They carry a result out and do not decide.
 | `device_commands` | commanding | the last arbitrator | device events, `sensor.ems_balance_state` |
 | `quarterpeak_hass` | reporting | `quarterpeak_predict` (one or more) | `sensor.ems_quart_*` |
 | `cost_hass` | reporting | `cost` | `sensor.ems_cost_day`, `sensor.ems_cost_month` |
+| `bill_hass` | reporting | `bill` | `sensor.ems_bill_elek_variable`, `sensor.ems_bill_elek_all_in`, `sensor.ems_bill_gas_variable`, `sensor.ems_bill_gas_all_in` |
 | `result_log` | reporting | any results | a JSON lines file |
 
 A commanding actor may read only the last arbitrator of the chain; a reporting actor may read any phase before it. Use `n_ticks` on an actor to limit how often it writes, since state writes are the costly part.
@@ -21,9 +22,9 @@ Fires one event per action of the decision. The device apps listen to it.
 
 **Settings**
 
-- `prefix` (default `energy_action`): empty sends no event and only logs.
+- `prefix` (required): empty sends no event and only logs.
 - `resend` (900 s).
-- `entity` (default `sensor.ems_balance_state`): empty writes no state.
+- `state_entity` (required): empty writes no state.
 
 **Output**
 
@@ -54,7 +55,7 @@ Publishes the quarter-hour peaks per device.
 
 **Output**
 
-- The running energy, with the 30 second history in the attributes `idx`, `ac` and `ap`.
+- The running energy, with the 30 second slots in the attributes `idx`, `current` and `predict`.
 - The prediction and the previous prediction, with the attributes `l` and `a`.
 - The mean power, when that entity is set.
 
@@ -68,12 +69,29 @@ Writes the day and month cost sensors.
 
 **Settings**
 
-- `day` (default `sensor.ems_cost_day`), `month` (default `sensor.ems_cost_month`).
+- `day_entity` (required), `month_entity` (required).
 
 **Output**
 
 - The state is the cost of the period in rounded currency units (import cost minus export income).
 - The attributes are the other totals: `import_kwh`, `export_kwh`, `home_kwh`, `pv_kwh`, `unpriced_kwh`, `savings_pv`, `savings_battery`.
+
+## bill_hass
+
+Writes the four day cost sensors of electricity and gas.
+
+**Inputs**
+
+- The `bill` calculator.
+
+**Settings**
+
+- `electricity_variable_entity`, `electricity_all_in_entity`, `gas_variable_entity`, `gas_all_in_entity` (all required): the entity of each sensor, for example `sensor.ems_bill_elek_variable`.
+
+**Output**
+
+- The state is today's cost in EUR, rounded to 3 decimals: `variable` has only the variable parts, `all_in` adds the fixed costs of the day so far.
+- The attributes are `day` and the energy totals, including `unpriced_kwh`.
 
 ## result_log
 

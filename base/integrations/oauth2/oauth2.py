@@ -69,7 +69,8 @@ class Provider:
     client_secret (str): Optional client secret.
     scopes (tuple[str, ...]): Requested scopes.
     device_url (str): Device authorization endpoint.
-    skew (float): Refresh margin in seconds."""
+    skew (float): Refresh margin in seconds.
+  """
 
   token_url: str
   client_id: str
@@ -89,6 +90,10 @@ class Session:
       provider: OAuth provider configuration.
       path: Persistent token file path.
       engine: Engine that receives the health of the link `oauth2:<token host>`; no reporting when omitted.
+
+    Raises:
+      ValueError: The provider lacks ``token_url`` or ``client_id``, or ``skew`` is negative.
+      OAuthError: The persisted token file cannot be read.
     """
     if not provider.token_url or not provider.client_id or provider.skew < 0:
       raise ValueError("OAuth provider requires token_url, client_id, and non-negative skew")
@@ -131,6 +136,9 @@ class Session:
     Args:
       notify: Optional callback receiving device-code information.
       timeout: Operation timeout in seconds.
+
+    Raises:
+      OAuthError: The provider has no ``device_url``, the endpoint answers with an error, or no login completes before the device code expires or ``timeout`` passes.
     """
     if not self.provider.device_url:
       raise OAuthError("config", "The provider has no device_url")
@@ -178,7 +186,14 @@ class Session:
     raise OAuthError("timeout", "No login before the device code expired")
 
   async def token(self) -> str:
-    """Return a valid access token, refreshing it when needed."""
+    """Return a valid access token, refreshing it when needed.
+
+    Returns:
+      str: The access token.
+
+    Raises:
+      OAuthError: No token is available or the refresh failed.
+    """
     async with self._lock:
       if not self.access or self.expires_at - time.time() <= self.provider.skew:
         await self._refresh()
@@ -187,7 +202,11 @@ class Session:
       return self.access
 
   async def authorization(self) -> str:
-    """Build a Bearer authorization header for the current token."""
+    """Build a Bearer authorization header for the current token.
+
+    Returns:
+      str: ``Bearer`` followed by the access token.
+    """
     return f"Bearer {await self.token()}"
 
   async def invalidate(self) -> None:
@@ -227,13 +246,16 @@ class Session:
   def _report(self, event: str, message: str = "") -> None:
     """Report `ok` or `fail` of a token request for the health link."""
     if self._engine is not None:
-      self._engine.link_event(self._link, event, message[:300])
+      self._engine.link.event(self._link, event, message[:300])
 
   async def _apply(self, data: dict[str, Any]) -> None:
     """Validate, persist, and activate a token response.
 
     Args:
       data: Parsed response or payload data.
+
+    Raises:
+      OAuthError: The response has no ``access_token``.
     """
     if not data.get("access_token"):
       raise OAuthError("invalid_response", "The token response has no access_token")
@@ -276,6 +298,12 @@ def _response_data(response: Any) -> dict[str, Any]:
 
   Args:
     response: HTTP response exposing JSON data.
+
+  Returns:
+    dict[str, Any]: The decoded JSON object.
+
+  Raises:
+    OAuthError: The body is not a JSON object.
   """
   try:
     data = response.json()
@@ -292,6 +320,9 @@ def _error_from_data(status: int, data: dict[str, Any]) -> OAuthError:
   Args:
     status: HTTP status code.
     data: Parsed response or payload data.
+
+  Returns:
+    OAuthError: The error with the code and description of the response.
   """
   return OAuthError(str(data.get("error", f"http_{status}")), str(data.get("error_description", data)))
 
@@ -301,6 +332,9 @@ def _oauth_error(error: Exception) -> OAuthError:
 
   Args:
     error: Exception raised by the OAuth client.
+
+  Returns:
+    OAuthError: The error of the response when it has one, otherwise a ``request`` error.
   """
   response = getattr(error, "response", None)
   if response is not None:
@@ -341,6 +375,9 @@ async def token(session: Session) -> str:
 
   Args:
     session: OAuth session to update or query.
+
+  Returns:
+    str: The access token.
   """
   return await session.token()
 
@@ -350,6 +387,9 @@ async def authorization(session: Session) -> str:
 
   Args:
     session: OAuth session to update or query.
+
+  Returns:
+    str: ``Bearer`` followed by the access token.
   """
   return await session.authorization()
 

@@ -59,7 +59,7 @@ Authenticated WebSocket methods are `call_service`, `fire_event`, `call_ws`, and
 await self.hass.services.rflink.send_command(device_id="pump", command="on")
 ```
 
-REST methods include `rest`, `arest`, `set_state`, `remove_entity`, `render_template`, `template_value`, `get_history`, and `get_logbook`. State writes are serialized and merge new attributes with cached attributes unless `replace=True`.
+REST methods are `rest`, `arest` and `set_state`. State writes are serialized and merge new attributes with cached attributes unless `replace=True`.
 
 WebSocket events are forwarded to the named event bus. A `state_changed` event also updates the cache and adds `entity`, `old`, and `new` fields to its payload. The `TrigState` trigger can therefore consume a state change:
 

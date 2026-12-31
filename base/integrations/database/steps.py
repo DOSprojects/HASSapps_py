@@ -42,11 +42,11 @@ async def write_data(
   The pipeline data is left unchanged, so later steps still see it.
 
   Args:
-    database (Database): Connection to write to.
-    sql (str): Parameterized statement; values belong in the parameters, never in the text.
-    state (PipelineState): Pipeline state whose data supplies the parameters.
-    timeout (float): Seconds to wait for the statement.
-    stop_type (StopType): Stop type when the parameters are invalid or the statement fails.
+    database: Connection to write to.
+    sql: Parameterized statement; values belong in the parameters, never in the text.
+    state: Pipeline state whose data supplies the parameters.
+    timeout: Seconds to wait for the statement.
+    stop_type: Stop type when the parameters are invalid or the statement fails.
 
   Raises:
     PipelineStop: When the parameters are invalid, the statement fails or times out.
@@ -71,13 +71,13 @@ async def read_data(
   """Run a query with the pipeline data as parameters and replace the data with the rows.
 
   Args:
-    database (Database): Connection to read from.
-    sql (str): Parameterized query; values belong in the parameters, never in the text.
-    state (PipelineState): Pipeline state whose data supplies the parameters and receives the rows.
-    timeout (float): Seconds to wait for the query.
-    limit (int): Largest number of rows accepted.
-    max_bytes (int): Largest accepted size of the text and binary values of all rows together.
-    stop_type (StopType): Stop type when the parameters are invalid or the query fails.
+    database: Connection to read from.
+    sql: Parameterized query; values belong in the parameters, never in the text.
+    state: Pipeline state whose data supplies the parameters and receives the rows.
+    timeout: Seconds to wait for the query.
+    limit: Largest number of rows accepted.
+    max_bytes: Largest accepted size of the text and binary values of all rows together.
+    stop_type: Stop type when the parameters are invalid or the query fails.
 
   Raises:
     PipelineStop: When the parameters are invalid, the query fails, returns more than ``limit`` rows or ``max_bytes`` of data, or times out.

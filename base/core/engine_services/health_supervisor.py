@@ -107,8 +107,8 @@ class HealthSupervisor:
     """Register a callback invoked with each health snapshot.
 
     Args:
-      key (str): Unique hook name; registering it again replaces the previous hook.
-      callback (HealthHook): Synchronous or asynchronous callback that receives the engine and the snapshot.
+      key: Unique hook name; registering it again replaces the previous hook.
+      callback: Synchronous or asynchronous callback that receives the engine and the snapshot.
     """
     self._hooks[key] = callback
 
@@ -116,7 +116,7 @@ class HealthSupervisor:
     """Remove a health snapshot hook; unknown names are ignored.
 
     Args:
-      key (str): Hook name previously passed to ``add_hook``.
+      key: Hook name previously passed to ``add_hook``.
     """
     self._hooks.pop(key, None)
 
@@ -124,7 +124,7 @@ class HealthSupervisor:
     """Execute a health command addressed to an application.
 
     Args:
-      text (str): Command in ``app_name:action`` form, with ``restart`` or ``snapshot`` as the action.
+      text: Command in ``app_name:action`` form, with ``restart`` or ``snapshot`` as the action.
 
     Returns:
       dict[str, Any] | None: The requested snapshot for ``snapshot``; ``None`` for restart, invalid, or unknown commands.
@@ -189,7 +189,7 @@ class HealthSupervisor:
     """Build a health report containing application, callback, and integration-link status.
 
     Args:
-      live (bool | None): Explicit liveness value; ``None`` reports whether the engine is running.
+      live: Explicit liveness value; ``None`` reports whether the engine is running.
 
     Returns:
       dict[str, Any]: Snapshot with liveness, interval in minutes, app rows, callback rows, link rows, and app files that failed to load.

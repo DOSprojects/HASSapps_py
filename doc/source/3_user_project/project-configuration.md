@@ -71,7 +71,7 @@ integrations:
 
 ### REST calls from apps
 
-The state writes and the template, history and logbook calls of the client (`set_state`, `remove_entity`, `render_template`, `template_value`, `get_history`, `get_logbook`) use `httpx` and behave according to where they are called:
+The state writes and REST calls of the client (`set_state`, `rest`, `arest`) use `httpx` and behave according to where they are called:
 
 | Called from | Behaviour |
 |---|---|

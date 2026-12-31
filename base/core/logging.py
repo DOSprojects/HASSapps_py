@@ -78,10 +78,10 @@ def build_app_logger(store: ProjectStore, config: AppConfig, name: str, *, conso
   """Create or replace an application logger with a rotating file handler.
 
   Args:
-    store (ProjectStore): Project paths and logging defaults.
-    config (AppConfig): Per-application file, level, rotation size, and generation settings.
-    name (str): Application name used in the logger name and default filename.
-    console (bool): Also write every record to the console.
+    store: Project paths and logging defaults.
+    config: Per-application file, level, rotation size, and generation settings.
+    name: Application name used in the logger name and default filename.
+    console: Also write every record to the console.
 
   Returns:
     std_logging.Logger: Configured logger with one rotating UTF-8 file handler and optionally a console handler.
@@ -118,7 +118,7 @@ def setup_main_logger(store: ProjectStore) -> std_logging.Logger:
   """Configure the rotating engine logger from project-wide logging settings.
 
   Args:
-    store (ProjectStore): Project paths and global logging settings.
+    store: Project paths and global logging settings.
 
   Returns:
     std_logging.Logger: Configured engine logger.
@@ -140,8 +140,8 @@ def integration_logger(store: ProjectStore, name: str) -> std_logging.Logger:
   """Return the logger of one integration, writing ``integrations/<name>.log`` under the project log directory.
 
   Args:
-    store (ProjectStore): Project paths and logging defaults.
-    name (str): Integration name, for example ``mqtt``.
+    store: Project paths and logging defaults.
+    name: Integration name, for example ``mqtt``.
 
   Returns:
     std_logging.Logger: Logger with its own rotating file handler, created on first use.
@@ -161,7 +161,7 @@ def parse_level(level: str | int) -> int:
   """Convert a numeric or named logging level to its integer value.
 
   Args:
-    level (str | int): Numeric level or case-insensitive supported level name.
+    level: Numeric level or case-insensitive supported level name.
 
   Returns:
     int: Numeric level accepted by the logging package.
@@ -181,8 +181,8 @@ def read_log_levels(store: ProjectStore, section: Any = None) -> dict[str, Any]:
   """Read the effective log levels: the ``engine.logs`` settings of project.yaml, overridden by the ``log_levels`` section of runtime.yaml.
 
   Args:
-    store (ProjectStore): Project configuration and paths.
-    section (Any): The ``log_levels`` section when the caller has read runtime.yaml already; ``None`` reads the file.
+    store: Project configuration and paths.
+    section: The ``log_levels`` section when the caller has read runtime.yaml already; ``None`` reads the file.
 
   Returns:
     dict[str, Any]: ``engine`` (engine and health logs), ``integrations`` (default level of the integration logs), ``integration_levels``
@@ -229,7 +229,7 @@ def apply_log_levels(levels: dict[str, Any]) -> None:
   """Apply log levels to the loggers that exist now; loggers built later pick them up too.
 
   Args:
-    levels (dict[str, Any]): Levels returned by ``read_log_levels``.
+    levels: Levels returned by ``read_log_levels``.
   """
   removed = set(_levels.get("libraries", {})) - set(levels["libraries"])
   _levels.clear()
@@ -261,7 +261,7 @@ def close_logger(logger: std_logging.Logger | None) -> None:
   """Close and detach every handler currently attached to a logger.
 
   Args:
-    logger (std_logging.Logger | None): Logger whose handlers should be closed; ``None`` is ignored.
+    logger: Logger whose handlers should be closed; ``None`` is ignored.
   """
   if logger is None:
     return
@@ -277,13 +277,14 @@ class _SourceFilter(std_logging.Filter):
   """Add the application source name to every log record passing through a handler.
 
   Attributes:
-    source (str): Source label written into each record."""
+    source (str): Source label written into each record.
+  """
 
   def __init__(self, source: str) -> None:
     """Create a filter that labels records with one source.
 
     Args:
-      source (str): Source label written into each record.
+      source: Source label written into each record.
     """
     super().__init__()
     self.source = source
@@ -292,7 +293,7 @@ class _SourceFilter(std_logging.Filter):
     """Attach the configured source label to a log record.
 
     Args:
-      record (std_logging.LogRecord): Record being prepared for formatting.
+      record: Record being prepared for formatting.
 
     Returns:
       bool: Always ``True`` so the record is retained.
@@ -305,8 +306,8 @@ def _configured_level(name: str, configured: str | int) -> str | int:
   """Return the level of a logger, preferring the live levels of runtime.yaml over the configured one.
 
   Args:
-    name (str): Logger name without the ``hassapps.`` prefix.
-    configured (str | int): Level from the project or app configuration.
+    name: Logger name without the ``hassapps.`` prefix.
+    configured: Level from the project or app configuration.
 
   Returns:
     str | int: The live level for the engine, health and integration loggers, otherwise ``configured``.
@@ -326,8 +327,8 @@ def _log_path(store: ProjectStore, filename: str) -> Path:
   """Resolve a configured log filename below the project log directory.
 
   Args:
-    store (ProjectStore): Store providing the absolute log directory.
-    filename (str): Log filename; leading path separators are removed.
+    store: Store providing the absolute log directory.
+    filename: Log filename; leading path separators are removed.
 
   Returns:
     Path: Absolute path for the log file.
@@ -341,8 +342,8 @@ def _configure_library_loggers(logs: dict[str, Any], store: ProjectStore) -> Non
   Each library gets a ``level`` (default WARNING) and, optionally, an ``integration`` log that receives its records.
 
   Args:
-    logs (dict[str, Any]): The ``engine.logs`` settings.
-    store (ProjectStore): Project paths and logging defaults.
+    logs: The ``engine.logs`` settings.
+    store: Project paths and logging defaults.
 
   Raises:
     ValueError: ``external_libraries`` is not a mapping of mappings.
@@ -369,19 +370,24 @@ class _ForwardHandler(std_logging.Handler):
 
   Attributes:
     store (ProjectStore): Project paths and logging defaults.
-    integration (str): Name of the integration whose log receives the records."""
+    integration (str): Name of the integration whose log receives the records.
+  """
 
   def __init__(self, store: ProjectStore, integration: str) -> None:
     """Create a handler that routes records to one integration log.
 
     Args:
-      store (ProjectStore): Project paths and logging defaults.
-      integration (str): Name of the integration whose log receives the records.
+      store: Project paths and logging defaults.
+      integration: Name of the integration whose log receives the records.
     """
     super().__init__()
     self.store = store
     self.integration = integration
 
   def emit(self, record: std_logging.LogRecord) -> None:
-    """Forward one record to the logger of the integration."""
+    """Forward one record to the logger of the integration.
+
+    Args:
+      record: Log record to forward.
+    """
     integration_logger(self.store, self.integration).handle(record)

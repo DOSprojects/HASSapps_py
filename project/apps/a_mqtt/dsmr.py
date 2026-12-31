@@ -180,7 +180,7 @@ class AppDsmr(App):
     gas meter. Missing readings and spikes are skipped.
 
     Args:
-      data (dict[str, Any]): Event with the telegram in ``data["payload"]``.
+      data: Event with the telegram in ``data["payload"]``.
     """
     settings = self.ctx.config.settings
     if not self._accept_p1(data["topic"], data["payload"], check_crc=bool(settings["check_crc"]), calc_crc=bool(settings["calc_crc"])):
@@ -276,7 +276,7 @@ class AppDsmr(App):
     """Publish the water meter reading.
 
     Args:
-      data (dict[str, Any]): Event with the reading in ``data["payload"]``.
+      data: Event with the reading in ``data["payload"]``.
     """
     state = PipelineState.init_pipeline(self, data["payload"], trigger="dsmr_water")
     state.logger.debug("dsmr_water payload: %s", data["payload"])
@@ -288,7 +288,7 @@ class AppDsmr(App):
     """Publish the uptime of the meter reader.
 
     Args:
-      data (dict[str, Any]): Event with the uptime in seconds in ``data["payload"]``.
+      data: Event with the uptime in seconds in ``data["payload"]``.
     """
     state = PipelineState.init_pipeline(self, data["payload"], trigger="dsmr_uptime")
     state.logger.debug("dsmr_uptime payload: %s", data["payload"])
@@ -304,9 +304,9 @@ class AppDsmr(App):
     """Parse the 13 month peaks from the telegram buffer into ``state.data``.
 
     Args:
-      state (PipelineState): State whose buffer holds the telegram; data becomes ``[{"m": month, "t": time, "v": peak}, ...]``.
-      to_tstamp (Callable[[str], float]): Timestamp parser.
-      local_time (LocalTime): Time context of the meter.
+      state: State whose buffer holds the telegram; data becomes ``[{"m": month, "t": time, "v": peak}, ...]``.
+      to_tstamp: Timestamp parser.
+      local_time: Time context of the meter.
 
     Raises:
       PipelineStop: The peaks are missing, not 13, or outside the accepted time range.
@@ -341,9 +341,9 @@ class AppDsmr(App):
     """Publish the current month peak with the peaks and their means as attributes.
 
     Args:
-      state (PipelineState): State whose data holds ``t`` and ``v`` and whose ``qpeak`` variable holds the 13 peaks.
-      sensor_id (str): Entity ID.
-      local_time (LocalTime): Time context of the meter.
+      state: State whose data holds ``t`` and ``v`` and whose ``qpeak`` variable holds the 13 peaks.
+      sensor_id: Entity ID.
+      local_time: Time context of the meter.
 
     Raises:
       PipelineStop: The data lacks a timestamp or value.
@@ -371,9 +371,9 @@ class AppDsmr(App):
     """Check that a raw message is long enough to be a complete telegram; cheap, for the MQTT trigger.
 
     Args:
-      topic (str): MQTT topic of the message.
-      payload (bytes): Raw message.
-      min_length (int): Minimum message length in bytes.
+      topic: MQTT topic of the message.
+      payload: Raw message.
+      min_length: Minimum message length in bytes.
 
     Returns:
       bool: True when the message has at least ``min_length`` bytes.
@@ -387,10 +387,10 @@ class AppDsmr(App):
     A telegram has four parts split at ``!``: text, CRC, CRC of the ESP, and rest. The minimum length is checked by the MQTT trigger.
 
     Args:
-      topic (str): MQTT topic of the message.
-      payload (str): Text of the message.
-      check_crc (bool): Require the CRC of the telegram to equal the CRC sent by the meter reader.
-      calc_crc (bool): Calculate the CRC of the telegram text.
+      topic: MQTT topic of the message.
+      payload: Text of the message.
+      check_crc: Require the CRC of the telegram to equal the CRC sent by the meter reader.
+      calc_crc: Calculate the CRC of the telegram text.
 
     Returns:
       bool: True when the message is a complete telegram.
@@ -407,7 +407,7 @@ class AppDsmr(App):
     """Calculate the CRC-16 of a text.
 
     Args:
-      text (str): Text to checksum, encoded as UTF-8.
+      text: Text to checksum, encoded as UTF-8.
 
     Returns:
       str: Upper case hexadecimal CRC without padding.

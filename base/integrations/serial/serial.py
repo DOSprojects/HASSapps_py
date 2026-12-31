@@ -105,14 +105,14 @@ class SerialConnection:
     """Create a serial connection without opening the port.
 
     Args:
-      name (str): Connection name from the configuration, used in errors.
-      port (str): Device path, for example ``COM3`` or ``/dev/ttyUSB0``.
-      baudrate (int): Line speed in bits per second.
-      open_timeout (float): Seconds to wait for the port to open.
-      bytesize (int): Data bits per character, 5 to 8.
-      parity (str): ``N``, ``E``, ``O``, ``M`` or ``S``.
-      stopbits (float): 1, 1.5 or 2.
-      engine (Engine | None): Engine that receives the health of the link `serial:<name>`; no reporting when omitted.
+      name: Connection name from the configuration, used in errors.
+      port: Device path, for example ``COM3`` or ``/dev/ttyUSB0``.
+      baudrate: Line speed in bits per second.
+      open_timeout: Seconds to wait for the port to open.
+      bytesize: Data bits per character, 5 to 8.
+      parity: ``N``, ``E``, ``O``, ``M`` or ``S``.
+      stopbits: 1, 1.5 or 2.
+      engine: Engine that receives the health of the link `serial:<name>`; no reporting when omitted.
     """
     self.name = name
     self._engine = engine
@@ -134,8 +134,8 @@ class SerialConnection:
     """Write bytes and wait until they are handed to the port.
 
     Args:
-      data (bytes): Bytes to send.
-      timeout (float): Seconds to wait for the port and the write to finish.
+      data: Bytes to send.
+      timeout: Seconds to wait for the port and the write to finish.
 
     Raises:
       SerialError: The port cannot be opened, or the write fails or times out.
@@ -155,7 +155,7 @@ class SerialConnection:
     """Read up to and including the next newline.
 
     Args:
-      timeout (float): Seconds to wait for a full line.
+      timeout: Seconds to wait for a full line.
 
     Returns:
       bytes: The line including its newline.
@@ -187,7 +187,7 @@ class SerialConnection:
     """Open the port when needed.
 
     Args:
-      timeout (float): Caller timeout; the open waits for the smaller of this and ``open_timeout``.
+      timeout: Caller timeout; the open waits for the smaller of this and ``open_timeout``.
 
     Returns:
       tuple[asyncio.StreamReader, asyncio.StreamWriter]: Reader and writer of the open port.
@@ -205,7 +205,7 @@ class SerialConnection:
   def _report(self, event: str, message: str = "") -> None:
     """Report `ok` or `fail` for the health link `serial:<name>`."""
     if self._engine is not None:
-      self._engine.link_event(f"serial:{self.name}", event, message[:300])
+      self._engine.link.event(f"serial:{self.name}", event, message[:300])
 
   async def _close_port(self) -> None:
     """Close the writer and forget the streams; errors while closing are logged, not raised."""
@@ -235,7 +235,7 @@ class SerialManager:
     """Keep the connections for lookup and shutdown.
 
     Args:
-      connections (dict[str, SerialConnection]): Connections keyed by the configured name.
+      connections: Connections keyed by the configured name.
     """
     self.connections = connections
 
@@ -253,8 +253,8 @@ class SerialManager:
     """Return a configured serial connection for an application.
 
     Args:
-      app (Any): Application whose engine holds the started serial integration.
-      name (str): Connection name from ``integrations.serial.connections``.
+      app: Application whose engine holds the started serial integration.
+      name: Connection name from ``integrations.serial.connections``.
 
     Returns:
       SerialConnection: The configured connection.
@@ -276,8 +276,8 @@ def start_from_config(engine: Engine, store: ProjectStore) -> None:
   """Create the connections under ``integrations.serial.connections``; ports open on first use.
 
   Args:
-    engine (Engine): Engine that receives the connection manager.
-    store (ProjectStore): Project configuration with the optional ``connections`` mapping.
+    engine: Engine that receives the connection manager.
+    store: Project configuration with the optional ``connections`` mapping.
 
   Raises:
     ValueError: A connection is not a mapping, has no ``port``, has a non-positive ``baudrate`` or ``open_timeout``, or an invalid ``bytesize``,

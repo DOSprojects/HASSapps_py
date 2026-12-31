@@ -87,7 +87,7 @@ class AppExampleOAuth2(App):
     A `401` invalidates the token; any failure is logged and the next timer run tries again.
 
     Args:
-      _ (dict[str, Any]): Timer payload, unused.
+      _: Timer payload, unused.
     """
     from integrations.oauth2 import OAuthError
 
