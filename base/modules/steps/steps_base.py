@@ -5,7 +5,7 @@ Processors read and write ``PipelineState``; failures are represented by explici
 Public API:
 
   - ``StopType``: how a section or processor stopped: ``OK``, ``ERROR``, ``SOFT``, ``SILENT`` or ``SPAWN``
-  - ``PipelineStop(message, stop_type)``: exception that carries a controlled stop and its classification
+  - ``PipelineStop(message, stop_type, quiet=False)``: exception that carries a controlled stop and its classification; ``quiet`` only lowers its log line
   - ``PipelineState``: the mutable payload and bookkeeping shared by the processors:
 
     - ``PipelineState(data, ...)``: the plain constructor; ``logger`` defaults to the one of this module
@@ -20,6 +20,7 @@ Behavior:
   - ``section`` resets ``state.stop`` and ``state.message`` and then runs the body. A ``PipelineStop`` is recorded with its own stop type, or with ``stop`` when given.
     Any other exception is always recorded as ``ERROR``, so real bugs stay visible even when ``stop`` is ``SILENT``.
   - ``log`` appends ``ERROR`` and ``SOFT`` outcomes to ``state.state["logs"]`` and writes them to the logger; ``SILENT`` is only a ``DEBUG`` line of the logger.
+      A quiet stop (a repeated failure) keeps its stop type, so it is still counted, but it is only a ``DEBUG`` line and is not added to ``state.state["logs"]``.
   - ``asection`` never catches cancellation.
   - ``report_link`` does nothing when the run has no engine. ``event`` is one of ``ok``, ``fail``, ``retry`` or ``reconnect``.
   - ``apply_function`` sets ``state.data`` to None without calling the function when an argument is None and ``skip_missing`` is set.
@@ -62,16 +63,18 @@ class StopType(StrEnum):
 class PipelineStop(Exception):
   """Carry a controlled pipeline stop message and classification."""
 
-  def __init__(self, message: str, stop_type: StopType) -> None:
+  def __init__(self, message: str, stop_type: StopType, quiet: bool = False) -> None:
     """Create a controlled stop.
 
     Args:
       message: Human-readable reason for the stop.
       stop_type: Classification recorded on the pipeline state when the stop is caught by ``section``.
+      quiet: Only write the stop as a ``DEBUG`` line; the stop type, and so the counters, stay the same.
     """
     super().__init__(message)
     self.message = message
     self.stop_type = stop_type
+    self.quiet = quiet
 
 
 # =============================================================================
@@ -89,6 +92,7 @@ class PipelineState:
     trigger: Name of the run, used in log messages.
     stop: Outcome of the latest section.
     message: Reason for the latest stop; empty when the section finished OK.
+    quiet: The latest stop asked for a ``DEBUG`` log line only.
     logger: Logger used by ``section``; the logger of this module unless the state was created with one.
     context: State shared with the app and the engine across runs (``app.ctx.state``); it holds the ``hass`` client and the ``link`` reporter.
   """
@@ -100,6 +104,7 @@ class PipelineState:
   trigger: str = ""
   stop: StopType = StopType.OK
   message: str = ""
+  quiet: bool = False
   logger: logging.Logger = _LOGGER
   context: dict[str, Any] = field(default_factory=dict)
 
@@ -145,11 +150,13 @@ def section(state: PipelineState, *, log: bool = False, stop: StopType | None = 
   """
   state.stop = StopType.OK
   state.message = ""
+  state.quiet = False
   try:
     yield
   except PipelineStop as error:
     state.stop = stop or error.stop_type
     state.message = error.message
+    state.quiet = error.quiet
   except Exception as error:  # pylint: disable=broad-exception-caught
     state.stop = StopType.ERROR
     state.message = str(error)
@@ -171,11 +178,13 @@ async def asection(state: PipelineState, *, log: bool = False, stop: StopType | 
   """
   state.stop = StopType.OK
   state.message = ""
+  state.quiet = False
   try:
     yield
   except PipelineStop as error:
     state.stop = stop or error.stop_type
     state.message = error.message
+    state.quiet = error.quiet
   except Exception as error:  # pylint: disable=broad-exception-caught
     state.stop = StopType.ERROR
     state.message = str(error)
@@ -183,11 +192,11 @@ async def asection(state: PipelineState, *, log: bool = False, stop: StopType | 
 
 
 def _log_outcome(state: PipelineState, log: bool, logger: logging.Logger | None) -> None:
-  """Record a section outcome: ERROR and SOFT in the state logs and the logger, SILENT only as a DEBUG line of the logger."""
+  """Record a section outcome: ERROR and SOFT in the state logs and the logger, SILENT and quiet stops only as a DEBUG line of the logger."""
   if not log:
     return
   active_logger = logger or state.logger
-  if state.stop == StopType.SILENT:
+  if state.stop == StopType.SILENT or (state.quiet and state.stop in {StopType.ERROR, StopType.SOFT}):
     active_logger.debug("%s: %s", state.trigger, state.message)
   elif state.stop in {StopType.ERROR, StopType.SOFT}:
     state.state.setdefault("logs", []).append((state.stop.value, state.message))

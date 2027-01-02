@@ -5,6 +5,7 @@ Verify application and main logger paths, formatting, and configured rotating-fi
 
 import logging
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -84,6 +85,7 @@ class LoggingTests(unittest.TestCase):
         self.assertNotIn("mqtt fault", modbus_log.read_text(encoding="utf-8"))
       finally:
         close_logger(logger)
+        close_logger(logging.getLogger("hassapps.engine.runtime"))
         close_integration_loggers()
       self.assertIn("main warning", (root / "logs" / "runtime.log").read_text(encoding="utf-8"))
 
@@ -98,7 +100,7 @@ class LoggingTests(unittest.TestCase):
             "app_dir": "apps",
             "integration_dir": "integrations",
             "module_dir": "modules",
-            "logs": {"external_libraries": {"httpx": {"level": "ERROR"}, "pymodbus": {"level": "DEBUG"}, "httpcore": {}}},
+            "logs": {"external_libraries": {"httpx": {}, "pymodbus": {}, "httpcore": {}}},
           },
         },
         {},
@@ -109,14 +111,47 @@ class LoggingTests(unittest.TestCase):
       }
       logger = setup_main_logger(store)
       try:
+        self.assertEqual(logging.getLogger("httpx").level, logging.WARNING)
+        apply_log_levels(read_log_levels(store, {"libraries": {"httpx": "ERROR", "pymodbus": "DEBUG"}}))
         self.assertEqual(logging.getLogger("httpx").level, logging.ERROR)
         self.assertEqual(logging.getLogger("httpcore").level, logging.WARNING)
         self.assertEqual(logging.getLogger("pymodbus").level, logging.DEBUG)
       finally:
         close_logger(logger)
+        close_logger(logging.getLogger("hassapps.engine.runtime"))
         close_integration_loggers()
         for name, level in previous_levels.items():
           logging.getLogger(name).setLevel(level)
+
+  def test_removed_project_level_keys_and_bad_levels_are_rejected(self) -> None:
+    """Verify project.yaml level keys, numeric levels and unknown log_levels keys raise instead of being ignored."""
+    with tempfile.TemporaryDirectory() as directory:
+      base = {"app_dir": "apps", "integration_dir": "integrations", "module_dir": "modules"}
+      for logs in ({"log_level": "INFO"}, {"log_runtime_level": "DEBUG"}, {"external_libraries": {"httpx": {"level": "ERROR"}}}):
+        store = ProjectStore.from_config(Path(directory), {"engine": {**base, "logs": logs}}, {})
+        with self.subTest(logs=logs), self.assertRaises(ValueError):
+          read_log_levels(store)
+      store = ProjectStore.from_config(Path(directory), {"engine": {**base, "logs": {}}}, {})
+      with self.assertRaisesRegex(ValueError, "Unknown log level '10'"):
+        read_log_levels(store, {"engine": 10})
+      with self.assertRaises(ValueError):
+        read_log_levels(store, {"enginee": "INFO"})
+
+  def test_integration_logger_is_created_once_across_threads(self) -> None:
+    """Verify several threads asking for one integration logger get the same logger with one handler."""
+    with tempfile.TemporaryDirectory() as directory:
+      store = ProjectStore.default(Path(directory))
+      loggers: list[logging.Logger] = []
+      threads = [threading.Thread(target=lambda: loggers.append(integration_logger(store, "race"))) for _ in range(8)]
+      try:
+        for thread in threads:
+          thread.start()
+        for thread in threads:
+          thread.join()
+        self.assertEqual(len({id(item) for item in loggers}), 1)
+        self.assertEqual(len(loggers[0].handlers), 1)
+      finally:
+        close_integration_loggers()
 
 
   def test_live_log_levels_override_and_revert(self) -> None:
@@ -125,7 +160,7 @@ class LoggingTests(unittest.TestCase):
       root = Path(directory)
       store = ProjectStore.from_config(
         root,
-        {"engine": {"app_dir": "apps", "integration_dir": "integrations", "module_dir": "modules", "logs": {"log_level": "INFO"}}},
+        {"engine": {"app_dir": "apps", "integration_dir": "integrations", "module_dir": "modules", "logs": {}}},
         {},
       )
       logger = setup_main_logger(store)
@@ -155,6 +190,7 @@ class LoggingTests(unittest.TestCase):
         self.assertEqual(integration_logger(store, "mqtt").level, logging.ERROR)
       finally:
         close_logger(logger)
+        close_logger(logging.getLogger("hassapps.engine.runtime"))
         close_integration_loggers()
         logging.getLogger("pymodbus").setLevel(logging.NOTSET)
 
@@ -183,6 +219,17 @@ class LoggingTests(unittest.TestCase):
     log = logging.getLogger("test.silent")
     with self.assertLogs(log, level="DEBUG") as captured, section(state, log=True, logger=log):
       raise PipelineStop("within interval", StopType.SILENT)
+    self.assertEqual(captured.records[0].levelno, logging.DEBUG)
+    self.assertNotIn("logs", state.state)
+
+  def test_quiet_error_stop_keeps_its_type_but_is_only_a_debug_line(self) -> None:
+    """Verify a quiet ERROR stop is recorded as ERROR for the counters, logged at DEBUG and not added to the state logs."""
+    state = PipelineState(None)
+    state.trigger = "t"
+    log = logging.getLogger("test.quiet")
+    with self.assertLogs(log, level="DEBUG") as captured, section(state, log=True, logger=log):
+      raise PipelineStop("again", StopType.ERROR, quiet=True)
+    self.assertEqual(state.stop, StopType.ERROR)
     self.assertEqual(captured.records[0].levelno, logging.DEBUG)
     self.assertNotIn("logs", state.state)
 

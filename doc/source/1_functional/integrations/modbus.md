@@ -46,7 +46,7 @@ The connection lock is held for the complete request, including connection, retr
 
 Each attempt is bounded by the configured `timeout` (the wrapper bounds connect/request work at twice that value). `retries` adds attempts after transport, socket or timeout failures; `retry_delay` pauses between attempts. Device errors and invalid response lengths become `ModbusError` and are handled as failures.
 
-After failed attempts, `fail_after` controls when reconnect backoff starts. The next request is blocked until `retry_at`; the delay doubles up to `retry_max` and resets after a stable connection lasting `retry_stable`. A successful recovery logs that the host is reachable again. Repeated failures are not logged repeatedly by the step layer: the first failure is an error stop, later failures are soft stops until recovery.
+After failed attempts, `fail_after` controls when reconnect backoff starts. The next request is blocked until `retry_at`; the delay doubles up to `retry_max` and resets after a stable connection lasting `retry_stable`. A successful recovery logs that the host is reachable again. Repeated failures are counted as failures but not logged repeatedly by the step layer: the first failure is logged as an error, later failures only at DEBUG until recovery.
 
 ## Validation, health and logging
 

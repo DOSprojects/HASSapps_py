@@ -105,17 +105,17 @@ class ModbusServerCase(unittest.IsolatedAsyncioTestCase):
     self.assertEqual(conn.counters(), {"retry": 2, "reconn": 1})
     self.assertFalse(conn._lock.locked())
 
-  async def test_repeated_failure_is_logged_softly(self) -> None:
-    """Verify only the first failure of a dead connection is an error; the next ones are soft stops."""
+  async def test_repeated_failure_is_counted_but_quiet(self) -> None:
+    """Verify every failure of a dead connection is an error stop, and only the first one is logged loudly."""
     conn = Connection("127.0.0.1", free_port(), timeout=0.3, retries=0, retry=0.1, retry_max=0.1)
     stops = []
     for _ in range(3):
       try:
         await modbus_steps.read_buffer(conn=conn, fc=3, first=0, last=1, state=PipelineState(data=None))
       except PipelineStop as stop:
-        stops.append(stop.stop_type)
+        stops.append((stop.stop_type, stop.quiet))
       await asyncio.sleep(0.15)
-    self.assertEqual(stops, [StopType.ERROR, StopType.SOFT, StopType.SOFT])
+    self.assertEqual(stops, [(StopType.ERROR, False), (StopType.ERROR, True), (StopType.ERROR, True)])
 
   async def test_reconnect_each_request_closes_socket(self) -> None:
     """Verify the socket is closed after every request when requested."""

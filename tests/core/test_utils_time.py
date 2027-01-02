@@ -6,7 +6,7 @@ Verify the local midnight and day steps of Unix timestamps around a daylight sav
 import unittest
 from datetime import UTC, datetime, time, timedelta
 
-from core.utils_time import LocalTime, days_before, monotonic_age_sec, sec_since_quarthour, time_to_hhmm
+from core.utils_time import LocalTime, monotonic_age_sec, now_timestamp_int, quarthour_age_sec, time_to_hhmm
 
 CLOCK = datetime(2026, 12, 30, 17, 30, tzinfo=UTC)
 
@@ -57,22 +57,24 @@ class HelperTests(unittest.TestCase):
     self.assertEqual(time_to_hhmm(time(7, 5)), 705)
     self.assertEqual(time_to_hhmm(time(23, 59)), 2359)
 
-  def test_days_before_keeps_the_wall_clock_across_daylight_saving(self) -> None:
-    """Verify the wall-clock time is kept when the offset changes, and a skipped hour moves one hour later."""
-    kept = days_before(datetime(2026, 3, 30, 12, tzinfo=self.local.zone), 1)
-    self.assertEqual((kept.day, kept.hour, kept.utcoffset()), (29, 12, timedelta(hours=2)))
-    skipped = days_before(datetime(2026, 3, 30, 2, 30, tzinfo=self.local.zone), 1)
-    self.assertEqual((skipped.day, skipped.hour, skipped.minute), (29, 3, 30))
+  def test_now_timestamp_is_a_float_and_the_int_variant_is_whole_seconds(self) -> None:
+    """Verify the injectable clock gives a float timestamp and the int variant a whole number."""
+    local = LocalTime.from_name("Europe/Brussels", lambda: CLOCK + timedelta(milliseconds=600))
+    self.assertIsInstance(local.now_timestamp(), float)
+    self.assertEqual(local.now_timestamp(), CLOCK.timestamp() + 0.6)
+    self.assertIsInstance(local.now_timestamp_int(), int)
+    self.assertEqual(local.now_timestamp_int(), int(CLOCK.timestamp()))
+    self.assertIsInstance(now_timestamp_int(), int)
 
   def test_monotonic_age_sec_marks_a_timestamp_that_was_never_set(self) -> None:
     """Verify whole seconds for a set timestamp and -1 for 0."""
     self.assertEqual(monotonic_age_sec(100.0, 142.6), 43)
     self.assertEqual(monotonic_age_sec(0, 142.6), -1)
 
-  def test_sec_since_quarthour_counts_from_the_quarter_boundary(self) -> None:
+  def test_quarthour_age_sec_counts_from_the_quarter_boundary(self) -> None:
     """Verify the seconds since the previous quarter hour, also exactly on the boundary."""
-    self.assertEqual(sec_since_quarthour(datetime(2026, 12, 30, 10, 7, 30, tzinfo=self.local.zone)), 450)
-    self.assertEqual(sec_since_quarthour(datetime(2026, 12, 30, 10, 15, tzinfo=self.local.zone)), 0)
+    self.assertEqual(quarthour_age_sec(datetime(2026, 12, 30, 10, 7, 30, tzinfo=self.local.zone)), 450)
+    self.assertEqual(quarthour_age_sec(datetime(2026, 12, 30, 10, 15, tzinfo=self.local.zone)), 0)
 
 
 if __name__ == "__main__":

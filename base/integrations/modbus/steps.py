@@ -55,11 +55,6 @@ def _link_health(state: PipelineState, conn: Connection) -> Iterator[None]:
   report_link(state, link, "ok")
 
 
-def _stop_type(stop_type: StopType, error: ModbusError) -> StopType:
-  """Log a repeated failure softly: the first failure and the recovery are the only error lines."""
-  return StopType.SOFT if stop_type == StopType.ERROR and error.repeated else stop_type
-
-
 def _report(state: PipelineState, conn: Connection, link: str, before: dict[str, int]) -> None:
   """Report the retries and reconnects counted by the connection since ``before``."""
   after = conn.counters()
@@ -97,7 +92,7 @@ async def read_buffer(
     with _link_health(state, conn):
       registers = await conn.read_registers(fc, first, last)
   except ModbusError as error:
-    raise PipelineStop(f"Modbus poll failed fc={fc} {first}..{last}: {error}", _stop_type(stop_type, error)) from error
+    raise PipelineStop(f"Modbus poll failed fc={fc} {first}..{last}: {error}", stop_type, error.repeated) from error
   state.buffer = b"".join(register.to_bytes(2, "big") for register in registers)
   state.buffer_pos = 0
 
@@ -150,7 +145,7 @@ async def write_data(
     with _link_health(state, conn):
       await conn.write_registers(addr, data)
   except ModbusError as error:
-    raise PipelineStop(f"Modbus write failed fc={fc} {addr}: {error}", _stop_type(stop_type, error)) from error
+    raise PipelineStop(f"Modbus write failed fc={fc} {addr}: {error}", stop_type, error.repeated) from error
 
 
 async def write_bool(
@@ -177,7 +172,7 @@ async def write_bool(
     with _link_health(state, conn):
       await conn.write_coil(addr, state.data)
   except ModbusError as error:
-    raise PipelineStop(f"Modbus coil write failed {addr}: {error}", _stop_type(stop_type, error)) from error
+    raise PipelineStop(f"Modbus coil write failed {addr}: {error}", stop_type, error.repeated) from error
 
 
 # =============================================================================
