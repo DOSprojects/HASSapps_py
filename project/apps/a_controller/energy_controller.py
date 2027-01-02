@@ -133,4 +133,4 @@ class AppEnergyController(App):
     tick: int = self.ctx.state["tick"]
     self.ctx.state["tick"] = tick + 1
     sequencer: Sequencer = self.ctx.state["sequencer"]
-    await sequencer.run(tick, self.ctx.store.local_time.timestamp_int())
+    await sequencer.run(tick, self.ctx.store.local_time.now_timestamp_int())

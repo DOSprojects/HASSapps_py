@@ -48,7 +48,7 @@ Settings:
 
     - ``energy_field`` (default ``energy_in``)
     - ``power_field`` (default ``power_in``)
-    - ``tstamp_field`` (default ``time``, the current time).
+    - ``timestamp_field`` (default ``time``, the current time).
 
 Behavior:
 
@@ -91,13 +91,14 @@ class QuarterpeakPredict(Rule):
     _peak: Internal. The quarter-peak tracker of the device.
     _outputs: Internal. The output entities by result key.
     _has_data: Internal. True once the device has had a good reading.
+    _power_missing: Internal. Whether the power reading was missing on the last tick, so the warning is logged once per change.
   """
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Class-level constants
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   _OUTPUTS: ClassVar[dict[str, str]] = {"run_entity": "run", "predict_entity": "predict", "predict_prev_entity": "predict_prev"}
-  _SOURCES: ClassVar[dict[str, str]] = {"energy_field": "energy_in", "power_field": "power_in", "tstamp_field": "time"}
+  _SOURCES: ClassVar[dict[str, str]] = {"energy_field": "energy_in", "power_field": "power_in", "timestamp_field": "time"}
   _SETTINGS: ClassVar[frozenset[str]] = frozenset({"peak_device", "power_mean_entity", *_OUTPUTS, *_SOURCES})
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -123,6 +124,7 @@ class QuarterpeakPredict(Rule):
       problems.append(f"{where}.input: needs exactly one input, the measurements")
     self._outputs: dict[str, str] = {}
     self._has_data = False
+    self._power_missing = False
     try:
       self._device = self._required_name("peak_device")
     except ValueError as error:
@@ -144,12 +146,12 @@ class QuarterpeakPredict(Rule):
     fields: dict[str, str] = {}
     for key, default in self._SOURCES.items():
       text = str(self._settings.get(key, default)).strip()
-      if not (key == "tstamp_field" and text == "time") and text not in self._model.devices[self._device]["data"]:
+      if not (key == "timestamp_field" and text == "time") and text not in self._model.devices[self._device]["data"]:
         problems.append(f"{where}.settings.{key}: {text} is not in the datasource")
       fields[key] = text
     if problems:
       raise ValueError("; ".join(problems))
-    self._peak = QuarterPeak(fields["power_field"], fields["energy_field"], fields["tstamp_field"], self._outputs["run"], self._outputs["predict"], self._outputs["predict_prev"])
+    self._peak = QuarterPeak(fields["power_field"], fields["energy_field"], fields["timestamp_field"], self._outputs["run"], self._outputs["predict"], self._outputs["predict_prev"])
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Main execution
@@ -165,7 +167,13 @@ class QuarterpeakPredict(Rule):
     """
     # One input, so the list holds one value; the call stops the tick silently when it is missing.
     (measured,) = self._read_inputs_or_stop(self.config.input[0])
-    updated = self._peak.update(int(self._at), measured["values"].get(self._device, {}))
+    values = measured["values"].get(self._device, {})
+    power_missing = self._peak.inp_power not in values
+    if power_missing != self._power_missing:
+      if power_missing:
+        self._logger.warning("%s: no %s reading of %s; counted as 0 kW", self.name, self._peak.inp_power, self._device)
+      self._power_missing = power_missing
+    updated = self._peak.update(int(self._at), values)
     self._has_data = self._has_data or updated
     if self._has_data:
       entry = {"result": self._peak.result(), "duration_left": self._peak.duration_left, "updated": updated, **self._outputs}

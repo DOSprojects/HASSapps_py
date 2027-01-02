@@ -20,19 +20,19 @@ BRUSSELS = ZoneInfo("Europe/Brussels")
 class SolarArrayTest(unittest.TestCase):
   def setUp(self) -> None:
     self.spec = energy.SolarArray(51, 4, 35, 180, 0.4, 0.5, 2.0, 4, -0.004, 45, 25, 0.01, 10, BRUSSELS, [(0.0, 0.0, 1.0, 1.0, 0.0, 1.0)])
-    self.tstamp = 1706702400.0
+    self.timestamp = 1706702400.0
 
   def test_power_matches_julia(self) -> None:
     """Verify instantaneous and daily PV power equal the documented Julia values."""
-    self.assertAlmostEqual(self.spec.power(self.tstamp, 25.0), 0.249805427871517, places=9)
-    total, hourly = self.spec.day_power(self.tstamp)
+    self.assertAlmostEqual(self.spec.power(self.timestamp, 25.0), 0.249805427871517, places=9)
+    total, hourly = self.spec.day_power(self.timestamp)
     self.assertAlmostEqual(total, 1.4075542722261933, places=9)
     self.assertEqual(len(hourly), 24)
 
   def test_shadows_and_real_power(self) -> None:
     """Verify panel shadow flags and the cloud and shade attenuation equal the Julia results."""
-    self.assertEqual(self.spec.panel_shadows(self.tstamp), [False, True, True, False])
-    shadows = self.spec.day_panel_shadows(self.tstamp)
+    self.assertEqual(self.spec.panel_shadows(self.timestamp), [False, True, True, False])
+    shadows = self.spec.day_panel_shadows(self.timestamp)
     total, _ = energy.SolarArray.attenuate_shaded([50] * 24, [2.0] * 24, shadows)
     self.assertAlmostEqual(total, 38.96875, places=6)
     with self.assertRaises(ValueError):

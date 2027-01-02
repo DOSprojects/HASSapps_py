@@ -95,8 +95,8 @@ class AppPws(App):
     # TIMESTAMP
     with steps_base.section(state, log=True):
       steps_buffer.dict_get(state, key="dateutc")
-      steps_conversion.timestr_to_tstamp(state, pattern="%Y-%m-%d %H:%M:%S")
-      steps_conversion.tstamp_to_timestr(state)
+      steps_conversion.timestr_to_timestamp(state, pattern="%Y-%m-%d %H:%M:%S")
+      steps_conversion.timestamp_to_timestr(state)
       steps_entities.set_timestamp(state, prefix="sensor.pws")
     # INDOOR TEMPERATURE, HUMIDITY, AND DEWPOINT
     with steps_base.section(state, log=True):

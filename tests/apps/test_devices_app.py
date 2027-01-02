@@ -9,6 +9,7 @@ from typing import Any, cast
 
 import yaml
 from core import Engine, ProjectStore
+from integrations.device import AUTO, MANUAL
 
 from project.apps.a_device.devices import AppDevices
 
@@ -99,12 +100,15 @@ class DevicesAppTests(unittest.IsolatedAsyncioTestCase):
     finally:
       await engine.stop_engine()
 
-  async def test_invalid_controller_commands_are_ignored(self) -> None:
-    """Verify unknown states, bad times and non-command text change nothing."""
+  async def test_invalid_controller_commands_raise_and_change_nothing(self) -> None:
+    """Verify unknown states, keys, bad times and non-command text raise, while an empty or unavailable state is ignored."""
     hass = FakeHass()
     engine, app = await self._app(hass)
     try:
-      for text in ("state:bogus", "pump_start:2561", "pump_start:abc", "nocolon", 5):
+      for text in ("state:bogus", "pump_start:2561", "pump_start:abc", "nocolon", "bogus:1", 5):
+        with self.assertRaises(ValueError):
+          await AppDevices.on_controller_command(app, {"new": text})
+      for text in ("", "unknown", "unavailable", None):
         await AppDevices.on_controller_command(app, {"new": text})
       self.assertEqual(app.ctx.state["controller"]["state"], "auto")
       self.assertEqual(app.ctx.state["controller"]["pump_start"], 730)
@@ -129,6 +133,31 @@ class DevicesAppTests(unittest.IsolatedAsyncioTestCase):
       await AppDevices.on_hass_retry(app, {})
       self.assertTrue(app.ctx.state["hass_published"])
       self.assertIn("sensor.dev_controller", hass.states)
+    finally:
+      await engine.stop_engine()
+
+  async def test_the_state_of_home_assistant_is_restored_once_at_start(self) -> None:
+    """Verify modes, controller state and schedule times come back from Home Assistant, and invalid values keep the settings."""
+    hass = FakeHass()
+    records = {
+      "binary_sensor.dev_vijver_pomp": {"state": "on", "attributes": {"mode": False}},
+      "binary_sensor.dev_vijver_uvlamp": {"state": "off", "attributes": {"mode": "junk"}},
+      "sensor.dev_controller": {"state": "1", "attributes": {"pump_start": 600, "pump_end": 2561, "air_start": True}},
+    }
+    hass.get_state = lambda entity_id: records.get(entity_id)  # type: ignore[method-assign]
+    engine, app = await self._app(hass)
+    try:
+      with self.assertLogs(app.logger.name, "WARNING") as logs:
+        await AppDevices.on_hass_started(app, {})
+      self.assertEqual(len(logs.output), 3)
+      devices = app.ctx.state["devices"]
+      self.assertEqual(devices["dev_vijverpomp"].mode, MANUAL)
+      self.assertEqual(devices["dev_vijverlamp"].mode, AUTO)
+      runtime = app.ctx.state["controller"]
+      self.assertEqual((runtime["state"], runtime["pump_start"], runtime["pump_end"], runtime["air_start"]), ("manual", 600, 2200, 1))
+      records["sensor.dev_controller"] = {"state": "0", "attributes": {}}
+      await AppDevices.on_hass_started(app, {})
+      self.assertEqual(runtime["state"], "manual")
     finally:
       await engine.stop_engine()
 

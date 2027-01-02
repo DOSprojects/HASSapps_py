@@ -124,8 +124,9 @@ class WeatherAppTests(unittest.TestCase):
     ctx = SimpleNamespace(state={"hass": Hass(), "weather_query": {}, "mem": mem}, logger=LOG, config=config, store=SimpleNamespace(local_time=LocalTime(ZoneInfo("Europe/Brussels"))))
     app = openmeteo.AppOpenMeteo.__new__(openmeteo.AppOpenMeteo)
     app.ctx = ctx
-    asyncio.run(app.on_weather({}))
-    self.assertEqual(states["sensor.ometeo_temp"], 12.5)
+    with self.assertLogs(LOG, "WARNING") as logs:
+      asyncio.run(app.on_weather({}))
+    self.assertIn("cut to 2 hours: gap in the time labels at index 2", logs.output[0])
     self.assertNotIn("sensor.ometeo_dewpoint", states)
     self.assertEqual(states["sensor.ometeo_windcardinal"], "E")
     cloud: dict[str, list[int | None]] = attrs["sensor.ometeo_clouds"]  # type: ignore[assignment]

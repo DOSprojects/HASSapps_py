@@ -47,7 +47,7 @@ from typing import Any
 # OWN MODULES
 from ..app import App, AppConfig
 from ..health import AppLockTimeout
-from ..logging import build_app_logger, close_logger
+from ..log_setup import build_app_logger, close_logger
 from .runtime import Runtime
 
 ReloadApp = Callable[..., Awaitable[App]]
@@ -132,6 +132,7 @@ class HealthSupervisor:
     runtime = self.runtime
     parts = text.strip().split(":", 1)
     if len(parts) != 2:
+      runtime.logger.error("Malformed health command, expected app_name:action: %r", text)
       return None
     name, action = (part.strip() for part in parts)
     if name not in runtime.apps:
@@ -230,7 +231,6 @@ class HealthSupervisor:
       runtime.store,
       AppConfig(
         log_file=str(runtime.store.logs.get("log_health", "health.log")),
-        log_level=str(runtime.store.logs.get("log_level", "INFO")),
         log_size=None,
         log_generations=None,
       ),
@@ -243,7 +243,10 @@ class HealthSupervisor:
         await asyncio.sleep(interval)
         if runtime.stopping:
           break
-        await self.check()
+        try:
+          await self.check()
+        except Exception:  # pylint: disable=broad-exception-caught
+          runtime.logger.exception("Health check failed; the supervisor keeps running")
         self.live = not self.live
         snapshot = self.snapshot(live=self.live)
         for key, hook in tuple(self._hooks.items()):

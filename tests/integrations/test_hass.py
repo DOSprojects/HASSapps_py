@@ -93,6 +93,8 @@ class HomeAssistantClientTests(unittest.TestCase):
     written: list[tuple[str, Any, dict[str, Any]]] = []
     client.set_state = lambda entity, state, *, attributes=None, replace=False: written.append((entity, state, attributes))  # type: ignore[method-assign]
     engine.failed_apps["pws.py"] = "ValueError: boom"
+    engine.link.expect("energy:cost", group="energy")
+    engine.link.fail("energy:cost", "boom")
     snapshot = engine.health_snapshot(live=True)
     client._publish_monitor(engine, snapshot)
     self.assertEqual(written, [])
@@ -102,6 +104,9 @@ class HomeAssistantClientTests(unittest.TestCase):
     self.assertEqual((entity, state), ("binary_sensor.hassapps_py_status", "on"))
     self.assertEqual(attributes["failed_apps"], [{"file": "pws.py", "error": "ValueError: boom"}])
     self.assertEqual(attributes["links_down"], 1)
+    self.assertEqual(attributes["energy_down"], 1)
+    self.assertEqual([row["name"] for row in attributes["energy"]], ["energy:cost"])
+    self.assertNotIn("energy:cost", [row["name"] for row in attributes["links"]])
     with self.assertRaises(ValueError):
       HomeAssistantClient(engine, "http://localhost:8123", "secret", monitor_sensor="invalid")
 

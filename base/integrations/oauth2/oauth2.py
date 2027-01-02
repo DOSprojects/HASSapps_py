@@ -36,6 +36,9 @@ from urllib.parse import urlparse
 # THIRD PARTY
 from authlib.integrations.httpx_client import AsyncOAuth2Client
 
+# OWN MODULES
+from core.utils_time import now_monotonic
+
 if TYPE_CHECKING:
   from core import Engine
 
@@ -142,7 +145,7 @@ class Session:
     """
     if not self.provider.device_url:
       raise OAuthError("config", "The provider has no device_url")
-    started = time.monotonic()
+    started = now_monotonic()
     client = self._client()
     try:
       response = await client.post(self.provider.device_url, data=self._form())  # pyright: ignore[reportAttributeAccessIssue]
@@ -160,7 +163,7 @@ class Session:
         if isinstance(result, Awaitable):
           await result
       interval = float(data.get("interval", 5))
-      while time.monotonic() - started < info["expires_in"] and (timeout is None or time.monotonic() - started < timeout):
+      while now_monotonic() - started < info["expires_in"] and (timeout is None or now_monotonic() - started < timeout):
         await asyncio.sleep(interval)
         response = await client.post(  # pyright: ignore[reportAttributeAccessIssue]
           self.provider.token_url,
@@ -173,6 +176,7 @@ class Session:
         if response.status_code < 300:
           async with self._lock:
             await self._apply(token_data)
+          self._report("ok")
           return
         error = _error_from_data(response.status_code, token_data)
         if error.code == "authorization_pending":
@@ -181,8 +185,12 @@ class Session:
           interval += 5
           continue
         raise error
+    except Exception as error:  # pylint: disable=broad-exception-caught
+      self._report("fail", str(error))
+      raise
     finally:
       await client.aclose()  # pyright: ignore[reportAttributeAccessIssue]
+    self._report("fail", "No login before the device code expired")
     raise OAuthError("timeout", "No login before the device code expired")
 
   async def token(self) -> str:

@@ -28,7 +28,7 @@ The mode and the cadence of a rule are not changed at runtime: edit the YAML and
 
 ## Persistence
 
-`home_profile`, `cost` and `bill` keep their data in JSON files under the project root (`db_persistent/energy_profile.json`, `db_persistent/energy_cost.json`, `db_persistent/energy_bill.json`). They are restored at start and saved in a worker thread. A path outside the project root is rejected. An empty `file` keeps the data in memory only. A crash loses at most the time since the last save (`save_every` for the cost).
+`week_profile`, `cost` and `bill` keep their data in JSON files under the project root (`db_persistent/energy_week_profile.json`, `db_persistent/energy_cost.json`, `db_persistent/energy_bill.json`). They are restored at start and saved in a worker thread. A path outside the project root is rejected. An empty `file` keeps the data in memory only. A crash loses at most the time since the last save (`save_every` for the cost).
 
 ## Published entities
 

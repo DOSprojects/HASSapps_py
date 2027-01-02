@@ -3,7 +3,7 @@
 Verify polling, commands and failure handling against a fake Modbus server and a fake Home Assistant client.
 """
 
-import time
+import asyncio
 import unittest
 
 from core import Engine, ProjectStore
@@ -78,16 +78,12 @@ class EnovatesTests(unittest.IsolatedAsyncioTestCase):
     self.assertEqual(self.server.regs[400], 16086)
     self.assertEqual(self.server.writes[-1], (400, [16086]))
 
-  async def test_invalid_commands_are_rejected(self) -> None:
-    """Verify non-numeric and out-of-range commands are logged and unknown or malformed commands are ignored without a write."""
-    with self.assertLogs("test.AppEnovates", "ERROR") as logs:
-      await enovates.AppEnovates.on_command(self.app, {"new": "set_c_cur:abc"})
-      await enovates.AppEnovates.on_command(self.app, {"new": "set_c_cur:70"})
-      await enovates.AppEnovates.on_command(self.app, {"new": "set_c_cur:-1"})
-    self.assertIn("value is no number", logs.output[0])
-    self.assertIn("out of range", logs.output[1])
-    self.assertIn("out of range", logs.output[2])
-    for command in ("other:5", "no colon", None):
+  async def test_invalid_commands_raise(self) -> None:
+    """Verify non-numeric, out-of-range, unknown and malformed commands raise and write nothing, while an empty state is ignored."""
+    for command in ("set_c_cur:abc", "set_c_cur:nan", "set_c_cur:70", "set_c_cur:-1", "other:5", "no colon"):
+      with self.assertRaises(ValueError):
+        await enovates.AppEnovates.on_command(self.app, {"new": command})
+    for command in (None, "", "unknown"):
       await enovates.AppEnovates.on_command(self.app, {"new": command})
     self.assertEqual(self.server.writes, [])
 
@@ -101,7 +97,7 @@ class EnovatesTests(unittest.IsolatedAsyncioTestCase):
     self.assertEqual(self.conn.counters(), {"retry": 1, "reconn": 1})
     self.assertEqual(self.conn.status().status, "down")
     self.server.behavior = "ok"
-    time.sleep(0.3)
+    await asyncio.sleep(0.3)
     await enovates.AppEnovates.on_mode3(self.app, {})
     self.assertEqual(self.states["sensor.enovates_mode3_state"], 7)
 

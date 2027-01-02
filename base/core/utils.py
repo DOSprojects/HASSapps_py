@@ -18,6 +18,8 @@ Public API:
 
     - ``shorten(text, length=200)``: the text on one line, cut to ``length`` characters with ``...``
     - ``log_value(value)``: a value for a ``key=value`` log field; quoted only when it contains a space, ``=``, a quote or is empty
+  - Commands: ``split_command(value)`` splits the text ``name:value`` of a command entity; None for an empty, ``unknown`` or ``unavailable`` state,
+    ``ValueError`` when it is not ``name:value``.
 
 Behavior:
 
@@ -34,7 +36,7 @@ Behavior:
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, Literal, TypeGuard, overload
 
 # =============================================================================
 # GLOBALS
@@ -112,6 +114,10 @@ def size_bytes(size: Any) -> int:
 # =============================================================================
 # VALIDATION
 # =============================================================================
+@overload
+def is_number(value: Any, *, integer: Literal[True], minimum: float | None = None, maximum: float | None = None, above: float | None = None) -> TypeGuard[int]: ...
+@overload
+def is_number(value: Any, *, integer: Literal[False] = False, minimum: float | None = None, maximum: float | None = None, above: float | None = None) -> TypeGuard[int | float]: ...
 def is_number(value: Any, *, integer: bool = False, minimum: float | None = None, maximum: float | None = None, above: float | None = None) -> bool:
   """Return whether a value is a finite number that is not a bool, optionally whole and within bounds.
 
@@ -123,7 +129,7 @@ def is_number(value: Any, *, integer: bool = False, minimum: float | None = None
     above: The value must be strictly greater than this.
 
   Returns:
-    bool: True when the value qualifies.
+    bool: True when the value qualifies; type checkers then treat it as ``int | float``.
   """
   if isinstance(value, bool) or not isinstance(value, int if integer else (int, float)):
     return False
@@ -227,3 +233,26 @@ def log_value(value: Any) -> str:
     return text
   escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "").replace("\n", "\\n").replace("\t", " ")
   return f'"{escaped}"'
+
+
+# =============================================================================
+# COMMANDS
+# =============================================================================
+def split_command(value: Any) -> tuple[str, str] | None:
+  """Split the text of a command entity ``name:value`` into its name and value.
+
+  Args:
+    value: New state of the command entity.
+
+  Returns:
+    tuple[str, str] | None: The name and the value, or None for an empty, ``unknown`` or ``unavailable`` state, which is no command.
+
+  Raises:
+    ValueError: The state is not a text ``name:value``.
+  """
+  if value is None or (isinstance(value, str) and value.strip().lower() in ("", "unknown", "unavailable")):
+    return None
+  if not isinstance(value, str) or ":" not in value:
+    raise ValueError(f"command is not 'name:value': {value!r}")
+  name, text = value.split(":", 1)
+  return name.strip(), text

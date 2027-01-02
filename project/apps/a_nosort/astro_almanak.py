@@ -44,7 +44,7 @@ from typing import Any
 # OWN MODULES
 import almanak
 from core import App, AppConfig, TrigEvery, TrigState
-from core.utils_time import LocalTime, dt_to_timestr
+from core.utils_time import LocalTime, datetime_to_timestr
 from modules.steps import steps_base, steps_entities
 from modules.steps.steps_base import PipelineState
 
@@ -101,7 +101,7 @@ class AppAstroAlmanak(App):
     state = self.ctx.state
     state["observer"] = almanak.AstroObserver.create(float(location["latitude"]), float(location["longitude"]), float(location["elevation"]))
     state["local_time"] = self.ctx.store.local_time
-    state["input_time"] = self.ctx.store.local_time.timestr_to_dt("2000-01-01 00:00:00", COMMAND_FORMAT)
+    state["input_time"] = self.ctx.store.local_time.timestr_to_datetime("2000-01-01 00:00:00", COMMAND_FORMAT)
     settings = self.ctx.config.settings
     self.add_handle("timer", TrigEvery(settings["offset"], settings["interval"]), AppAstroAlmanak.on_astro_timer)
     self.add_handle("command", TrigState(self.ctx.config.commands["command_entity"]), AppAstroAlmanak.on_astro_command)
@@ -118,20 +118,21 @@ class AppAstroAlmanak(App):
     self._astro_calculate("timer")
 
   def on_astro_command(self, data: dict[str, Any]) -> None:
-    """Store the date of the command (``yyyy-mm-dd HH:MM:SS``), then calculate and publish the almanac for it; other values are ignored.
+    """Store the date of the command (``yyyy-mm-dd HH:MM:SS``), then calculate and publish the almanac for it; an empty, ``unknown`` or ``unavailable`` state is ignored.
 
     Args:
       data: State change of the command entity; ``data["new"]`` holds the date text.
+
+    Raises:
+      ValueError: The command is no text or not a date in the command format.
     """
     command = data.get("new")
     self.logger.debug("command received: %r", command)
+    if command is None or (isinstance(command, str) and command.strip().lower() in ("", "unknown", "unavailable")):
+      return
     if not isinstance(command, str):
-      return
-    try:
-      value = self.ctx.store.local_time.timestr_to_dt(command, COMMAND_FORMAT)
-    except ValueError:
-      self.logger.warning("AstroAlmanak command is not a datetime: %s", command)
-      return
+      raise ValueError(f"AstroAlmanak command is not a text: {command!r}")
+    value = self.ctx.store.local_time.timestr_to_datetime(command, COMMAND_FORMAT)
     self.ctx.state["input_time"] = value
     self._astro_calculate("command")
 
@@ -146,7 +147,7 @@ class AppAstroAlmanak(App):
     """
     local_time: LocalTime = self.ctx.state["local_time"]
     value = self.ctx.state["input_time"]
-    cutoff = local_time.timestr_to_dt("2000-01-02 00:00:00", COMMAND_FORMAT)
+    cutoff = local_time.timestr_to_datetime("2000-01-02 00:00:00", COMMAND_FORMAT)
     return almanak.AstroTime.create(None if value < cutoff else value, local_time.zone)
 
   def _astro_calculate(self, trig: str) -> None:
@@ -156,18 +157,18 @@ class AppAstroAlmanak(App):
       trig: Name of the run, used in log lines (``timer`` or ``command``).
     """
     time = self._astro_time()
-    self.logger.debug("%s trigger: calculate for %s", trig, dt_to_timestr(time.d))
+    self.logger.debug("%s trigger: calculate for %s", trig, datetime_to_timestr(time.d))
     observer = self.ctx.state["observer"]
     sun_times, moon_times = AppAstroAlmanak._astro_events(observer, time)
     rise, sett, culm = moon_times
     moon_events = (("rise", rise), ("set", sett), ("culm", culm))
     attrs = {
       "pos": AppAstroAlmanak._astro_positions(observer, time),
-      "sun_t": [{"event": name, "time": None if value is None else dt_to_timestr(value.d)} for name, value in sun_times.items()],
-      "moon_t": [{"event": name, "time": None if value is None else dt_to_timestr(value.d)} for name, value in moon_events],
+      "sun_t": [{"event": name, "time": None if value is None else datetime_to_timestr(value.d)} for name, value in sun_times.items()],
+      "moon_t": [{"event": name, "time": None if value is None else datetime_to_timestr(value.d)} for name, value in moon_events],
       "moon_p": AppAstroAlmanak._astro_phases(time),
     }
-    state = PipelineState.init_pipeline(self, {"state": dt_to_timestr(time.d), "attr": attrs}, trigger=trig)
+    state = PipelineState.init_pipeline(self, {"state": datetime_to_timestr(time.d), "attr": attrs}, trigger=trig)
     with steps_base.section(state, log=True):
       steps_entities.set_sensor_attr(state, entity_id=self.ctx.config.settings["entity"])
 
@@ -236,5 +237,5 @@ class AppAstroAlmanak(App):
     for cycle, reference in enumerate((time0, time)):
       for name, target in zip(PHASE_NAMES, PHASE_TARGETS, strict=True):
         found = almanak.Moon(reference).phase_time(target)
-        items.append({"phase": f"{name}{cycle}", "time": None if found is None else dt_to_timestr(found.d)})
+        items.append({"phase": f"{name}{cycle}", "time": None if found is None else datetime_to_timestr(found.d)})
     return {"age": age, "phase": phase, "list": items}

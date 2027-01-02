@@ -91,13 +91,13 @@ class SolisTests(unittest.IsolatedAsyncioTestCase):
     self.assertEqual(self.server.regs[43141], 16)
     self.assertEqual(self.server.writes[-1], (43141, [16]))
 
-  async def test_invalid_commands_are_ignored(self) -> None:
-    """Verify unknown, malformed and non-numeric commands write nothing and a non-numeric value is logged."""
-    for command in ("other:5", "no colon", None):
+  async def test_invalid_commands_raise(self) -> None:
+    """Verify unknown, malformed and non-numeric commands raise and write nothing, while an empty state is ignored."""
+    for command in ("other:5", "no colon", "set_c_cur:abc", 5):
+      with self.assertRaises(ValueError):
+        await solis.AppSolis.on_solis_command(self.app, {"new": command})
+    for command in (None, "", "unavailable"):
       await solis.AppSolis.on_solis_command(self.app, {"new": command})
-    with self.assertLogs("test.AppSolis", "ERROR") as logs:
-      await solis.AppSolis.on_solis_command(self.app, {"new": "set_c_cur:abc"})
-    self.assertIn("value is no number", logs.output[0])
     self.assertEqual(self.server.writes, [])
 
 

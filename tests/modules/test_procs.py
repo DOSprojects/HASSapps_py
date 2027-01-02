@@ -7,7 +7,7 @@ import unittest
 
 from modules.steps.steps_base import PipelineState, PipelineStop, StopType, section
 from modules.steps.steps_buffer import dict_get, init_buffer, read_uint32
-from modules.steps.steps_conversion import float_o_scale, timestr_to_tstamp, to_bool, tstamp_to_timestr
+from modules.steps.steps_conversion import float_o_scale, timestamp_to_timestr, timestr_to_timestamp, to_bool
 from modules.steps.steps_regex import custom_re, int_re
 from modules.steps.steps_signal import time_limiter
 from modules.steps.steps_stat import aggregate_run, rolling_average, totalise
@@ -88,9 +88,9 @@ class ProcTests(unittest.TestCase):
   def test_timestamp_offsets(self) -> None:
     """Verify timestamp conversion applies the one-hour offset in both directions."""
     state = PipelineState("240101010000")
-    timestr_to_tstamp(state, pattern="%y%m%d%H%M%S", offset=3600)
+    timestr_to_timestamp(state, pattern="%y%m%d%H%M%S", offset=3600)
     self.assertEqual(state.data, 1704067200.0)
-    tstamp_to_timestr(state, offset=3600)
+    timestamp_to_timestr(state, offset=3600)
     self.assertTrue(state.data.startswith("2024-01-01T01:00:00.000+01:00"))
 
 

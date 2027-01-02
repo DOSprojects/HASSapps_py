@@ -8,13 +8,13 @@ Public API:
     ``Switch`` is the debouncer behind the filters and is fed with ``update(trigger, timestamp)``.
   - ``merge_signals(*, init_value=None, do_or=False, invert_out=False)``: combine named boolean signals from a dict in ``state.data`` with AND, or with OR when
     ``do_or`` is set; ``invert_out`` inverts the result
-  - ``digital_filter(*, value=None, t_wait2on=120, t_wait2off=120, t_glitch2on=10, t_glitch2off=10, out_invert=False, out_init=False, clock=now_tstamp)``:
+  - ``digital_filter(*, value=None, t_wait2on=120, t_wait2off=120, t_glitch2on=10, t_glitch2off=10, out_invert=False, out_init=False, clock=now_timestamp_int)``:
     debounce a numeric input; a non-zero number, or True, counts as on
   - ``analog_threshold(*, value=None, limit_min=0, limit_max=9999, limit_clamp=True, hyst_min=90, hyst_max=110, t_wait2on=120, t_wait2off=120, t_glitch2on=10,
-    t_glitch2off=10, out_invert=False, out_init=False, clock=now_tstamp)``: turn an analog input into a debounced on/off output with hysteresis
-  - ``time_limiter(*, interval=0, fixed=True, blind=False, value=None, stop_type=StopType.SILENT, clock=now_tstamp)``: pass a value only when it changed or
+    t_glitch2off=10, out_invert=False, out_init=False, clock=now_timestamp_int)``: turn an analog input into a debounced on/off output with hysteresis
+  - ``time_limiter(*, interval=0, fixed=True, blind=False, value=None, stop_type=StopType.SILENT, clock=now_timestamp_int)``: pass a value only when it changed or
     ``interval`` seconds elapsed; otherwise stop the pipeline
-  - ``time_limiter_hyst(*, interval=0, hyst=0, fixed=True, value=None, stop_type=StopType.SILENT, clock=now_tstamp)``: pass a value only when it moved more than
+  - ``time_limiter_hyst(*, interval=0, hyst=0, fixed=True, value=None, stop_type=StopType.SILENT, clock=now_timestamp_int)``: pass a value only when it moved more than
     ``hyst`` or ``interval`` seconds elapsed
 
 Behavior:
@@ -41,7 +41,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 # OWN MODULES
-from core.utils_time import now_tstamp
+from core.utils_time import now_timestamp_int
+
 from .steps_base import PipelineState, PipelineStop, StopType
 from .steps_common import Clock, get_input, period_start
 
@@ -188,7 +189,7 @@ def digital_filter(
   t_glitch2off: int = 10,
   out_invert: bool = False,
   out_init: bool = False,
-  clock: Clock = now_tstamp,
+  clock: Clock = now_timestamp_int,
 ) -> DigitalFilter:
   """Create a debounced on/off filter for a numeric input.
 
@@ -275,7 +276,7 @@ def analog_threshold(
   t_glitch2off: int = 10,
   out_invert: bool = False,
   out_init: bool = False,
-  clock: Clock = now_tstamp,
+  clock: Clock = now_timestamp_int,
 ) -> AnalogThreshold:
   """Create an analog threshold with hysteresis and debounce.
 
@@ -347,7 +348,7 @@ class TimeLimiter:
 
 
 def time_limiter(
-  *, interval: int = 0, fixed: bool = True, blind: bool = False, value: float | None = None, stop_type: StopType = StopType.SILENT, clock: Clock = now_tstamp
+  *, interval: int = 0, fixed: bool = True, blind: bool = False, value: float | None = None, stop_type: StopType = StopType.SILENT, clock: Clock = now_timestamp_int
 ) -> TimeLimiter:
   """Create a processor that limits how often a value passes.
 
@@ -402,7 +403,7 @@ class TimeLimiterHyst(TimeLimiter):
 
 
 def time_limiter_hyst(
-  *, interval: int = 0, hyst: float = 0, fixed: bool = True, value: float | None = None, stop_type: StopType = StopType.SILENT, clock: Clock = now_tstamp
+  *, interval: int = 0, hyst: float = 0, fixed: bool = True, value: float | None = None, stop_type: StopType = StopType.SILENT, clock: Clock = now_timestamp_int
 ) -> TimeLimiterHyst:
   """Create a processor that limits how often a value passes, with hysteresis.
 

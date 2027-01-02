@@ -31,8 +31,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import re
-import time
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -43,6 +42,7 @@ from core.backoff import Backoff
 from core.engine import Engine
 from core.project_store import ProjectStore
 from core.triggers import TrigEvent
+from core.utils_time import now_monotonic
 
 # =============================================================================
 # GLOBALS
@@ -130,6 +130,7 @@ class MqttClient:
     self.topics: dict[str, _Topic] = {}
     self._task: asyncio.Task[None] | None = None
     self._client: Any = None
+    self._calls: set[asyncio.Task[Any]] = set()
     self.engine.link.expect("mqtt")
 
   def add_topic(
@@ -158,7 +159,7 @@ class MqttClient:
     subscribed = self._is_subscribed(topic)
     self.topics[name] = _Topic(name, topic, min_interval, accept, lock=asyncio.Lock())
     if self.connected and self._client is not None and not subscribed:
-      asyncio.create_task(self._client.subscribe(topic))
+      self._spawn(self._client.subscribe(topic), f"subscribe {topic} for {name}")
 
   def delete_topic(self, name: str) -> None:
     """Remove a named MQTT subscription; the broker subscription ends with its last registration.
@@ -168,7 +169,29 @@ class MqttClient:
     """
     topic = self.topics.pop(name, None)
     if topic is not None and self.connected and self._client is not None and not self._is_subscribed(topic.topic):
-      asyncio.create_task(self._client.unsubscribe(topic.topic))
+      self._spawn(self._client.unsubscribe(topic.topic), f"unsubscribe {topic.topic} for {name}")
+
+  def _spawn(self, call: Coroutine[Any, Any, Any], what: str) -> None:
+    """Run a broker call in the background and log a failure instead of losing it.
+
+    Args:
+      call: Coroutine of the broker call.
+      what: Short description for the log, for example ``subscribe topic``.
+    """
+    task = asyncio.create_task(call)
+    self._calls.add(task)
+    task.add_done_callback(lambda done: self._call_done(done, what))
+
+  def _call_done(self, task: asyncio.Task[Any], what: str) -> None:
+    """Drop a finished broker call and log its failure.
+
+    Args:
+      task: Finished task.
+      what: Short description for the log.
+    """
+    self._calls.discard(task)
+    if not task.cancelled() and task.exception() is not None:
+      self.engine.integration_logger("mqtt").error("MQTT %s failed: %s", what, task.exception())
 
   def _is_subscribed(self, topic: str) -> bool:
     """Return whether a registration uses a filter.
@@ -204,7 +227,7 @@ class MqttClient:
     """Maintain the broker connection, subscriptions, health status, and reconnect backoff."""
     backoff = Backoff(self.retry, self.retry_max, self.retry_stable)
     while self.running:
-      started = time.monotonic()
+      started = now_monotonic()
       try:
         kwargs: dict[str, Any] = {"hostname": self.host, "port": self.port, "identifier": self.client_id, "keepalive": self.keep_alive}
         if self.user:
@@ -229,7 +252,7 @@ class MqttClient:
           self.engine.link.fail("mqtt", "connection lost")
       if self.running:
         self.engine.link.reconnect("mqtt")
-        await backoff.wait(time.monotonic() - started)
+        await backoff.wait(now_monotonic() - started)
 
   async def _on_message(self, topic: str, payload: bytes) -> None:
     """Dispatch one MQTT message to matching subscriptions that accept it and whose minimum interval has elapsed.
@@ -250,7 +273,7 @@ class MqttClient:
           continue
         assert registered.lock is not None
         async with registered.lock:
-          now = time.monotonic()
+          now = now_monotonic()
           if now < registered.next_allowed:
             continue
           registered.next_allowed = now + registered.min_interval

@@ -106,6 +106,4 @@ class CostHass(Rule):
         self._logger.info("%s: observe: set_state %s %s %s", self.name, entity, round(totals["cost"], 3), attributes)
       else:
         writes.append(Entities(self.ctx.state).set_state(entity, round(totals["cost"], 3), attributes=attributes))
-    for outcome in await asyncio.gather(*writes, return_exceptions=True):
-      if isinstance(outcome, BaseException):
-        raise outcome
+    self._raise_failures(await asyncio.gather(*writes, return_exceptions=True))

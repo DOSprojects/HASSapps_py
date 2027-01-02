@@ -280,11 +280,11 @@ def build_slots(
   for _ in range(hours):
     end = start - start % 3600 + 3600
     middle = (start + end) // 2
-    home = profile.expected(local_time.tstamp_to_dt(middle))
+    home = profile.expected(local_time.timestamp_to_datetime(middle))
     solar = forecast.power_at(middle, now) if forecast else None
     if home is None or solar is None:
       break
-    tariff = schedule.at(local_time.tstamp_to_dt(middle)) if schedule else None
+    tariff = schedule.at(local_time.timestamp_to_datetime(middle)) if schedule else None
     slots.append(Slot(start, (end - start) / 3600, home, solar, tariff.import_price if tariff else None, tariff.export_price if tariff else None))
     start = end
   return slots

@@ -31,12 +31,12 @@ Behavior:
 from __future__ import annotations
 
 import asyncio
-import time
 from dataclasses import dataclass
 from typing import Any
 
 # OWN MODULES
 from ..triggers import Callback, TrigEvent, Trigger, TrigState
+from ..utils_time import now_monotonic
 from .runtime import Runtime
 
 
@@ -160,7 +160,7 @@ class EventBus:
     return [
       (app_name, callback)
       for listener_id, (app_name, trigger, callback) in tuple(self._listeners.items())
-      if self._trigger_matches_event(trigger, event) and self._interval_elapsed(listener_id, trigger)
+      if self._trigger_matches_event(app_name, trigger, event) and self._interval_elapsed(listener_id, trigger)
     ]
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -178,17 +178,19 @@ class EventBus:
     """
     if not isinstance(trigger, TrigState) or trigger.min_interval <= 0:
       return True
-    now = time.monotonic()
+    now = now_monotonic()
     if now < self._listener_next.get(listener_id, 0.0):
       return False
     self._listener_next[listener_id] = now + trigger.min_interval
     return True
 
-  @staticmethod
-  def _trigger_matches_event(trigger: Trigger, event: EngineEvent) -> bool:
+  def _trigger_matches_event(self, app_name: str, trigger: Trigger, event: EngineEvent) -> bool:
     """Return whether an event satisfies an event or state trigger.
 
+    A ``new`` predicate that raises does not match; the error is logged with the application and entity.
+
     Args:
+      app_name: Application that owns the trigger, used in the error log.
       trigger: Trigger definition to evaluate.
       event: Queued event and payload being tested.
 
@@ -208,6 +210,7 @@ class EventBus:
         try:
           return wanted(value) is True
         except Exception:  # pylint: disable=broad-exception-caught
+          self.runtime.logger.exception("App %s: state trigger predicate for %s raised on %r", app_name, trigger.entity, value)
           return False
       return wanted == value
     return False

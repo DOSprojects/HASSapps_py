@@ -44,7 +44,10 @@ Events:
 
 Behavior:
 
-  - The controller starts in ``auto``. In ``off`` nothing is demanded, in ``manual`` everything is demanded, and in ``auto`` a device is demanded when all four wind
+  - The controller starts in ``auto``, and every device in its configured mode, unless Home Assistant holds an earlier state: when it is first reachable after a start,
+    the app restores the ``mode`` attribute of each device, the state of the controller sensor and its four schedule times. A missing or invalid value keeps the
+    setting, and the output of a device is not restored, because the RF link gives no feedback. In ``off`` nothing is demanded, in ``manual`` everything is
+    demanded, and in ``auto`` a device is demanded when all four wind
     sensors are calm and the time is inside its day schedule.
   - The pump and the UV lamp follow the pump request, the air device follows the air request; a device is only changed when its request changed.
   - A wind sensor that cannot be read is fed to its threshold as 0.0.
@@ -65,6 +68,7 @@ from typing import Any
 
 # OWN MODULES
 from core import App, AppConfig, TrigEvent, TrigEvery, TrigState
+from core.utils import split_command
 from core.utils_time import hhmm_to_time
 from integrations.device import AUTO, MANUAL, Device, DeviceRF, device_state, process_command, set_auto
 from integrations.hass import HassError
@@ -218,6 +222,7 @@ class AppDevices(App):
       _: Event payload, unused.
     """
     try:
+      await self._restore()
       for device in self.ctx.state["devices"].values():
         await self._publish(device)
       await self.on_controller_update({})
@@ -254,8 +259,11 @@ class AppDevices(App):
       data: State change of the command entity; the command is in `new`.
       name: Device name.
     """
+    command = data.get("new")
+    if str(command).strip() in ("0", "0.0"):
+      return
     device = self.ctx.state["devices"][name]
-    self.logger.debug("command: device=%s data=%s", name, data.get("new"))
+    self.logger.debug("command: device=%s data=%s", name, command)
     try:
       await process_command(device, data, self._publish)
     except HASS_ERRORS as error:
@@ -268,25 +276,25 @@ class AppDevices(App):
 
     Args:
       data: State change of the controller command entity.
+
+    Raises:
+      ValueError: The command is not ``name:value``, the name or state is unknown, or a time is no valid HHMM.
     """
-    command = data.get("new")
+    command = split_command(data.get("new"))
     self.logger.debug("controller command: %r", command)
-    if not isinstance(command, str) or ":" not in command:
+    if command is None:
       return
-    key, raw = command.split(":", 1)
+    key, raw = command
     runtime = self.ctx.state["controller"]
     if key == "state":
       if raw not in CONTROLLER_STATES:
-        self.logger.warning("Controller state ignored; value=%s", raw)
-        return
+        raise ValueError(f"controller state is not one of {CONTROLLER_STATES}: {raw!r}")
       runtime["state"] = raw
     elif key in SCHEDULE_KEYS:
-      try:
-        hhmm_to_time(int(raw))
-      except ValueError:
-        self.logger.warning("Controller time ignored; key=%s value=%s", key, raw)
-        return
+      hhmm_to_time(int(raw))
       runtime[key] = int(raw)
+    else:
+      raise ValueError(f"unknown controller command: {key!r}")
     await self.on_controller_update({})
 
   async def on_controller_update(self, _: dict[str, Any]) -> None:
@@ -318,8 +326,9 @@ class AppDevices(App):
     pump_auto = self._auto_demand(runtime["state"], wind_ok, pump_regime)
     air_auto = self._auto_demand(runtime["state"], wind_ok, air_regime)
     self.logger.debug(
-      "controller: state=%s calm=%s wind_ok=%s pump_regime=%s air_regime=%s pump_auto=%s air_auto=%s",
-      runtime["state"], calm, wind_ok, pump_regime, air_regime, pump_auto, air_auto,
+      "controller: state=%s calm=%s wind_ok=%s pump_regime=%s (%s-%s) air_regime=%s (%s-%s) now=%s pump_auto=%s air_auto=%s",
+      runtime["state"], calm, wind_ok, pump_regime, runtime["pump_start"], runtime["pump_end"], air_regime, runtime["air_start"], runtime["air_end"],
+      local_time.now().strftime("%H:%M"), pump_auto, air_auto,
     )
     # SWITCH DEVICES
     devices = self.ctx.state["devices"]
@@ -357,6 +366,47 @@ class AppDevices(App):
       return False
     return True if controller_state == "manual" else wind_ok and in_regime
 
+  async def _restore(self) -> None:
+    """Take the device modes, the controller state and the schedule times that Home Assistant holds as the starting values, once per start.
+
+    A value that is missing or invalid keeps the value of the settings. The device output is not restored, because the RF link gives no feedback.
+
+    Raises:
+      HassError: Home Assistant could not be read; ``on_hass_retry`` tries again.
+    """
+    if self.ctx.state.get("restored"):
+      return
+    for device in self.ctx.state["devices"].values():
+      record = await asyncio.to_thread(self.entities.get_state, device.entity)
+      mode = ((record or {}).get("attributes") or {}).get("mode")
+      if isinstance(mode, bool):
+        device.mode = AUTO if mode else MANUAL
+      elif mode is not None:
+        self.logger.warning("restore ignored an invalid mode; device=%s value=%r", device.name, mode)
+    record = await asyncio.to_thread(self.entities.get_state, self.ctx.config.settings["controller"]["entity"])
+    runtime = self.ctx.state["controller"]
+    if record:
+      by_value = {str(value): name for name, value in STATE_VALUES.items()}
+      state = record.get("state")
+      if (name := by_value.get(str(state))) is not None:
+        runtime["state"] = name
+      elif state is not None and str(state).lower() not in ("unknown", "unavailable"):
+        self.logger.warning("restore ignored an invalid controller state; value=%r", state)
+      for key in SCHEDULE_KEYS:
+        value = (record.get("attributes") or {}).get(key)
+        if value is None:
+          continue
+        try:
+          if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("not an integer")
+          hhmm_to_time(value)
+        except ValueError:
+          self.logger.warning("restore ignored an invalid time; key=%s value=%r", key, value)
+          continue
+        runtime[key] = value
+    self.ctx.state["restored"] = True
+    self.logger.info("restored: modes=%s controller=%s", {name: device.mode.value for name, device in self.ctx.state["devices"].items()}, runtime)
+
   async def _publish(self, device: Device) -> None:
     """Write the state of a device to Home Assistant.
 
@@ -364,6 +414,7 @@ class AppDevices(App):
       device: Device to publish.
     """
     state = device_state(device)
+    self.logger.debug("publish: entity=%s state=%s attr=%s", device.entity, state["state"], state["attr"])
     await asyncio.to_thread(self.entities.set_state, device.entity, state["state"], attributes=state["attr"])
 
   async def _send_rf(self, payload: dict[str, Any]) -> None:

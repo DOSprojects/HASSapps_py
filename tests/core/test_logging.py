@@ -11,7 +11,7 @@ from pathlib import Path
 from core import App, AppConfig, Engine, ProjectStore, build_app_logger, close_integration_loggers, close_logger, integration_logger, setup_main_logger
 from core.engine import AppEntry
 from core.engine_services.file_loader import parse_apps
-from core.logging import apply_log_levels, read_log_levels
+from core.log_setup import apply_log_levels, read_log_levels
 from modules.steps.steps_base import PipelineState, PipelineStop, StopType, section
 
 

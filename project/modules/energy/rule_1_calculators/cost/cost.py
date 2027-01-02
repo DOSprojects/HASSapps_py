@@ -31,7 +31,7 @@ Settings:
     - ``grid_device`` (required)
     - ``home_device`` (required)
 
-    The PV power is the ``power_out`` of all devices of kind ``solar``.
+    The PV power is the ``power_out`` of all devices of kind ``solar``; a device without that reading counts as 0 kW and is logged once as a warning.
   - ``file``: a JSON file inside the project root that restores the totals at start
     (required; an empty text keeps nothing).
   - ``save_every``: the shortest time between two saves, made in a worker thread
@@ -44,6 +44,8 @@ Behavior:
   - The inputs are ``measurements`` and ``current_tariff``.
   - A reading counts for the time since the previous one,
     at most ``max_gap`` seconds, so a pause does not add energy.
+  - A missing grid or home reading skips the interval and is logged once as a warning while it stays missing.
+  - Stored totals with an invalid structure are logged as a warning; a missing file is only an info line.
 """
 
 # =============================================================================
@@ -85,6 +87,8 @@ class Cost(Rule):
     _solar: Internal. Solar device identifiers whose exported power contributes to PV production.
     _ledger: Internal. Running daily and monthly cost totals.
     _saved: Internal. Unix timestamp of the last persisted ledger snapshot.
+    _pv_missing: Internal. Solar devices without a ``power_out`` reading on the last tick, so the warning is logged once per change.
+    _lacking: Internal. Grid and home readings that were missing on the last tick, so the warning is logged once per change.
   """
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -139,8 +143,15 @@ class Cost(Rule):
     self._solar = [device for device, info in self._model.devices.items() if info["kind"] == "solar"]
     self._ledger = CostLedger(int(self._numbers["max_gap"]))
     self._saved = 0.0
-    if self._persist is not None and not self._ledger.load_state(self._persist.load(None), self.ctx.store.local_time.now()):
-      self._logger.info("%s starts empty; no valid stored totals", self.name)
+    self._pv_missing: set[str] = set()
+    self._lacking: list[str] = []
+    if self._persist is not None:
+      stored = self._persist.load(None)
+      if not self._ledger.load_state(stored, self.ctx.store.local_time.now()):
+        if stored is None:
+          self._logger.info("%s starts empty; no stored totals", self.name)
+        else:
+          self._logger.warning("%s starts empty; the stored totals have an invalid structure", self.name)
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Main execution
@@ -155,10 +166,21 @@ class Cost(Rule):
     at = int(self._at)
     values = measured["values"]
     grid = values.get(self._grid, {})
-    pv = sum(max(0.0, values[device]["power_out"]) for device in self._solar if "power_out" in values.get(device, {}))
+    missing = {device for device in self._solar if "power_out" not in values.get(device, {})}
+    if missing != self._pv_missing:
+      if missing:
+        self._logger.warning("%s: no power_out reading of %s; counted as 0 kW solar", self.name, sorted(missing))
+      self._pv_missing = missing
+    pv = sum(max(0.0, values[device]["power_out"]) for device in self._solar if device not in missing)
+    home = values.get(self._home, {}).get("power_in")
+    lacking = sorted(name for name, reading in (("grid power_in", grid.get("power_in")), ("grid power_out", grid.get("power_out")), ("home power_in", home)) if reading is None)
+    if lacking != self._lacking:
+      if lacking:
+        self._logger.warning("%s: no reading of %s; the interval is not counted", self.name, lacking)
+      self._lacking = lacking
     self._ledger.add(
-      self.ctx.store.local_time.tstamp_to_dt(at),
-      grid.get("power_in"), grid.get("power_out"), values.get(self._home, {}).get("power_in"), pv,
+      self.ctx.store.local_time.timestamp_to_datetime(at),
+      grid.get("power_in"), grid.get("power_out"), home, pv,
       tariff["import_price"], tariff["export_price"],
     )
     if self._persist is not None and at - self._saved >= self._numbers["save_every"]:

@@ -278,9 +278,9 @@ class Timeseries:
     """Write one batch; a rejected batch is logged and dropped."""
     try:
       await self._backend.write(batch)
-    except TimeseriesError as error:
-      _LOGGER.error("Timeseries connection %s dropped %d points: %s", self.name, len(batch), error)
-      self._report("fail", str(error))
+    except Exception as error:  # pylint: disable=broad-exception-caught
+      _LOGGER.error("Timeseries connection %s dropped %d points: %s: %s", self.name, len(batch), type(error).__name__, error)
+      self._report("fail", f"{type(error).__name__}: {error}")
     else:
       self._report("ok")
 

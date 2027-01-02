@@ -116,7 +116,7 @@ class ChargeArbitrator(Rule):
         problems.append(f"{where}.settings.{key}: must be a number of at least 0")
         value = default
       self.numbers[key] = float(value)
-    self.limits = ChargeLimits(self._model, where, problems)
+    self.limits = ChargeLimits(self._model, where, problems, self._logger)
     self.check(where, problems)
     if problems:
       raise ValueError("; ".join(problems))

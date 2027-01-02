@@ -51,6 +51,7 @@ from typing import Any
 
 # OWN MODULES
 from core import App, AppConfig, TrigEvery, TrigState
+from core.utils import split_command
 from integrations.modbus import Connection
 from integrations.modbus import steps as modbus_steps
 from modules.steps import steps_base, steps_buffer, steps_entities
@@ -312,7 +313,7 @@ class AppSolis(App):
     conn = self._conn()
     state = steps_base.PipelineState.init_pipeline(self, trigger="battery_energy")
     if await AppSolis._poll(state, conn, 4, 33133, 33180):
-      sign = 1
+      sign: int | None = None
       for field in BATTERY_FIELDS_BEFORE_POWER:
         if field[0] != 5:
           AppSolis._publish(state, (field,))
@@ -323,11 +324,12 @@ class AppSolis(App):
           sign = 1 if state.data else -1
           state.data = sign
           steps_entities.set_sensor(state, entity_id=field[4])
-      with steps_base.section(state, log=True):
-        steps_buffer.set_buffer_pos(state, 33)
-        steps_buffer.read_sint32_scale(state, scale=0.001, digits=3)
-        state.data *= sign
-        steps_entities.set_sensor(state, entity_id="sensor.solis_battery_power")
+      if sign is not None:
+        with steps_base.section(state, log=True):
+          steps_buffer.set_buffer_pos(state, 33)
+          steps_buffer.read_sint32_scale(state, scale=0.001, digits=3)
+          state.data *= sign
+          steps_entities.set_sensor(state, entity_id="sensor.solis_battery_power")
       AppSolis._publish(state, BATTERY_FIELDS_AFTER_POWER)
       self._publish_timestamp()
 
@@ -363,23 +365,22 @@ class AppSolis(App):
   async def on_solis_command(self, data: dict[str, Any]) -> None:
     """Write one register for a command ``name:value`` of the command entity, for example ``set_c_cur:16``.
 
-    Unknown names are ignored; values that are no integer are logged.
+    Unknown names, malformed commands and values that are no integer raise ``ValueError``; an empty, ``unknown`` or ``unavailable`` state is ignored.
 
     Args:
       data: State change of the command entity; ``new`` holds the command text.
+
+    Raises:
+      ValueError: The command is malformed, its name is unknown or its value is no integer.
     """
-    command = data.get("new")
-    if not isinstance(command, str) or ":" not in command:
+    command = split_command(data.get("new"))
+    if command is None:
       return
-    name, value = command.split(":", 1)
-    address = COMMAND_ADDRESSES.get(name)
-    if address is None:
-      return
-    try:
-      parsed = int(value.strip())
-    except ValueError:
-      self.logger.error("Solis command %s: value is no number", command)
-      return
+    name, value = command
+    if name not in COMMAND_ADDRESSES:
+      raise ValueError(f"unknown Solis command: {name!r}")
+    address = COMMAND_ADDRESSES[name]
+    parsed = int(value.strip())
     self.logger.info("Solis %s: write %s", name, value)
     state = steps_base.PipelineState.init_pipeline(self, parsed, trigger="solis_command")
     async with steps_base.asection(state, log=True):
@@ -438,6 +439,6 @@ class AppSolis(App):
 
   def _publish_timestamp(self) -> None:
     """Publish the timestamp and refresh sensors of the app."""
-    state = steps_base.PipelineState.init_pipeline(self, self.ctx.store.local_time.iso(), trigger="timestamp")
+    state = steps_base.PipelineState.init_pipeline(self, self.ctx.store.local_time.now_iso(), trigger="timestamp")
     with steps_base.section(state, log=True):
       steps_entities.set_timestamp(state, prefix=f"sensor.{self.ctx.config.monitor_prefix}")

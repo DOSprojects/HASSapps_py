@@ -104,7 +104,7 @@ from .engine_services.reload_supervisor import ReloadSupervisor
 from .engine_services.runtime import AppEntry, Runtime
 from .entities import Entities
 from .health import AppLockTimeout, LinkReporter
-from .logging import build_app_logger, close_logger, integration_logger
+from .log_setup import build_app_logger, close_logger, integration_logger
 from .project_store import ProjectStore, SecretError, resolve_secrets
 from .triggers import Callback, Trigger
 
@@ -164,6 +164,9 @@ class Engine:
     self._health = HealthSupervisor(self.runtime, self.reload_app, self)
     self._reload = ReloadSupervisor(self.runtime, self.reload_app, self.stop_app, self._load_app_files)
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Public properties
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   @property
   def running(self) -> bool:
     """Tell whether the engine event loop is processing events.
@@ -280,6 +283,9 @@ class Engine:
     await self._within("callback tasks", self._dispatcher.drain(), deadline)
     self._dispatcher.close()
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Private helpers
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   async def _within(self, label: str, work: Awaitable[Any], deadline: float) -> None:
     """Wait for one shutdown step until ``deadline``, and log a warning when it does not finish.
 
@@ -514,6 +520,9 @@ class Engine:
       entry.app.logger.info("Reloaded")
     return app
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Private helpers
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   async def _invoke(self, function: Callable[[], Any]) -> None:
     """Call a function and await its result when it returns an awaitable.
 

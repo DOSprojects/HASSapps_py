@@ -42,7 +42,7 @@ asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 indent-width = 2
-line-length = 180
+line-length = 200
 target-version = "py311"
 
 [tool.ruff.lint]
@@ -51,7 +51,7 @@ select = ["E", "F", "I", "B", "ASYNC", "UP"]
 [tool.pyright]
 include = ["base", "project", "tests"]
 exclude = ["**/__pycache__", ".venv"]
-extraPaths = ["base", "project/modules"]
+extraPaths = ["base", "project/modules", "tests/support"]
 typeCheckingMode = "basic"
 pythonVersion = "3.11"
 venvPath = "."

@@ -67,6 +67,28 @@ def modbus_device(pattern: str) -> tuple[DeviceModbus, FakeConnection]:
   return device, connection
 
 
+class DeviceModbusRangeTests(unittest.TestCase):
+  """Verify the readback range check of a Modbus device."""
+
+  def test_an_inverted_or_half_set_range_is_rejected(self) -> None:
+    """Verify that a bad readback range fails at construction instead of being skipped silently."""
+    for start, end in ((21, 20), (20, None), (None, 20)):
+      with self.subTest(start=start, end=end), self.assertRaises(ValueError):
+        DeviceModbus(
+          name="valve",
+          entity="binary_sensor.valve",
+          command_entity="input_number.valve",
+          connection=FakeConnection(),  # type: ignore[arg-type]
+          pattern="coil",
+          on_addr=10,
+          off_addr=11,
+          on_value=1,
+          off_value=0,
+          read_start=start,
+          read_end=end,
+        )
+
+
 class DeviceRFTests(unittest.IsolatedAsyncioTestCase):
   """Verify command handling of an RF device."""
 
@@ -86,6 +108,16 @@ class DeviceRFTests(unittest.IsolatedAsyncioTestCase):
     await process_command(device, AUTO_ON)
     self.assertTrue(device.auto_request)
 
+  async def test_refresh_sends_the_current_output_again(self) -> None:
+    """Verify the refresh command transmits the command of the current output, also when nothing changed."""
+    sent: list[dict[str, str]] = []
+    device = rf_device(sent)
+    await process_command(device, REFRESH)
+    self.assertEqual(sent, [{"c": "off"}])
+    await process_command(device, MAN_ON)
+    await process_command(device, REFRESH)
+    self.assertEqual(sent, [{"c": "off"}, {"c": "on"}, {"c": "on"}])
+
   async def test_state_contains_attributes(self) -> None:
     """Verify the state of a new device is off with the mode attribute set."""
     state = device_state(rf_device([]))
@@ -101,7 +133,8 @@ class DeviceModbusTests(unittest.IsolatedAsyncioTestCase):
     device, connection = modbus_device("register")
     await process_command(device, MAN_ON)
     await process_command(device, {"new": "1"})
-    self.assertEqual(connection.writes, [("register", 10, 1), ("register", 11, 0)])
+    await process_command(device, {"new": "2.0"})
+    self.assertEqual(connection.writes, [("register", 10, 1), ("register", 11, 0), ("register", 10, 1)])
     coil, coil_connection = modbus_device("coil")
     await process_command(coil, MAN_ON)
     self.assertEqual(coil_connection.writes, [("coil", 10, True)])
@@ -114,16 +147,20 @@ class DeviceModbusTests(unittest.IsolatedAsyncioTestCase):
     self.assertEqual(attrs["modbus_readback"], [20, 21])
     self.assertEqual((attrs["modbus_host"], attrs["modbus_port"], attrs["modbus_pattern"]), ("plc.local", 502, "register"))
 
-  async def test_mode_auto_follows_request_and_invalid_command_publishes(self) -> None:
-    """Verify returning to auto mode applies the request, and an unparsable command only republishes."""
+  async def test_mode_auto_follows_request_and_invalid_command_raises(self) -> None:
+    """Verify returning to auto mode applies the request, and an invalid or unknown command raises."""
     device, connection = modbus_device("register")
     await set_auto(device, True)
     self.assertEqual(connection.writes, [("register", 10, 1)])
     published: list[object] = []
     await process_command(device, MODE_AUTO, published.append)
-    await process_command(device, "junk", published.append)
+    with self.assertRaises(ValueError):
+      await process_command(device, "junk", published.append)
+    with self.assertRaises(ValueError):
+      await process_command(device, 99, published.append)
     await process_command(device, 0, published.append)
-    self.assertEqual(len(published), 2)
+    await process_command(device, "unavailable", published.append)
+    self.assertEqual(len(published), 1)
 
 
 if __name__ == "__main__":

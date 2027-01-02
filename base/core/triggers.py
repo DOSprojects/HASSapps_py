@@ -23,7 +23,8 @@ Events:
 Behavior:
 
   - Triggers are frozen dataclasses and validate their values: a negative ``min_interval`` or ``delay`` and a non-positive ``interval`` raise ``ValueError``.
-  - ``min_interval`` of ``TrigState`` makes the engine discard changes that arrive sooner than that many seconds after the last accepted one, before a callback is queued; a change that does not match ``new`` does not use up the interval.
+  - ``min_interval`` of ``TrigState`` makes the engine discard changes that arrive sooner than that many seconds after the last accepted one, before a callback is
+    queued; a change that does not match ``new`` does not use up the interval.
   - The engine calls ``on_create`` before the trigger starts and ``on_cancel`` after it stopped, on its event loop thread; an exception in ``on_create`` stops the registration.
   - ``cancellable_sleep`` checks the cancellation about every 0.1 seconds; negative durations count as zero.
 """

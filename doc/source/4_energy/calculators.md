@@ -11,8 +11,9 @@ Calculators derive values. They run first in every tick. Quantities named below 
 | [solar_surplus](#solar_surplus) | measurements | PV above home consumption |
 | [quarterpeak_limit](#quarterpeak_limit) | measurements | limit and protection levels |
 | [solar_forecast](#solar_forecast) | cloud forecast event | expected PV power |
-| [home_profile](#home_profile) | measurements | expected home power |
-| [battery_plan](#battery_plan) | measurements, profile, forecast, current_tariff | grid-charge plan |
+| [aggregate](#aggregate) | measurements | derived sensors, hour and day totals |
+| [week_profile](#week_profile) | aggregate | expected value per hour of the week |
+| [battery_plan](#battery_plan) | measurements, week_profile, forecast, current_tariff | grid-charge plan |
 | [cost](#cost) | measurements, current_tariff | day and month totals |
 
 ## read_measurements
@@ -29,13 +30,14 @@ One snapshot of every datasource field of the topology per tick, provided as `me
 
 **Behaviour**
 
-- Each field is read with the typed reader of its type: `get_float` by default, `get_bool` for `active`, `get_timestamp` for `tstamp` (see `FIELD_TYPES` in `model.py`).
+- Each field is read with the typed reader of its type: `get_float` by default, `get_bool` for `active`, `get_timestamp` for `timestamp` (see `FIELD_TYPES` in `model.py`).
 - The result is a number: a switch is 1 or 0, a timestamp is Unix time.
 - A field without a usable value is left out, never set to zero.
 
 **Result**
 
 - `values`: `{device: {field: number}}`.
+- `cumulative`: `{device: {field: true or false}}`, as declared in the topology.
 - `settings`: `{name: text}`.
 
 ## read_prices
@@ -74,7 +76,7 @@ Follows the running quarter-hour energy of one device and predicts the completed
 - `peak_device`: the device id.
 - `run_entity`, `predict_entity`, `predict_prev_entity`: the output entities that an actor publishes.
 - `power_mean_entity`: an output entity (optional).
-- `energy_field` (default `energy_in`), `power_field` (default `power_in`), `tstamp_field` (default the current time): the datasource fields (optional).
+- `energy_field` (default `energy_in`), `power_field` (default `power_in`), `timestamp_field` (default the current time): the datasource fields (optional).
 
 **Result**
 
@@ -156,7 +158,7 @@ The quarter-peak limit and the protection levels of the current balance mode.
   - any other mode: `peak_floor`.
 - The guard sits `guard_margin` below the limit and never below `peak_floor`.
 - Protection starts at `enter_ratio` of the guard and ends at `release_ratio` of it.
-- A missing or non-numeric setting counts as mode `manual_idle` and preset `peak_floor`.
+- A missing or non-numeric setting counts as mode `manual_idle` and preset `peak_floor`. A preset that is no number is logged as a warning, once for each value.
 
 **Result**
 
@@ -191,9 +193,9 @@ The expected PV power from the cloud forecast of a weather app (the `openmeteo` 
 - `current`: whether the forecast is current.
 - `source`: the forecast object, for rules that look ahead.
 
-## home_profile
+## aggregate
 
-Learns the home power per weekday and hour.
+Derives sensors from the measurements and totals them per hour and per day. It works on any unit: electricity, gas or water.
 
 **Inputs**
 
@@ -201,18 +203,47 @@ Learns the home power per weekday and hour.
 
 **Settings**
 
-- `home_device` (required).
-- `file` (required): JSON file inside the project root that restores and saves the profile (the shipped yaml uses `db_persistent/energy_profile.json`). An empty text keeps nothing.
-- `weeks` (8), `min_samples` (30).
+- `min_samples` (required): the intervals an hour needs to count. At a 5 s tick, 360 is half an hour.
+- `sensors` (required): name to its settings:
+  - `source`: a `device.field`.
+  - `plus`, `minus`: lists of `device.field` added or subtracted, for example `minus: [car.power_out]`.
+  - `per`: `hour`, `day` or a list of both. Without it only `now` is derived.
 
 **Behaviour**
 
-- The file is saved in a worker thread when an hour completed.
+- A field marked `cumulative` in the topology adds its difference over the interval (a drop is a reset); any other field adds its value times the hours of the interval. A result below 0 is 0.
+- An interval is left out when a term has no value or it is longer than 600 s.
+- A day is the sum of its completed hours.
+- Nothing is saved; the hour and day in progress start again after a restart.
 
 **Result**
 
-- `expected`: kW, or None while the slot has no data.
-- `source`: the profile object.
+One entry per sensor:
+
+- `now`: the rate of the last interval (kW for kWh meters), or None.
+- `last`: the last completed `hour` and `day` record (`start`, `amount`, `seconds`, `mean`).
+- `per`: the totalled periods; `week_profile` checks that it has `hour`.
+
+## week_profile
+
+Learns the expected value per weekday and hour of `aggregate` sensors.
+
+**Inputs**
+
+- `aggregate`. One input.
+
+**Settings**
+
+- `file` (required): JSON file inside the project root that restores and saves the profiles (the shipped yaml uses `db_persistent/energy_week_profile.json`). An empty text keeps nothing.
+- `sensors` (required): the `aggregate` sensor name to `{weeks: n}`, the weeks to average over. The sensor needs `hour` in its `per`.
+
+**Behaviour**
+
+- The mean of each newly completed hour is added to its weekday-hour slot. The file is saved in a worker thread then.
+
+**Result**
+
+One entry per sensor: `expected` (None while the slot has no data), `deviation` and `profile` (the profile object, for rules that look ahead).
 
 ## battery_plan
 
@@ -220,10 +251,11 @@ Projects the batteries over the next hours and adds the grid charging that lower
 
 **Inputs**
 
-- `measurements`, `home_profile`, `solar_forecast`, `current_tariff`. All four must be listed; the settings `measurements_input`, `profile_input`, `forecast_input`, `tariff_input` name them.
+- `measurements`, `week_profile`, `solar_forecast`, `current_tariff`. All four must be listed; the settings `measurements_input`, `profile_input`, `forecast_input`, `tariff_input` name them.
 
 **Settings**
 
+- `profile_sensor` (required): the `week_profile` sensor to use, for example `home_base`.
 - `hours` (24).
 - `efficiency` (0.9, above 0 up to 1).
 

@@ -9,10 +9,10 @@ Public API:
   - ``totalise(*, value=None, maxvalue=9007199254740990.0)``: running total of the input that wraps by subtracting ``maxvalue`` while it is exceeded
   - ``rolling_average(*, size, digits, value=None)``: the average of the most recent ``size`` inputs, rounded to ``digits``
   - ``aggregate_run(*, size=1, value=None, stop_type=StopType.ERROR)``: the tuple (total, minimum, maximum) of the most recent ``size`` samples
-  - ``aggregate_simple(*, value=None, flow=False, interval=0, fixed=True, clock=now_tstamp)``: the tuple (total, minimum, maximum) of the inputs within a time period
+  - ``aggregate_simple(*, value=None, flow=False, interval=0, fixed=True, clock=now_timestamp_int)``: the tuple (total, minimum, maximum) of the inputs within a time period
   - ``difference(*, size=2, value=None, stop_type=StopType.ERROR)``: the change of the rolling average between successive inputs
-  - ``derivate(*, size=2, value=None, stop_type=StopType.ERROR, clock=now_tstamp)``: the change of the rolling average per second
-  - ``predict(*, value=None, flow=False, interval=0, fixed=True, clock=now_tstamp)``: estimate the total at the end of a period from the latest value or rate
+  - ``derivate(*, size=2, value=None, stop_type=StopType.ERROR, clock=now_timestamp_int)``: the change of the rolling average per second
+  - ``predict(*, value=None, flow=False, interval=0, fixed=True, clock=now_timestamp_int)``: estimate the total at the end of a period from the latest value or rate
 
 Behavior:
 
@@ -34,7 +34,8 @@ import math
 from dataclasses import dataclass, field
 
 # OWN MODULES
-from core.utils_time import now_tstamp
+from core.utils_time import now_timestamp_int
+
 from .steps_base import PipelineState, StopType
 from .steps_common import Clock, get_input, get_number, period_start
 
@@ -233,7 +234,7 @@ class AggregateSimple:
   interval: int = 0
   flow: bool = False
   fixed: bool = True
-  clock: Clock = now_tstamp
+  clock: Clock = now_timestamp_int
   input: float | None = None
   period: int = 0
   previous_time: int = 0
@@ -267,7 +268,7 @@ class AggregateSimple:
     state.data = (self.total, self.minimum, self.maximum)
 
 
-def aggregate_simple(*, value: float | None = None, flow: bool = False, interval: int = 0, fixed: bool = True, clock: Clock = now_tstamp) -> AggregateSimple:
+def aggregate_simple(*, value: float | None = None, flow: bool = False, interval: int = 0, fixed: bool = True, clock: Clock = now_timestamp_int) -> AggregateSimple:
   """Create a period total, minimum, and maximum processor.
 
   Args:
@@ -357,7 +358,7 @@ class Derivate(Difference):
     previous_time: Timestamp of the previous input.
   """
 
-  clock: Clock = now_tstamp
+  clock: Clock = now_timestamp_int
   previous_time: int = 0
 
   def __call__(self, state: PipelineState, *, stop_type: StopType | None = None) -> None:
@@ -380,7 +381,7 @@ class Derivate(Difference):
     self.previous_time = current
 
 
-def derivate(*, size: int = 2, value: float | None = None, stop_type: StopType = StopType.ERROR, clock: Clock = now_tstamp) -> Derivate:
+def derivate(*, size: int = 2, value: float | None = None, stop_type: StopType = StopType.ERROR, clock: Clock = now_timestamp_int) -> Derivate:
   """Create a rolling-average derivative processor.
 
   Args:
@@ -415,7 +416,7 @@ class Predict:
   interval: int = 0
   flow: bool = False
   fixed: bool = True
-  clock: Clock = now_tstamp
+  clock: Clock = now_timestamp_int
   input: float | None = None
   previous_time: int = 0
   period: int = 0
@@ -446,7 +447,7 @@ class Predict:
     state.data = self.result
 
 
-def predict(*, value: float | None = None, flow: bool = False, interval: int = 0, fixed: bool = True, clock: Clock = now_tstamp) -> Predict:
+def predict(*, value: float | None = None, flow: bool = False, interval: int = 0, fixed: bool = True, clock: Clock = now_timestamp_int) -> Predict:
   """Create a period-end estimate processor.
 
   Args:

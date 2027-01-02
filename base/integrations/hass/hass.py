@@ -48,7 +48,7 @@ import websockets
 from core.backoff import Backoff
 from core.engine import Engine
 from core.entity_store import EntityStore, state_changed_data
-from core.utils_time import iso_time_age_sec
+from core.utils_time import timestamp_age_sec
 
 # =============================================================================
 # GLOBALS
@@ -253,14 +253,17 @@ class HomeAssistantClient(EntityStore):
         engine.link.fail(name, f"state is {state.get('state')}")
       else:
         expected = float(link["expect_every"])
-        age = iso_time_age_sec(state.get("last_updated")) if expected > 0 else None
+        age = timestamp_age_sec(state.get("last_updated")) if expected > 0 else None
         if age is not None and age > expected:
           engine.link.fail(name, f"no update for {round(age)} s")
         else:
           engine.link.ok(name)
 
   def _publish_monitor(self, _: Engine, snapshot: dict[str, Any]) -> None:
-    """Health hook: show the app, link and failed-app status in the monitor sensor; nothing is sent while disconnected."""
+    """Health hook: show the app, link and failed-app status in the monitor sensor; nothing is sent while disconnected.
+
+    Each link group becomes an attribute with its rows (``links`` unless a link sets another group) and a ``<group>_down`` count.
+    """
     if not self.connected:
       return
     apps = [
@@ -277,26 +280,25 @@ class HomeAssistantClient(EntityStore):
       }
       for row in snapshot["apps"]
     ]
-    links = [
-      {
-        "name": row["name"],
-        "state": row["status"],
-        "last_ok": row["last_ok"],
-        "ok": row["n_ok"],
-        "fail": row["n_fail"],
-        "reconn": row["reconnect"],
-        "retry": row["retry"],
-        "error": row["message"],
-      }
-      for row in snapshot["links"]
-    ]
-    attributes = {
-      "apps": apps,
-      "links": links,
-      "links_down": sum(1 for link in links if link["state"] != "ok"),
-      "failed_apps": snapshot["failed_apps"],
-      "monitor_interval": snapshot["interval"],
-    }
+    groups: dict[str, list[dict[str, Any]]] = {"links": []}
+    for row in snapshot["links"]:
+      groups.setdefault(row["group"], []).append(
+        {
+          "name": row["name"],
+          "state": row["status"],
+          "last_ok": row["last_ok"],
+          "ok": row["n_ok"],
+          "fail": row["n_fail"],
+          "reconn": row["reconnect"],
+          "retry": row["retry"],
+          "error": row["message"],
+        }
+      )
+    attributes: dict[str, Any] = {"apps": apps, **groups}
+    for group, rows in groups.items():
+      attributes[f"{group}_down"] = sum(1 for link in rows if link["state"] != "ok")
+    attributes["failed_apps"] = snapshot["failed_apps"]
+    attributes["monitor_interval"] = snapshot["interval"]
     self.set_state(self.monitor_sensor, "on" if snapshot["live"] else "off", attributes=attributes, replace=True)
 
   async def stop(self) -> None:

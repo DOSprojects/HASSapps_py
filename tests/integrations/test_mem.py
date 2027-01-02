@@ -41,8 +41,18 @@ class MemTests(unittest.TestCase):
     self.assertTrue(self.state.set_state("mem.clouds", payload))
     name, data = self.engine.events[0]
     self.assertEqual((name, data["new"], data["old"]), ("state_changed", payload, None))
-    self.assertTrue(EventBus._trigger_matches_event(TrigState("mem.clouds"), EngineEvent(name, data)))
-    self.assertFalse(EventBus._trigger_matches_event(TrigState("mem.other"), EngineEvent(name, data)))
+    bus = EventBus(SimpleNamespace(logger=SimpleNamespace(exception=lambda *args: None)))  # type: ignore[arg-type]
+    self.assertTrue(bus._trigger_matches_event("app", TrigState("mem.clouds"), EngineEvent(name, data)))
+    self.assertFalse(bus._trigger_matches_event("app", TrigState("mem.other"), EngineEvent(name, data)))
+
+  def test_raising_predicate_is_logged_and_does_not_match(self) -> None:
+    """A ``new`` predicate that raises is logged with the app and entity, and does not fire the callback."""
+    logged: list[tuple[Any, ...]] = []
+    bus = EventBus(SimpleNamespace(logger=SimpleNamespace(exception=lambda *args: logged.append(args))))  # type: ignore[arg-type]
+    event = EngineEvent("state_changed", {"entity": "mem.x", "new": "text"})
+    self.assertFalse(bus._trigger_matches_event("app", TrigState("mem.x", new=lambda value: value > 1), event))
+    self.assertEqual(len(logged), 1)
+    self.assertEqual(logged[0][1:3], ("app", "mem.x"))
 
   def test_unchanged_value_publishes_nothing_unless_forced(self) -> None:
     """The same value does not notify, ``force`` does."""

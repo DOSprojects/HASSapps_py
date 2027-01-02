@@ -131,7 +131,8 @@ class PipelineState:
 def section(state: PipelineState, *, log: bool = False, stop: StopType | None = None, logger: logging.Logger | None = None) -> Iterator[None]:
   """Run a group of processors and record its controlled outcome on the state.
 
-  Resets state.stop and message, then runs the body. A PipelineStop is recorded with its own stop type, or with ``stop`` when given. Any other exception is always recorded as ERROR, so real bugs stay visible even when ``stop`` is SILENT.
+  Resets state.stop and message, then runs the body. A PipelineStop is recorded with its own stop type, or with ``stop`` when given. Any other exception is always
+  recorded as ERROR, so real bugs stay visible even when ``stop`` is SILENT.
 
   Args:
     state: State whose stop and message are reset and then set from the outcome.

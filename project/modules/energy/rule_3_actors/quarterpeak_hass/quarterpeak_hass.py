@@ -97,6 +97,4 @@ class QuarterpeakHass(Rule):
       *(Entities(self.ctx.state).set_state(entity, value, attributes=attributes) for entity, value, attributes in sets),
       return_exceptions=True,
     )
-    for outcome in outcomes:
-      if isinstance(outcome, BaseException):
-        raise outcome
+    self._raise_failures(outcomes)

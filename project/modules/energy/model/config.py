@@ -249,6 +249,8 @@ class Config:
     if not isinstance(inputs, list) or not all(isinstance(item, str) for item in inputs):
       problems.append(f"{where}.input: must be a list of quantity names")
       inputs = []
+    elif len(set(inputs)) != len(inputs):
+      problems.append(f"{where}.input: a quantity is listed twice")
     provides = raw.get("provides")
     if provides is None:
       problems.append(f"{where}.provides: required")

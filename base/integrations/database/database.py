@@ -41,12 +41,12 @@ import logging
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
-from time import monotonic
 from typing import Any
 
 # OWN MODULES
 from core import Engine, ProjectStore
 from core.utils import shorten
+from core.utils_time import now_monotonic
 
 # =============================================================================
 # GLOBALS
@@ -210,15 +210,19 @@ class Database:
   async def _observe(self, operation: str, sql: str, call: Awaitable[Any]) -> Any:
     """Await one statement, then log it when it failed or was slow and report the link health."""
     logger = self._engine.integration_logger("database")
-    started = monotonic()
+    started = now_monotonic()
     try:
       result = await call
     except (DatabaseError, TimeoutError) as error:
       reason = str(error) or "timed out"
-      logger.warning("Database %s %s failed after %.2fs: %s | %s", self.name, operation, monotonic() - started, reason, shorten(sql))
+      logger.warning("Database %s %s failed after %.2fs: %s | %s", self.name, operation, now_monotonic() - started, reason, shorten(sql))
       self._engine.link.fail(self._link, reason[:300])
       raise
-    elapsed = monotonic() - started
+    except Exception as error:  # pylint: disable=broad-exception-caught
+      logger.exception("Database %s %s failed unexpectedly after %.2fs | %s",       self.name, operation, now_monotonic() - started, shorten(sql))
+      self._engine.link.fail(self._link, f"{type(error).__name__}: {error}"[:300])
+      raise
+    elapsed = now_monotonic() - started
     if elapsed > self._slow_query:
       logger.warning("Database %s %s took %.2fs: %s", self.name, operation, elapsed, shorten(sql))
     self._engine.link.ok(self._link)

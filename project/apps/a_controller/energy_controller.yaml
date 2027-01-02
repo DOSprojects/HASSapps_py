@@ -1,4 +1,4 @@
-# Settings of the energy_controller app. See doc/source/4_energy.
+﻿# Settings of the energy_controller app. See doc/source/4_energy.
 #
 # settings.tick_seconds: base tick of the controller clock. A rule with n_ticks takes part in every n_ticks-th tick.
 # calculators, arbitrators, actors: instance name to rule (the registered rule, default the name), mode (required), n_ticks or n_seconds (one of them, required), input, provides (required) and settings.
@@ -24,9 +24,9 @@ topology:
       datasource:
         power_in: sensor.dsmr_power_cons
         power_out: sensor.dsmr_power_prod
-        tstamp: sensor.dsmr_timestamp
-        energy_in: sensor.dsmr_elek_cons
-        energy_out: sensor.dsmr_elek_prod
+        timestamp: sensor.dsmr_timestamp
+        energy_in: {entity: sensor.dsmr_elek_cons, cumulative: true}
+        energy_out: {entity: sensor.dsmr_elek_prod, cumulative: true}
         tariff: sensor.dsmr_elek_sw_tariff
   inverter:
     solis:
@@ -93,7 +93,7 @@ topology:
     total:
       datasource:
         power_in: sensor.solis_home_power
-        energy_in: sensor.solis_home_energy_d
+        energy_in: {entity: sensor.solis_home_energy_d, cumulative: true}
     car:
       functions: [consumer, consumer_ctrl, consumer_surplus]
       datasource:
@@ -130,6 +130,27 @@ calculators:
     settings:
       grid_device: grid
       tariff_field: tariff
+  aggregate:
+    mode: on
+    n_ticks: 1
+    input: [measurements]
+    provides: aggregate
+    settings:
+      min_samples: 360
+      sensors:
+        home_base:
+          source: total.energy_in
+          minus: [car.power_out]
+          per: hour
+  week_profile:
+    mode: on
+    n_ticks: 1
+    input: [aggregate]
+    provides: week_profile
+    settings:
+      file: db_persistent/energy_week_profile.json
+      sensors:
+        home_base: {weeks: 8}
   solar_surplus:
     mode: on
     n_ticks: 1
@@ -140,25 +161,18 @@ calculators:
       grid_device: grid
   solar_forecast:
     mode: on
-    n_ticks: 1
+    n_ticks: 12
     provides: solar_forecast
     settings:
       clouds_entity: mem.clouds_forecast
-  home_profile:
-    mode: on
-    n_ticks: 1
-    input: [measurements]
-    provides: home_profile
-    settings:
-      home_device: total
-      file: db_persistent/energy_profile.json
   battery_plan:
     mode: on
     n_ticks: 1
-    input: [measurements, home_profile, solar_forecast, current_tariff]
+    input: [measurements, week_profile, solar_forecast, current_tariff]
     provides: battery_plan
     settings:
-      profile_input: home_profile
+      profile_input: week_profile
+      profile_sensor: home_base
       forecast_input: solar_forecast
       tariff_input: current_tariff
   cost:
@@ -200,7 +214,7 @@ calculators:
     provides: quarterpeak_grid
     settings:
       peak_device: grid
-      tstamp_field: tstamp
+      timestamp_field: timestamp
       energy_field: energy_in
       power_field: power_in
       run_entity: sensor.ems_quart_grid_run
@@ -301,9 +315,24 @@ actors:
       state_entity: sensor.ems_balance_state
   result_log:
     mode: on
-    n_ticks: 12
-    input: [measurements, current_tariff, solar_surplus, solar_forecast, quarterpeak_limit, quarterpeak_grid, quarterpeak_home, quarterpeak_guard, surplus_loads, grid_charge, plan_charge]
+    n_ticks: 120
+    input: [measurements, current_tariff, aggregate, week_profile, solar_surplus, solar_forecast, battery_plan, quarterpeak_limit, quarterpeak_grid, quarterpeak_home, quarterpeak_guard, surplus_loads, grid_charge, plan_charge]
     provides: result_log
     settings:
       file: db_persistent/energy_results.jsonl
       max_mb: 5
+      levels:
+        measurements: debug
+        current_tariff: debug
+        aggregate: debug
+        week_profile: debug
+        solar_surplus: debug
+        solar_forecast: debug
+        battery_plan: debug
+        quarterpeak_limit: debug
+        quarterpeak_grid: debug
+        quarterpeak_home: debug
+        quarterpeak_guard: debug
+        surplus_loads: debug
+        grid_charge: debug
+        plan_charge: debug

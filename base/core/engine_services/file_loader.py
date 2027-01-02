@@ -51,7 +51,7 @@ from typing import Any
 from ..app import App
 from ..config_file import load_yaml
 from ..engine import Engine
-from ..logging import parse_level
+from ..log_setup import parse_level
 from ..project_store import ProjectStore
 
 
@@ -89,7 +89,7 @@ async def load_app_files(engine: Engine, app_dir: str | Path, files: list[str]) 
 
 async def _load_app_file(engine: Engine, path: Path) -> list[App]:
   """Import one app file and register every App subclass it defines."""
-  if not path.is_file():
+  if not path.is_file():  # noqa: ASYNC240 - one stat at load time; the import below blocks as well
     raise FileNotFoundError(f"Configured app file does not exist: {path}")
   module = _import_module_from_file(path)
   app_types = [

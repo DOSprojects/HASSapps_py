@@ -53,6 +53,7 @@ Behavior:
   - Control is blocked while the balance mode is missing or ``manual_idle``.
   - A load is controllable when its ``functions`` list holds ``consumer_ctrl``.
     A battery and a solar device belong to the inverter named in their ``inverter`` key.
+  - A battery without a level (``cap_pct``) is left out of the discharge and logged once as a warning while the reading is missing.
   - All three inputs are required: the measurements, the ``quarterpeak_limit`` calculator
     and a ``quarterpeak_predict`` calculator that follows the grid.
     Without all inputs nothing is stored.
@@ -146,6 +147,7 @@ class QuarterpeakGuard(Rule):
     self._batteries: dict[str, tuple[str, float, float]] = {}
     self._solar: dict[str, list[str]] = {}
     self._loads: list[str] = []
+    self._unknown: set[str] = set()
     self._read_devices(where, problems)
     if problems:
       raise ValueError("; ".join(problems))
@@ -303,7 +305,13 @@ class QuarterpeakGuard(Rule):
     available = 0.0
     for battery, (owner, power_max, soc_min) in self._batteries.items():
       soc = values.get(battery, {}).get("cap_pct")
-      if owner == inverter and not (soc is not None and soc <= soc_min):
+      if soc is None:
+        if battery not in self._unknown:
+          self._unknown.add(battery)
+          self._logger.warning("%s: battery %s has no level (cap_pct), it is left out of the discharge", self.name, battery)
+      else:
+        self._unknown.discard(battery)
+      if owner == inverter and soc is not None and soc > soc_min:
         available += power_max
     reading = values.get(inverter, {})
     solar_output = sum(max(0.0, values.get(pv, {}).get("power_out", 0.0)) for pv in self._solar[inverter])

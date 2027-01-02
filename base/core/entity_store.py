@@ -37,7 +37,7 @@ from typing import Any
 
 
 # =============================================================================
-# STORE
+# STORE CLASS
 # =============================================================================
 class EntityStore:
   """Cache of entity records with lookups by entity ID and domain.
@@ -96,7 +96,7 @@ class EntityStore:
 
 
 # =============================================================================
-# EVENT
+# EVENT DATA FUNCTION
 # =============================================================================
 def state_changed_data(entity_id: str, old_state: dict[str, Any] | None, new_state: dict[str, Any] | None, metadata: dict[str, Any]) -> dict[str, Any]:
   """Build the payload of a ``state_changed`` event, the same for every backend.

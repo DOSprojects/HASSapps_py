@@ -38,7 +38,7 @@ from typing import Any
 # OWN MODULES
 from ..app import App
 from ..config_file import app_yaml_path, load_yaml
-from ..logging import apply_log_levels, parse_level, read_log_levels
+from ..log_setup import apply_log_levels, parse_level, read_log_levels
 from .runtime import Runtime
 
 ReloadApp = Callable[..., Awaitable[App]]
@@ -59,6 +59,7 @@ class ReloadSupervisor:
     _load_app_files (LoadAppFiles): Internal. Coroutine function ``(app_dir, files)`` that loads and registers app files.
     _task (asyncio.Task[None] | None): Internal. Watch task; None when not running.
     _app_times (dict[str, tuple[float, float | None]]): Internal. Last seen modification times of the app file and its YAML file per app.
+    _unreadable (set[str]): Internal. Apps whose file could not be checked; each is warned about once until it can be read again.
     _config_time (float | None): Internal. Last seen modification time of runtime.yaml for the apps list; None before the first check.
     _levels_time (float | None): Internal. Last seen modification time of runtime.yaml for the log levels.
   """
@@ -81,6 +82,7 @@ class ReloadSupervisor:
     self._load_app_files = load_app_files
     self._task: asyncio.Task[None] | None = None
     self._app_times: dict[str, tuple[float, float | None]] = {}
+    self._unreadable: set[str] = set()
     self._config_time: float | None = None
     self._levels_time: float | None = None
 
@@ -114,7 +116,7 @@ class ReloadSupervisor:
     """
     try:
       yaml_modified: float | None = app_yaml_path(file).stat().st_mtime
-    except OSError:
+    except FileNotFoundError:
       yaml_modified = None
     return file.stat().st_mtime, yaml_modified
 
@@ -193,8 +195,12 @@ class ReloadSupervisor:
         path = Path(filename)
         try:
           modified = await asyncio.to_thread(self.app_modified, path)
-        except OSError:
+        except OSError as error:
+          if name not in self._unreadable:
+            self._unreadable.add(name)
+            runtime.logger.warning("Cannot check app file %s of %s for changes: %s", path, name, error)
           continue
+        self._unreadable.discard(name)
         previous = self._app_times.setdefault(name, modified)
         if modified != previous:
           try:

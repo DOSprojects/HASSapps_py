@@ -11,6 +11,7 @@ Public API:
 
       {
         "values": {device id: {field: number}},
+        "cumulative": {device id: {field: true or false}},
         "settings": {name: text},
       }
 
@@ -18,6 +19,8 @@ Public API:
       for example ``values["grid"]["power_in"]`` in kW.
       A field that is unavailable or older than ``max_age_seconds`` is absent,
       so a reader must treat a missing field as unknown.
+    - ``cumulative``: for each topology device whether each datasource field is a meter that only grows (``cumulative: true`` in the topology),
+      so a reader knows whether a number is a running total or a reading.
     - ``settings``: for each entity of ``entities`` its state as lower-case text,
       for example ``{"mode": "manual_idle"}``.
       A rule reads the snapshot of the tick,
@@ -112,7 +115,9 @@ class ReadMeasurements(Rule):
         # Each field is read with the reader of its type: a number, a switch (1 or 0) or a timestamp (Unix time).
         reader = getattr(client, self._READERS[self._model.field_type(field)])
         value = reader(entity, max_age=self._max_seconds, now=self._at)
-        if value is not None:
+        if value is None:
+          self._logger.debug("%s.%s: %s has no usable value (unknown, unreadable or older than %s s)", device, field, entity, self._max_seconds)
+        else:
           fields[field] = float(value)
       if fields:
         values[device] = fields
@@ -124,4 +129,5 @@ class ReadMeasurements(Rule):
       if text is not None:
         settings[name] = text
     # Store the collected values and settings as the result of this tick.
-    self._store_result({"values": values, "settings": settings})
+    cumulative = {device: dict(info["cumulative"]) for device, info in self._model.devices.items()}
+    self._store_result({"values": values, "cumulative": cumulative, "settings": settings})

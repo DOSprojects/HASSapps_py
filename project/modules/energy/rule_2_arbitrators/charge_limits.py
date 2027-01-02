@@ -10,6 +10,7 @@ Public API:
 
 Behavior:
 
+  - A battery without a level (``cap_pct``) is left out of the available charge and logged once as a warning while the reading is missing.
   - A battery and a solar device belong to the inverter named in their ``inverter`` key.
     The inverter needs ``power_in_max``, the battery ``power_in_max`` and ``cap_pct_max``.
   - Readings are the ``values`` of the ``measurements`` result.
@@ -21,6 +22,7 @@ Behavior:
 # STANDARD LIBRARY
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 # OWN MODULES
@@ -43,14 +45,18 @@ class ChargeLimits:
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Configuration and initialization
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  def __init__(self, model: EnergyModel, where: str, problems: list[str]) -> None:
+  def __init__(self, model: EnergyModel, where: str, problems: list[str], logger: logging.Logger) -> None:
     """Read the limits of the topology; a missing or invalid limit is recorded in ``problems``.
 
     Args:
       model: The topology model.
       where: Path of the value used in problem messages.
       problems: The problems to keep.
+      logger: Log of the rule, used to warn about a battery without a level.
     """
+    self._where = where
+    self._logger = logger
+    self._unknown: set[str] = set()
     self.in_max: dict[str, float] = {}
     self.batteries: dict[str, tuple[str, float, float]] = {}
     for device, info in model.devices.items():
@@ -115,8 +121,8 @@ class ChargeLimits:
     charging = self.charging(values, inverter)
     available = 0.0
     for battery, (owner, power_max, soc_max) in self.batteries.items():
-      soc = values.get(battery, {}).get("cap_pct")
-      if owner == inverter and not (soc is not None and soc >= soc_max):
+      soc = self._level(values, battery)
+      if owner == inverter and soc is not None and soc < soc_max:
         available += power_max
     reading = values.get(inverter, {})
     power_in = max(0.0, reading["power_in"]) if "power_in" in reading else charging
@@ -125,6 +131,23 @@ class ChargeLimits:
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Local helper methods
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  def _level(self, values: dict[str, dict[str, float]], battery: str) -> float | None:
+    """Return the level of a battery in percent, and warn once while the reading is missing.
+
+    Args:
+      values: Readings per device name.
+      battery: Battery name.
+
+    Returns:
+      float | None: The level, or None when there is no reading.
+    """
+    soc = values.get(battery, {}).get("cap_pct")
+    if soc is not None:
+      self._unknown.discard(battery)
+    elif battery not in self._unknown:
+      self._unknown.add(battery)
+      self._logger.warning("%s: battery %s has no level (cap_pct), it is left out of the charge", self._where, battery)
+    return soc
   @staticmethod
   def _battery_in(values: dict[str, dict[str, float]], battery: str) -> float:
     """Return the charge of a battery in kW.

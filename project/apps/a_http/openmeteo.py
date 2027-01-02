@@ -216,16 +216,24 @@ class AppOpenMeteo(App):
     labels, clouds = (hourly.get("time"), hourly.get("cloud_cover")) if isinstance(hourly, dict) else (None, None)
     stamps: list[int] = []
     values: list[float] = []
+    truncated = ""
     if isinstance(labels, list) and isinstance(clouds, list):
-      for label, cloud in zip(labels, clouds, strict=False):
+      for index, (label, cloud) in enumerate(zip(labels, clouds, strict=False)):
         try:
           stamp = int(datetime.strptime(label, "%Y-%m-%dT%H:%M").replace(tzinfo=UTC).timestamp())
         except (TypeError, ValueError):
+          truncated = f"bad time label {label!r} at index {index}"
           break
-        if not is_number(cloud) or (stamps and stamp - stamps[-1] != 3600):
+        if not is_number(cloud):
+          truncated = f"cloud cover {cloud!r} at index {index} is no number"
+          break
+        if stamps and stamp - stamps[-1] != 3600:
+          truncated = f"gap in the time labels at index {index} ({label!r})"
           break
         stamps.append(stamp)
         values.append(cloud)
+    if stamps and truncated:
+      self.logger.warning("Open-Meteo hourly clouds cut to %d hours: %s", len(stamps), truncated)
     if not stamps:
       self.logger.warning("Open-Meteo answer has no usable hourly clouds; forecast not stored")
       return

@@ -62,6 +62,7 @@ from typing import Any
 
 # OWN MODULES
 from core import App, AppConfig, TrigEvent, TrigEvery, TrigState
+from core.utils import split_command
 from integrations.modbus import Connection
 from integrations.modbus import steps as modbus_steps
 from modules.steps import steps_base, steps_buffer, steps_conversion, steps_entities
@@ -268,29 +269,26 @@ class AppEnovates(App):
   async def on_command(self, data: dict[str, Any]) -> None:
     """Write the setpoint for a command ``name:value`` and read the setpoint sensors again.
 
-    The command is ``set_c_cur:16`` in A or ``set_c_pwr:3.7`` in kW; the setpoint is written in mA. Unknown names are ignored, values that are no
-    number or out of range are logged.
+    The command is ``set_c_cur:16`` in A or ``set_c_pwr:3.7`` in kW; the setpoint is written in mA. An empty, ``unknown`` or ``unavailable`` state is ignored.
 
     Args:
       data: State change of the command entity; ``new`` holds the command text.
+
+    Raises:
+      ValueError: The command is malformed, its name is unknown, or its value is no finite number or out of range.
     """
-    command = data.get("new")
-    if not isinstance(command, str) or ":" not in command:
+    command = split_command(data.get("new"))
+    if command is None:
       return
-    name, text = command.split(":", 1)
+    name, text = command
     if name not in ("set_c_pwr", "set_c_cur"):
-      return
-    try:
-      value = float(text.strip())
-    except ValueError:
-      value = math.nan
+      raise ValueError(f"unknown Enovates command: {name!r}")
+    value = float(text.strip())
     if not math.isfinite(value):
-      self.logger.error("Enovates command %s: value is no number", command)
-      return
+      raise ValueError(f"Enovates command {name}: value is no finite number: {text!r}")
     milliamps = math.floor(value * 1_000_000 / VOLTAGE) if name == "set_c_pwr" else int(value * 1000)
     if not 0 <= milliamps <= 0xFFFF:
-      self.logger.error("Enovates command %s: %s mA is out of range", command, milliamps)
-      return
+      raise ValueError(f"Enovates command {name}: {milliamps} mA is out of range")
     self.logger.info("Enovates %s: write %s = %s mA", name, text, milliamps)
     await self._write_setpoint(milliamps, "enovates_command")
 
@@ -370,6 +368,6 @@ class AppEnovates(App):
 
   def _publish_timestamp(self) -> None:
     """Publish the timestamp and refresh sensors."""
-    state = steps_base.PipelineState.init_pipeline(self, self.ctx.store.local_time.iso(), trigger="timestamp")
+    state = steps_base.PipelineState.init_pipeline(self, self.ctx.store.local_time.now_iso(), trigger="timestamp")
     with steps_base.section(state, log=True):
       steps_entities.set_timestamp(state, prefix=f"sensor.{self.ctx.config.monitor_prefix}")

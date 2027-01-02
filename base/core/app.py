@@ -19,7 +19,7 @@ Public API:
     - ``delete_handle(key)``: cancel and remove one trigger; an unknown key is ignored
     - ``delete_all_handles()``: cancel every trigger of the app
     - ``heartbeat()``: tell the health supervisor that the app is alive
-    - ``logger``: the logger of the app, a plain named logger when the engine attached none
+    - ``logger``: the logger of the app; a child of the engine logger (``main.log``) when the engine attached none
     - ``entities``: the ``Entities`` router for reading and writing entity states in any backend
     - ``hass``: the Home Assistant client from the app state for calls that only Home Assistant has (services, events); raises ``RuntimeError`` when that integration is not configured
 
@@ -164,9 +164,9 @@ class App:
     """Return the logger of this app.
 
     Returns:
-      logging.Logger: The logger attached by the engine, or a plain logger named after the app when none is attached.
+      logging.Logger: The logger attached by the engine, or, when none is attached, a child of the engine logger (``main.log``) named after the app.
     """
-    return logging.getLogger(self.ctx.name) if self.ctx.logger is None else self.ctx.logger
+    return logging.getLogger(f"hassapps.engine.app.{self.ctx.name}") if self.ctx.logger is None else self.ctx.logger
 
   @property
   def entities(self) -> Entities:
@@ -262,7 +262,10 @@ class App:
       try:
         self.delete_handle(key)
       except Exception as error:  # pylint: disable=broad-exception-caught
-        first_error = first_error or error
+        if first_error is None:
+          first_error = error
+        else:
+          self.logger.error("Cancelling trigger %s failed: %s: %s", key, type(error).__name__, error)
     if first_error is not None:
       raise first_error
 

@@ -105,14 +105,13 @@ logs:
   log_main: main.log
   log_health: health.log
   log_runtime: runtime.log
-  log_runtime_level: INFO
   log_size: 1048576
   log_generations: 2
-  libraries:
+  external_libraries:
     pymodbus: {integration: modbus}
 ```
 
-`log_size` is a number of bytes or a string such as `"1MB"`. App configuration can override these values per app. `log_runtime` is the runtime log. It holds one `key=value` line for each callback that failed, was slow or was dropped. At `log_levels.runtime: DEBUG` it holds one line for every callback (see below). The `libraries` entry routes a third-party logger to the log of an integration; a change to this section needs a restart.
+`log_size` is a number of bytes or a string such as `"1MB"`. App configuration can override these values per app. `log_runtime` is the runtime log. It holds one `key=value` line for each callback that failed, was slow or was dropped. At `log_levels.runtime: DEBUG` it holds one line for every callback (see below). The `external_libraries` entry routes a third-party logger to the log of an integration; a change to this section needs a restart. Levels are not set here: the old `log_level`, `log_integration_level`, `log_runtime_level` and `level` keys raise an error at startup.
 
 ### Log levels
 

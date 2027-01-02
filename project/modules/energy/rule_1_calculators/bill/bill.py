@@ -140,8 +140,8 @@ class Bill(Rule):
     if problems:
       raise ValueError("; ".join(problems))
     self._day = ""
-    self._electricity = dict.fromkeys(ELECTRICITY_KEYS, 0.0)
-    self._gas_totals = dict.fromkeys(GAS_KEYS, 0.0)
+    self._electricity: dict[str, float] = dict.fromkeys(ELECTRICITY_KEYS, 0.0)
+    self._gas_totals: dict[str, float] = dict.fromkeys(GAS_KEYS, 0.0)
     self._last_gas: float | None = None
     self._last_at: float | None = None
     self._saved = 0.0
@@ -159,7 +159,7 @@ class Bill(Rule):
     """
     (measured,) = self._read_inputs_or_stop(self.config.input[0])
     at = float(self._at)
-    moment = self.ctx.store.local_time.tstamp_to_dt(at)
+    moment = self.ctx.store.local_time.timestamp_to_datetime(at)
     day = moment.strftime("%Y-%m-%d")
     if day != self._day:
       self._day = day
@@ -213,7 +213,10 @@ class Bill(Rule):
     if reading is None:
       return
     previous, self._last_gas = self._last_gas, reading
-    if previous is None or reading < previous:
+    if previous is not None and reading < previous:
+      self._logger.warning("%s: the gas meter went back from %s to %s; that span is not counted", self.name, previous, reading)
+      return
+    if previous is None:
       return
     cubic = reading - previous
     kwh = cubic * kwh_per_m3

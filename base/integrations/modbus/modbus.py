@@ -25,10 +25,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
+
+# OWN MODULES
+from core.utils_time import now_monotonic
 
 # THIRD PARTY
 from pymodbus.client import AsyncModbusTcpClient
@@ -285,9 +287,9 @@ class Connection:
     except TimeoutError as error:
       raise ModbusError("timed out waiting for the connection") from error
     try:
-      if time.monotonic() < self._retry_at:
+      if now_monotonic() < self._retry_at:
         raise ModbusError("waiting before the next connection attempt")
-      pause = self._last_end + self.request_gap - time.monotonic()
+      pause = self._last_end + self.request_gap - now_monotonic()
       if pause > 0:
         await asyncio.sleep(pause)
       last: ModbusError | None = None
@@ -305,7 +307,7 @@ class Connection:
         if self._down:
           self._down = False
           _LOGGER.info("Modbus %s:%d is reachable again", self.host, self.port)
-        if self.retry_stable == 0 or time.monotonic() - self._up_since >= self.retry_stable:
+        if self.retry_stable == 0 or now_monotonic() - self._up_since >= self.retry_stable:
           self._backoff = self.retry
           self._up_since = 0
         if self.reconnect_each_request:
@@ -317,14 +319,14 @@ class Connection:
         self._down = True
         _LOGGER.warning("Modbus %s:%d unreachable: %s; later failures are not logged until it recovers", self.host, self.port, last)
       if self._fails >= self.fail_after and not self.reconnect_each_request:
-        self._retry_at = time.monotonic() + self._backoff
+        self._retry_at = now_monotonic() + self._backoff
         self._backoff = min(self.retry_max, self._backoff * 2)
       raise last or ModbusError("Modbus request failed")
     except asyncio.CancelledError:
       self._drop()
       raise
     finally:
-      self._last_end = time.monotonic()
+      self._last_end = now_monotonic()
       self._lock.release()
 
   async def _attempt(self, operation: Callable[[AsyncModbusTcpClient], Awaitable[Any]]) -> Any:

@@ -129,7 +129,7 @@ class DeviceCommands(Rule):
         "ts": int(self._at),
       }
       if self.config.observe:
-        self._logger.debug("%s: observe: set_state %s %s %s", self.name, self._entity, f"{self.config.input[0]}:{decision['reason']}", attributes)
+        self._logger.info("%s: observe: set_state %s %s %s", self.name, self._entity, f"{self.config.input[0]}:{decision['reason']}", attributes)
       else:
         await Entities(self.ctx.state).set_state(self._entity, f"{self.config.input[0]}:{decision['reason']}", attributes=attributes)
 

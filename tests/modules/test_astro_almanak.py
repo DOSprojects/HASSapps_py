@@ -26,7 +26,7 @@ _spec.loader.exec_module(astro)
 
 BRUSSELS = ZoneInfo("Europe/Brussels")
 LOCAL = LocalTime(BRUSSELS)
-NO_DATE = LOCAL.timestr_to_dt("2000-01-01 00:00:00", astro.COMMAND_FORMAT)
+NO_DATE = LOCAL.timestr_to_datetime("2000-01-01 00:00:00", astro.COMMAND_FORMAT)
 
 
 class FakeHass:
@@ -100,11 +100,14 @@ class AstroAlmanakTests(unittest.TestCase):
     self.assertEqual(len(attrs["moon_p"]["list"]), 8)
     self.assertGreater(attrs["pos"][0]["altitude"], 50)
 
-  def test_command_ignores_invalid_values(self) -> None:
-    """Verify a non-date command and a missing value publish nothing."""
+  def test_command_ignores_empty_and_rejects_invalid_values(self) -> None:
+    """Verify an empty state publishes nothing and a non-date command raises."""
     app, hass = _app()
-    astro.AppAstroAlmanak.on_astro_command(app, {"new": "unknown"})
-    astro.AppAstroAlmanak.on_astro_command(app, {"new": None})
+    for command in ("unavailable", "", None):
+      astro.AppAstroAlmanak.on_astro_command(app, {"new": command})
+    for command in ("not a date", 5):
+      with self.assertRaises(ValueError):
+        astro.AppAstroAlmanak.on_astro_command(app, {"new": command})
     self.assertEqual(hass.states, {})
     self.assertEqual(app.ctx.state["input_time"], NO_DATE)
 

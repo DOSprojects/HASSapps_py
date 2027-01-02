@@ -10,8 +10,8 @@ Public API:
   - ``to_float(state, *, digits, value=None, stop_type=StopType.ERROR)``: convert to a float rounded to ``digits`` decimals
   - ``float_scale(state, *, scale, digits, value=None, stop_type=StopType.ERROR)``: multiply by ``scale`` and round
   - ``float_o_scale(state, *, offset1, scale, offset2, digits, value=None, stop_type=StopType.ERROR)``: compute ``(input + offset1) * scale + offset2`` and round
-  - ``timestr_to_tstamp(state, *, pattern, offset=0, value=None, stop_type=StopType.ERROR)``: parse a time string with a ``strptime`` ``pattern`` into a Unix timestamp
-  - ``tstamp_to_timestr(state, *, offset=0, value=None, stop_type=StopType.ERROR)``: format a Unix timestamp as an ISO 8601 string with milliseconds
+  - ``timestr_to_timestamp(state, *, pattern, offset=0, value=None, stop_type=StopType.ERROR)``: parse a time string with a ``strptime`` ``pattern`` into a Unix timestamp
+  - ``timestamp_to_timestr(state, *, offset=0, value=None, stop_type=StopType.ERROR)``: format a Unix timestamp as an ISO 8601 string with milliseconds
 
 Behavior:
 
@@ -132,7 +132,7 @@ def float_o_scale(state: PipelineState, *, offset1: float, scale: float, offset2
   _set_float(state, state.data if value is None else value, scale, offset1, digits, "float_o_scale", stop_type, offset2)
 
 
-def timestr_to_tstamp(state: PipelineState, *, pattern: str, offset: float = 0, value: Any = None, stop_type: StopType = StopType.ERROR) -> None:
+def timestr_to_timestamp(state: PipelineState, *, pattern: str, offset: float = 0, value: Any = None, stop_type: StopType = StopType.ERROR) -> None:
   """Parse a time string into a Unix timestamp.
 
   The string is read as a time at a fixed UTC offset, not as a time zone, so daylight saving is not applied.
@@ -152,10 +152,10 @@ def timestr_to_tstamp(state: PipelineState, *, pattern: str, offset: float = 0, 
     parsed = datetime.datetime.strptime(str(source), pattern)
     state.data = parsed.replace(tzinfo=datetime.timezone(datetime.timedelta(seconds=offset))).timestamp()
   except (TypeError, ValueError, OverflowError):
-    raise PipelineStop(f"timestr_to_tstamp conversion failed, value={source!r}, pattern={pattern!r}", stop_type) from None
+    raise PipelineStop(f"timestr_to_timestamp conversion failed, value={source!r}, pattern={pattern!r}", stop_type) from None
 
 
-def tstamp_to_timestr(state: PipelineState, *, offset: float = 0, value: Any = None, stop_type: StopType = StopType.ERROR) -> None:
+def timestamp_to_timestr(state: PipelineState, *, offset: float = 0, value: Any = None, stop_type: StopType = StopType.ERROR) -> None:
   """Format a Unix timestamp as an ISO 8601 string with milliseconds.
 
   Args:
@@ -177,7 +177,7 @@ def tstamp_to_timestr(state: PipelineState, *, offset: float = 0, value: Any = N
     parsed = datetime.datetime.fromtimestamp(timestamp, timezone)
     state.data = parsed.isoformat(timespec="milliseconds")
   except (TypeError, ValueError, OverflowError, OSError):
-    raise PipelineStop(f"tstamp_to_timestr conversion failed, value={source!r}", stop_type) from None
+    raise PipelineStop(f"timestamp_to_timestr conversion failed, value={source!r}", stop_type) from None
 
 
 # =============================================================================

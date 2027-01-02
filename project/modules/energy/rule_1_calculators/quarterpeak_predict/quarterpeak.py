@@ -69,7 +69,7 @@ class QuarterPeak:
   Attributes:
     inp_power: Metric key for the instantaneous power reading.
     inp_energy: Metric key for the cumulative energy reading, in kWh.
-    inp_tstamp: Metric key for the reading timestamp, or ``time`` for the current time.
+    inp_timestamp: Metric key for the reading timestamp, or ``time`` for the current time.
     out_run: Output entity for running energy.
     out_predict: Output entity for the current prediction.
     out_predict_prev: Output entity for the previous quarter prediction.
@@ -94,7 +94,7 @@ class QuarterPeak:
 
   inp_power: str
   inp_energy: str
-  inp_tstamp: str
+  inp_timestamp: str
   out_run: str
   out_predict: str
   out_predict_prev: str
@@ -131,7 +131,7 @@ class QuarterPeak:
     """
     if self.inp_energy not in values:
       return False
-    sample_ts = now if self.inp_tstamp == "time" else values.get(self.inp_tstamp)
+    sample_ts = now if self.inp_timestamp == "time" else values.get(self.inp_timestamp)
     if sample_ts is None:
       return False
     energy = float(values[self.inp_energy])

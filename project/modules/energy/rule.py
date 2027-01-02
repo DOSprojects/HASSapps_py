@@ -107,6 +107,7 @@ class Rule:
     self._pipeline = PipelineState({}, trigger=config.name)
     self.event: str | None = None
     self.entity: str | None = None
+    store.add_reporter(config.provides, self.snapshot)
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Public methods
@@ -137,11 +138,23 @@ class Rule:
     if inspect.isawaitable(outcome):
       await outcome
 
-  def on_event(self, data: dict[str, Any]) -> None:
-    """    Handle the named event (see ``event``) or the new value of the state tag (see ``entity``) the rule listens to; a rule that sets one overrides this.
+  def snapshot(self, level: str = "info") -> dict[str, Any] | None:
+    """Return what the rule reports to ``result_log``: its latest result as stored. A rule overrides this to report more useful or less bulky data.
 
     Args:
-          data: Event payload, or the new value of the tag.
+      level: ``info`` for the normal report, ``debug`` for the report with internal data.
+
+    Returns:
+      dict[str, Any] | None: The report, or None when the rule has produced no result.
+    """
+    result = self._store.get(self.config.provides)
+    return None if result is None else result.value
+
+  def on_event(self, data: dict[str, Any]) -> None:
+    """Handle the named event (see ``event``) or the new value of the state tag (see ``entity``) the rule listens to; a rule that sets one overrides this.
+
+    Args:
+      data: Event payload, or the new value of the tag.
 
     Raises:
       NotImplementedError: The rule does not override this method.
@@ -155,6 +168,21 @@ class Rule:
   def _logger(self) -> logging.Logger:
     """Logger of the controller app."""
     return logging.getLogger(self.ctx.name) if self.ctx.logger is None else self.ctx.logger
+
+  def _raise_failures(self, outcomes: Iterable[Any]) -> None:
+    """Log every failed outcome of a ``gather(..., return_exceptions=True)`` and raise the first.
+
+    Args:
+      outcomes: Results of the gathered calls.
+
+    Raises:
+      BaseException: The first failed outcome.
+    """
+    failed = [outcome for outcome in outcomes if isinstance(outcome, BaseException)]
+    for outcome in failed[1:]:
+      self._logger.error("%s: write failed: %r", self.name, outcome)
+    if failed:
+      raise failed[0]
 
   def _run(self, state: PipelineState) -> Any:
     """Run one tick as a step. The tick is ``self._tick`` at ``self._at``; ``state.data`` holds the results of the tick so far, by quantity. A rule overrides

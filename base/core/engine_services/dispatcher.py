@@ -41,7 +41,6 @@ import asyncio
 import datetime as dt
 import inspect
 import logging
-import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import Any
@@ -51,6 +50,7 @@ from ..app import App
 from ..health import StopType
 from ..triggers import Callback, TrigAfter, TrigAt, TrigDaily, TrigEvent, TrigEvery, Trigger, TrigState, TrigTask
 from ..utils import log_value
+from ..utils_time import now_monotonic
 from .event_bus import EventBus
 from .runtime import Runtime
 
@@ -106,7 +106,7 @@ class Dispatcher:
       )
       return
     self._pending[app_name] = pending + 1
-    task = asyncio.create_task(self._run_callback(app_name, callback, data, pending + 1, time.monotonic()))
+    task = asyncio.create_task(self._run_callback(app_name, callback, data, pending + 1, now_monotonic()))
     self._tasks.add(task)
 
     def finished(done: asyncio.Task[None]) -> None:
@@ -218,7 +218,7 @@ class Dispatcher:
     async with context.app_lock:
       if not context.active:
         return
-      started = time.monotonic()
+      started = now_monotonic()
       name = self._callback_label(app_name, callback)
       backlog = f" queued={queued} wait={(started - scheduled) * 1000:.0f}" if queued > 1 and scheduled is not None else ""
       try:
@@ -228,7 +228,7 @@ class Dispatcher:
           loop = asyncio.get_running_loop()
           await loop.run_in_executor(self._executor, partial(callback, entry.app, data))
         entry.stats.record_callback_result(self._callback_name(callback), StopType.OK)
-        elapsed = (time.monotonic() - started) * 1000
+        elapsed = (now_monotonic() - started) * 1000
         slow = runtime.settings.slow_callback_ms()
         is_slow = slow > 0 and elapsed >= slow
         runtime.run_logger.log(
@@ -239,7 +239,7 @@ class Dispatcher:
         runtime.run_logger.log(
           logging.WARNING if stop_type == StopType.ERROR else logging.DEBUG,
           "callback app=%s cb=%s status=%s ms=%.0f%s error=%s",
-          app_name, name, "failed" if stop_type == StopType.ERROR else stop_type.value, (time.monotonic() - started) * 1000, backlog,
+          app_name, name, "failed" if stop_type == StopType.ERROR else stop_type.value, (now_monotonic() - started) * 1000, backlog,
           log_value(f"{type(error).__name__}: {error}" if str(error) else type(error).__name__),
         )
         entry.stats.record_callback_result(self._callback_name(callback), stop_type)
@@ -317,15 +317,34 @@ class Dispatcher:
     if isinstance(trigger, (TrigEvent, TrigState)):
       return self.bus.add_listener(app.ctx.name, trigger, callback)
     if isinstance(trigger, TrigEvery):
-      return asyncio.create_task(self._run_repeating(app, trigger, callback))
+      return self._watch(asyncio.create_task(self._run_repeating(app, trigger, callback)), app)
     if isinstance(trigger, TrigAfter):
-      return asyncio.create_task(self._run_once(app, trigger, callback))
+      return self._watch(asyncio.create_task(self._run_once(app, trigger, callback)), app)
     if isinstance(trigger, (TrigAt, TrigDaily)):
-      return asyncio.create_task(self._run_scheduled(app, trigger, callback))
+      return self._watch(asyncio.create_task(self._run_scheduled(app, trigger, callback)), app)
     if isinstance(trigger, TrigTask):
       cancel = asyncio.Event()
       return cancel, asyncio.create_task(self._run_task(app, callback, cancel))
     raise TypeError(f"Unsupported trigger: {type(trigger).__name__}")
+
+  def _watch(self, task: asyncio.Task[None], app: App) -> asyncio.Task[None]:
+    """Log an exception that ends a timer task, so the timer does not stop without a trace.
+
+    Args:
+      task: Timer task of one trigger.
+      app: Application that owns the trigger.
+
+    Returns:
+      asyncio.Task[None]: The same task.
+    """
+
+    def done(finished: asyncio.Task[None]) -> None:
+      """Log the exception of a finished timer task."""
+      if not finished.cancelled() and (error := finished.exception()) is not None:
+        self.runtime.logger.error("Timer of app %s stopped: %s: %s", app.ctx.name, type(error).__name__, error, exc_info=error)
+
+    task.add_done_callback(done)
+    return task
 
   async def _run_repeating(self, app: App, trigger: TrigEvery, callback: Callback) -> None:
     """Wait for the initial delay and enqueue a callback at each interval.
@@ -368,6 +387,7 @@ class Dispatcher:
         target = trigger.when.replace(tzinfo=local_zone) if trigger.when.tzinfo is None else trigger.when.astimezone(local_zone)
         delay = (target - now).total_seconds()
         if delay < 0:
+          (app.ctx.logger or self.runtime.logger).warning("TrigAt for %s is in the past and will not fire: %s", app.ctx.name, target.isoformat())
           return
       else:
         candidate = now.replace(hour=trigger.time.hour, minute=trigger.time.minute, second=trigger.time.second, microsecond=trigger.time.microsecond)
@@ -393,6 +413,9 @@ class Dispatcher:
       await self._invoke_callback(app, callback, data)
     except asyncio.CancelledError:
       return
+    except Exception:  # pylint: disable=broad-exception-caught
+      (app.ctx.logger or self.runtime.logger).exception("Task callback failed")
+      self.runtime.run_logger.warning("callback app=%s cb=%s status=failed task=1", app.ctx.name, self._callback_name(callback))
 
   async def _invoke_callback(self, app: App, callback: Callback, data: dict[str, Any]) -> None:
     """Invoke a callback asynchronously or in the shared executor when it is synchronous.

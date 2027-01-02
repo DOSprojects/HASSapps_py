@@ -101,7 +101,7 @@ class ReadPrices(Rule):
       state: Run state of the current pipeline tick.
     """
     record = Entities(self.ctx.state).get_state(self._entity)
-    day = self.ctx.store.local_time.tstamp_to_dt(self._at).strftime("%Y-%m-%d")
+    day = self.ctx.store.local_time.timestamp_to_datetime(self._at).strftime("%Y-%m-%d")
     updated = record.get("last_updated") if record else None
     if updated is None or self._key != (day, updated):
       self._prices = None

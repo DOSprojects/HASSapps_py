@@ -54,7 +54,9 @@ The sequencer creates one `PipelineState` per tick and gives it to every rule th
 
 ## Handling a stop or an error
 
-A rule that cannot do its work says so by raising `PipelineStop` with a stop type, or the rule has a bug and raises another exception. The sequencer handles it for that rule only; the tick goes on with the next rule, and the failed rule keeps its previous result, which then ages.
+A rule that cannot do its work says so by raising `PipelineStop` with a stop type, or the rule has a bug and raises another exception. The sequencer handles it for that rule only; the tick goes on with the next rule, and the failed rule keeps its previous result, which then ages. A rule that runs longer than 30 seconds in one tick is cancelled, logged as an error and counted as a failure, so one hung rule cannot stall the other rules.
+
+Each tick-driven rule has the health link `energy:<rule>`. A run that ends without error reports `ok`; an exception, a timeout or an `ERROR` stop reports `fail` with the message. A `SOFT` or `SILENT` stop reports nothing, so a rule that keeps stopping for lack of input turns `stale` after five periods of the rule (`n_ticks` times the base tick).
 
 | What the rule raises | Logged | Counted in `failures` |
 |---|---|---|

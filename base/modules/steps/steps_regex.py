@@ -6,8 +6,8 @@ Public API:
 
   - ``int_re(state, *, pattern, value=None, stop_type=StopType.ERROR)``: the first capture as an integer
   - ``float_re(state, *, pattern, digits, value=None, stop_type=StopType.ERROR)``: the first capture as a float rounded to ``digits``
-  - ``tstamp_re(state, *, pattern, parse=None, value=None, stop_type=StopType.ERROR)``: the first capture as a Unix timestamp
-  - ``float_and_tstamp_re(state, *, pattern, digits, parse=None, value=None, stop_type=StopType.ERROR)``: a dict with the timestamp ``t`` (first capture) and the
+  - ``timestamp_re(state, *, pattern, parse=None, value=None, stop_type=StopType.ERROR)``: the first capture as a Unix timestamp
+  - ``float_and_timestamp_re(state, *, pattern, digits, parse=None, value=None, stop_type=StopType.ERROR)``: a dict with the timestamp ``t`` (first capture) and the
     float ``v`` (second capture)
   - ``custom_re(state, *, pattern, parse, groups=1, value=None, stop_type=StopType.ERROR)``: the first ``groups`` captures passed to ``parse``; its result is the data
 
@@ -31,7 +31,7 @@ from collections.abc import Callable
 from typing import Any
 
 # OWN MODULES
-from core.utils_time import utc_timestr_to_tstamp
+from core.utils_time import utc_timestr_to_timestamp
 
 from .steps_base import PipelineState, PipelineStop, StopType
 
@@ -81,7 +81,7 @@ def float_re(state: PipelineState, *, pattern: str | re.Pattern[str], digits: in
     raise PipelineStop(f"float_re conversion failed, raw={match.group(1)!r}", stop_type) from None
 
 
-def tstamp_re(
+def timestamp_re(
   state: PipelineState,
   *,
   pattern: str | re.Pattern[str],
@@ -101,14 +101,14 @@ def tstamp_re(
   Raises:
     PipelineStop: The input is not text, the pattern does not match, or the timestamp cannot be parsed.
   """
-  match = _match(state, pattern, value, 1, "tstamp_re", stop_type)
+  match = _match(state, pattern, value, 1, "timestamp_re", stop_type)
   try:
-    state.data = parse(match.group(1)) if parse else utc_timestr_to_tstamp(match.group(1), COMPACT_TIMESTAMP)
+    state.data = parse(match.group(1)) if parse else utc_timestr_to_timestamp(match.group(1), COMPACT_TIMESTAMP)
   except (TypeError, ValueError, OverflowError):
-    raise PipelineStop(f"tstamp_re conversion failed, raw={match.group(1)!r}", stop_type) from None
+    raise PipelineStop(f"timestamp_re conversion failed, raw={match.group(1)!r}", stop_type) from None
 
 
-def float_and_tstamp_re(
+def float_and_timestamp_re(
   state: PipelineState,
   *,
   pattern: str | re.Pattern[str],
@@ -130,12 +130,12 @@ def float_and_tstamp_re(
   Raises:
     PipelineStop: The input is not text, the pattern does not match, or a capture cannot be converted.
   """
-  match = _match(state, pattern, value, 2, "float_and_tstamp_re", stop_type)
+  match = _match(state, pattern, value, 2, "float_and_timestamp_re", stop_type)
   try:
-    timestamp = parse(match.group(1)) if parse else utc_timestr_to_tstamp(match.group(1), COMPACT_TIMESTAMP)
+    timestamp = parse(match.group(1)) if parse else utc_timestr_to_timestamp(match.group(1), COMPACT_TIMESTAMP)
     number = round(float(match.group(2)), digits)
   except (TypeError, ValueError, OverflowError):
-    raise PipelineStop(f"float_and_tstamp_re conversion failed, raw={match.groups()[:2]!r}", stop_type) from None
+    raise PipelineStop(f"float_and_timestamp_re conversion failed, raw={match.groups()[:2]!r}", stop_type) from None
   state.data = {"t": timestamp, "v": number}
 
 

@@ -19,6 +19,8 @@ Behavior:
   - The savings compare it with a home without battery, and with a home without PV and battery.
   - Energy without a price is counted apart in ``unpriced_kwh``, never as free.
   - Powers are in kW, energies in kWh and prices per kWh.
+  - A negative power counts as 0: a reading of the wrong sign adds no energy and does not reduce a total.
+  - A reading that is missing or not finite adds nothing for that interval; the caller logs it.
 """
 
 # =============================================================================

@@ -192,16 +192,16 @@ class SolarArray:
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Public methods
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  def position(self, tstamp: float) -> tuple[float, float]:
+  def position(self, timestamp: float) -> tuple[float, float]:
     """Calculate the sun position seen from the array.
 
     Args:
-      tstamp: UTC Unix timestamp.
+      timestamp: UTC Unix timestamp.
 
     Returns:
       tuple[float, float]: Elevation and azimuth in degrees.
     """
-    moment = datetime.fromtimestamp(tstamp, UTC)
+    moment = datetime.fromtimestamp(timestamp, UTC)
     day_of_year = moment.timetuple().tm_yday
     latitude = self.latitude
     local_hour = moment.hour + moment.minute / 60 + moment.second / 3600
@@ -217,18 +217,18 @@ class SolarArray:
     azimuth = (math.atan2(math.sin(hour_angle), math.cos(hour_angle) * math.sin(latitude) - math.tan(declination) * math.cos(latitude)) + math.pi) % (2 * math.pi)
     return math.degrees(math.asin(sin_elevation)), math.degrees(azimuth)
 
-  def power(self, tstamp: float, temp: float) -> float:
+  def power(self, timestamp: float, temp: float) -> float:
     """Calculate the instantaneous PV output in kW.
 
     Args:
-      tstamp: UTC Unix timestamp.
+      timestamp: UTC Unix timestamp.
       temp: Ambient temperature in degrees Celsius.
 
     Returns:
       float: Output in kW, zero when the sun is below the usable horizon or the panel faces away from the sun.
       The inverter limit is not applied; see :meth:`clear_sky`.
     """
-    sun_elevation, sun_azimuth = self.position(tstamp)
+    sun_elevation, sun_azimuth = self.position(timestamp)
     if sun_elevation <= 0:
       return 0.0
     zenith = math.radians(90 - sun_elevation)
@@ -244,29 +244,29 @@ class SolarArray:
     correction = self.panel_temp_coefficient * (temp + ((self.panel_noct - 20) / 800) * irradiance + self.panel_roof_effect_coeff * irradiance - self.panel_temp_rated)
     return irradiance * self.panel_power * (1 + correction)
 
-  def clear_sky(self, tstamp: float) -> float:
+  def clear_sky(self, timestamp: float) -> float:
     """Calculate the cloud-free PV power.
 
     The cell temperature is the rated one and the output is limited by the inverter.
 
     Args:
-      tstamp: UTC Unix timestamp in seconds.
+      timestamp: UTC Unix timestamp in seconds.
 
     Returns:
       float: Power in kW.
     """
-    return clamp(self.power(tstamp, self.panel_temp_rated), 0.0, self.inverter_power)
+    return clamp(self.power(timestamp, self.panel_temp_rated), 0.0, self.inverter_power)
 
-  def day_power(self, tstamp: float) -> tuple[float, list[float]]:
+  def day_power(self, timestamp: float) -> tuple[float, list[float]]:
     """Calculate the cloud-free hourly PV output for the local calendar day.
 
     Args:
-      tstamp: UTC Unix timestamp that selects the local date.
+      timestamp: UTC Unix timestamp that selects the local date.
 
     Returns:
       tuple[float, list[float]]: Total and 24 inverter-limited hourly kW values.
     """
-    powers = [self.clear_sky(instant.timestamp()) for instant in self._day_instants(tstamp, self.timezone)]
+    powers = [self.clear_sky(instant.timestamp()) for instant in self._day_instants(timestamp, self.timezone)]
     return sum(powers), powers
 
   @staticmethod
@@ -325,42 +325,42 @@ class SolarArray:
       powers.append(SolarArray.cloud_factor(cloud) * power * unshaded)
     return sum(powers), powers
 
-  def shadows(self, tstamp: float) -> list[_Shadow]:
+  def shadows(self, timestamp: float) -> list[_Shadow]:
     """Calculate each obstruction shaded area at one UTC timestamp.
 
     Args:
-      tstamp: UTC Unix timestamp.
+      timestamp: UTC Unix timestamp.
 
     Returns:
       list[_Shadow]: One result per obstruction.
     """
-    elevation, azimuth = self.position(tstamp)
+    elevation, azimuth = self.position(timestamp)
     return [self._obstruction_shadow(obstruction, elevation, azimuth) for obstruction in self.obstructions]
 
-  def day_shadows(self, tstamp: float) -> list[list[_Shadow]]:
+  def day_shadows(self, timestamp: float) -> list[list[_Shadow]]:
     """Calculate obstruction shadows for each hour of the local calendar day.
 
     Args:
-      tstamp: UTC Unix timestamp that selects the local date.
+      timestamp: UTC Unix timestamp that selects the local date.
 
     Returns:
       list[list[_Shadow]]: 24 lists with the result of :meth:`shadows`.
     """
-    return [self.shadows(instant.timestamp()) for instant in self._day_instants(tstamp, self.timezone)]
+    return [self.shadows(instant.timestamp()) for instant in self._day_instants(timestamp, self.timezone)]
 
-  def panel_shadows(self, tstamp: float) -> list[bool]:
+  def panel_shadows(self, timestamp: float) -> list[bool]:
     """Return one shade flag per panel for one UTC timestamp.
 
     A panel is shaded when more than 15 percent of its rectangle is covered by at least one obstruction shadow.
     Panels are arranged in one row.
 
     Args:
-      tstamp: UTC Unix timestamp.
+      timestamp: UTC Unix timestamp.
 
     Returns:
       list[bool]: One flag per panel.
     """
-    results = self.shadows(tstamp)
+    results = self.shadows(timestamp)
     width, height = self.panel_width, self.panel_height
     total_width = self.panels_n * width
     shaded = []
@@ -370,32 +370,32 @@ class SolarArray:
       shaded.append(any(_Geometry._polygon_area(polygon) / (width * height) > self._SHADE_FRACTION_THRESHOLD for polygon in clipped))
     return shaded
 
-  def day_panel_shadows(self, tstamp: float) -> list[list[bool]]:
+  def day_panel_shadows(self, timestamp: float) -> list[list[bool]]:
     """Return the panel shade flags for each hour of the local calendar day.
 
     Args:
-      tstamp: UTC Unix timestamp that selects the local date.
+      timestamp: UTC Unix timestamp that selects the local date.
 
     Returns:
       list[list[bool]]: 24 lists of panel flags.
     """
-    return [self.panel_shadows(instant.timestamp()) for instant in self._day_instants(tstamp, self.timezone)]
+    return [self.panel_shadows(instant.timestamp()) for instant in self._day_instants(timestamp, self.timezone)]
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Local helper methods
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   @staticmethod
-  def _day_instants(tstamp: float, zone: tzinfo) -> list[datetime]:
+  def _day_instants(timestamp: float, zone: tzinfo) -> list[datetime]:
     """Return the UTC hourly instants of the local calendar day containing the timestamp.
 
     Args:
-      tstamp: UTC Unix timestamp.
+      timestamp: UTC Unix timestamp.
       zone: Local installation time zone.
 
     Returns:
       The 24 hourly instants in UTC.
     """
-    local = datetime.fromtimestamp(tstamp, UTC).astimezone(zone)
+    local = datetime.fromtimestamp(timestamp, UTC).astimezone(zone)
     start = trunc_to_day(local).astimezone(UTC)
     return [start + timedelta(hours=hour) for hour in range(24)]
 
@@ -520,18 +520,18 @@ class SolarPlant:
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Public methods
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  def clear_sky(self, tstamp: float) -> float:
+  def clear_sky(self, timestamp: float) -> float:
     """Return the combined cloud-free power of all inverter groups.
 
     The arrays on one inverter are summed and limited by the ``power_out_max`` of that inverter.
 
     Args:
-      tstamp: UTC Unix timestamp in seconds.
+      timestamp: UTC Unix timestamp in seconds.
 
     Returns:
       float: Power in kW.
     """
-    return sum(min(sum(array.clear_sky(tstamp) for array in group), self._limits[inverter_id]) for inverter_id, group in self._arrays.items())
+    return sum(min(sum(array.clear_sky(timestamp) for array in group), self._limits[inverter_id]) for inverter_id, group in self._arrays.items())
 
   @staticmethod
   def cloud_factor(percent: float) -> float:

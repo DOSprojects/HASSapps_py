@@ -20,7 +20,7 @@ device = DeviceRF(
 
 ## Commands and state
 
-`process_command(device, command, publish_state=None)` accepts a numeric command or a mapping whose value is in `new`. Boolean and zero commands are ignored. The command constants are:
+`process_command(device, command, publish_state=None)` accepts a numeric command or a mapping whose value is in `new`. Boolean, zero, `unknown` and `unavailable` commands are ignored; a value that is no number or an unknown code raises `ValueError`. The command constants are:
 
 | Constant | Effect |
 |---|---|
@@ -29,7 +29,7 @@ device = DeviceRF(
 | `MODE_MAN` / `MODE_AUTO` | Change mode; entering auto synchronizes output to `auto_request`. |
 | `REFRESH` | Run the device refresh operation. |
 
-A switch calls `send_out` first and records `out` only after it succeeds. RF sends the selected payload and awaits it when necessary. Modbus with `pattern == "coil"` writes a coil at the selected address; other patterns write the configured on/off register value. `refresh()` reads the configured inclusive register range and stores the result in `readback`.
+A switch calls `send_out` first and records `out` only after it succeeds. RF sends the selected payload and awaits it when necessary. Modbus with `pattern == "coil"` writes a coil at the selected address; other patterns write the configured on/off register value. For Modbus, `refresh()` reads the configured inclusive register range and stores the result in `readback`; for RF, it sends the payload of the current output again, because RF gives no readback.
 
 `set_auto(device, value, publish_state=None)` changes the automatic request only when it differs and synchronizes the physical output in auto mode. The optional publication callback may be synchronous or asynchronous and is called after a handled command or changed automatic request.
 
@@ -43,7 +43,7 @@ Common attributes are `mode` (true in auto mode), `iauto` (automatic request), a
 
 ## Failure handling and cancellation
 
-The device library does not add retries, timeouts, logging, or reconnect supervision. Transmission and refresh failures propagate to the awaiting caller; `out` is not changed when a transmission fails. An invalid or unparsable nonzero command does not switch the device, but `process_command` still calls `publish_state` when supplied. A command value of zero returns without publishing.
+The device library does not add retries, timeouts, logging, or reconnect supervision. Transmission and refresh failures propagate to the awaiting caller; `out` is not changed when a transmission fails. An invalid nonzero command raises `ValueError` and does not publish. A command value of zero returns without publishing.
 
 Cancellation of an awaited RF callback or Modbus operation propagates normally. Apps decide how to log and retry. For example, `project/apps/a_device/devices.py` catches Home Assistant, OS, and timeout errors, logs a warning with the device name, and retries publication on its timer.
 
@@ -61,6 +61,6 @@ async def on_command(self, data, device):
 
 ## Testing with fakes
 
-Tests use a fake RF sender that records payload dictionaries and a fake Modbus connection with async `write_coil`, `write_registers`, and `read_registers` methods. They verify manual/automatic transitions, register and coil writes, refresh readback attributes, mode synchronization, and publication for invalid commands without hardware. See `tests/integrations/test_device.py`.
+Tests use a fake RF sender that records payload dictionaries and a fake Modbus connection with async `write_coil`, `write_registers`, and `read_registers` methods. They verify manual/automatic transitions, register and coil writes, refresh readback attributes, RF refresh, mode synchronization, and rejection of invalid commands without hardware. See `tests/integrations/test_device.py`.
 
 See [steps](../modules/steps.md) for publishing `device_state`, and [Home Assistant](hass.md) for the client and `set_sensor_attr` step.

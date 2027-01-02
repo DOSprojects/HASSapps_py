@@ -94,10 +94,10 @@ topology:
 
 A device has:
 
-- `datasource`: field name to sensor entity. This is all the model itself checks. A value must be a sensor entity.
+- `datasource`: field name to sensor entity, or `{entity: sensor.x, cumulative: true}` for a meter that only grows and may restart from 0 (energy, volume). `cumulative` is optional and `false` by default, and `read_measurements` publishes it. A value must be a sensor entity, and `cumulative` must be `true` or `false`.
 - `settings`, `inverter` and `functions`: owned by the rules that use them, and checked by those rules.
 
-Fields in use: `power_in`, `power_out`, `energy_in`, `energy_out`, `tstamp`, `tariff`, `year_mean` and `month_peak` (grid); `power_in_out` and `cap_pct` (battery); `active` (a load). The type of a field is fixed by its name (`FIELD_TYPES` in `model.py`): `tstamp` is a timestamp and `active` a switch; every other field, also one that is not listed, is a number.
+Fields in use: `power_in`, `power_out`, `energy_in`, `energy_out`, `timestamp`, `tariff`, `year_mean` and `month_peak` (grid); `power_in_out` and `cap_pct` (battery); `active` (a load). The type of a field is fixed by its name (`FIELD_TYPES` in `model.py`): `timestamp` is a timestamp and `active` a switch; every other field, also one that is not listed, is a number.
 
 ### Device settings
 

@@ -24,8 +24,8 @@ class FoundationTests(unittest.TestCase):
   def test_context_has_independent_state_and_handles(self) -> None:
     """Verify separate app contexts do not share state or registered handles."""
     store = ProjectStore.default(".")
-    first = AppContext("first", None, AppConfig(), store)
-    second = AppContext("second", None, AppConfig(), store)
+    first = AppContext("first", None, AppConfig(), store)  # type: ignore[arg-type]
+    second = AppContext("second", None, AppConfig(), store)  # type: ignore[arg-type]
     first.state["value"] = 1
     first.handles["timer"] = object()
     self.assertEqual(second.state, {})

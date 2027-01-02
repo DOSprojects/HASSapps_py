@@ -43,7 +43,7 @@ Settings:
   The device fields are fixed:
   ``year_mean`` (rolling year mean of the quarter peaks)
   and ``month_peak`` (highest quarter peak of the month so far).
-  A device without such a field has a value of zero.
+  A device without such a field has a value of zero, so the limit becomes ``peak_floor``; this is logged once as a warning while the reading is missing.
 
 Behavior:
 
@@ -57,7 +57,7 @@ Behavior:
   - The guard sits ``guard_margin`` below the limit and never below ``peak_floor``.
   - Protection starts at ``enter_ratio`` of the guard and ends at ``release_ratio`` of it.
   - A setting that is missing or not a number counts as mode ``manual_idle``
-    and preset ``peak_floor``.
+    and preset ``peak_floor``. A preset text that is no number is logged as a warning, once for each value.
   - The values are only valid for the current tick: the mode, the preset and the peaks can change.
     ``quarterpeak_guard`` reads them every tick, so no rule keeps an old limit.
 """
@@ -93,6 +93,8 @@ class QuarterpeakLimit(Rule):
     _ENTITY_KEYS: ClassVar. Required setting keys of the named entities, with the key each has in ``_names``.
     _THRESHOLD_KEYS: ClassVar. Required numbers: floor and margin in kW, and two ratios.
     _numbers: Internal. Validated numeric setting values.
+    _bad_preset: Internal. The last preset text that was no number, so the warning is logged once.
+    _field_missing: Internal. Whether the peak-source reading was missing on the last tick, so the warning is logged once.
     _names: Internal. Validated topology names for settings and the rolling mean.
   """
 
@@ -130,6 +132,8 @@ class QuarterpeakLimit(Rule):
     if len(self.config.input) != 1:
       problems.append(f"{where}.input: needs exactly one input, the measurements")
     self._numbers: dict[str, float] = {}
+    self._bad_preset: str | None = None
+    self._field_missing = False
     for key in self._THRESHOLD_KEYS:
       value = self._settings.get(key)
       if value is None:
@@ -171,8 +175,11 @@ class QuarterpeakLimit(Rule):
     elif (field := self._SOURCES_PER_MODE[mode]) is None:
       limit = self._preset(settings.get(self._names["preset"]))
     else:
-      value = measured["values"].get(self._names["device"], {}).get(field, 0.0)
-      limit = max(numbers["peak_floor"], value)
+      reading = measured["values"].get(self._names["device"], {}).get(field)
+      if reading is None and not self._field_missing:
+        self._logger.warning("%s: %s of %s has no reading; the limit falls back to peak_floor", self.name, field, self._names["device"])
+      self._field_missing = reading is None
+      limit = max(numbers["peak_floor"], reading or 0.0)
     guard = max(numbers["peak_floor"], limit - numbers["guard_margin"])
     self._store_result({"limit": limit, "guard": guard, "enter": numbers["enter_ratio"] * guard, "release": numbers["release_ratio"] * guard})
 
@@ -191,5 +198,11 @@ class QuarterpeakLimit(Rule):
     try:
       value = float(text or "")
     except ValueError:
+      value = math.nan
+    if not math.isfinite(value):
+      if text is not None and text.strip().lower() not in ("", "unknown", "unavailable") and text != self._bad_preset:
+        self._logger.warning("%s: the preset %r is no number; the limit falls back to peak_floor", self.name, text)
+      self._bad_preset = text
       return self._numbers["peak_floor"]
-    return max(0.0, value) if math.isfinite(value) else self._numbers["peak_floor"]
+    self._bad_preset = None
+    return max(0.0, value)

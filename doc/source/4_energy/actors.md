@@ -105,9 +105,11 @@ Appends the results of its inputs to a JSON lines file, so a day can be reviewed
 
 - `file`: the file inside the project root (required).
 - `max_mb`: size in megabytes at which the file is renamed to `<file>.1` and a new one starts (default 5).
+- `levels`: the level (`info` or `debug`) per input name, for example `aggregate: debug`. An input that is not listed is reported at `info`.
 
 **Output**
 
-- One line per run: `{"ts": <Unix seconds>, "tick": <counter>, "results": {input: result}}`. The schedule (`n_ticks` or `n_seconds`) sets how often a line is written.
+- One line per run: `{"ts": <Unix seconds>, "tick": <counter>, "results": {input: report}}`. The schedule (`n_ticks` or `n_seconds`) sets how often a line is written.
+- The report of an input is what its rule returns from `snapshot(level)`: by default its result. `aggregate` adds the hour and day in progress, `week_profile` the filled slots, and `battery_plan` the whole plan, at `debug` level only.
 - A value that is not plain JSON is converted: a dataclass becomes a dict, a set a list, anything else its text.
 - One old file is kept, so the total size stays below twice `max_mb`.

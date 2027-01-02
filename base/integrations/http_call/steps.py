@@ -5,8 +5,8 @@ The steps are coroutines: await them from an asynchronous callback or pipeline.
 
 Public API:
 
-  - ``fetch_http(*, url, state, stop_type=StopType.ERROR, method="GET", query=None, headers=None, json_body=None, timeout=10, retries=0, retry_delay=1, fail_after=3, retry=5, retry_max=120, accept=None)``:
-    fetch a URL and put the decoded response in the pipeline state
+  - ``fetch_http(*, url, state, stop_type=StopType.ERROR, method="GET", query=None, headers=None, json_body=None, timeout=10, retries=0, retry_delay=1, fail_after=3,
+    retry=5, retry_max=120, accept=None)``: fetch a URL and put the decoded response in the pipeline state
 """
 
 # =============================================================================
@@ -45,7 +45,7 @@ async def fetch_http(
   query: Mapping[str, Any] | None = None,
   headers: Mapping[str, str] | None = None,
   json_body: Any = None,
-  timeout: float = 10,
+  timeout: float = 10,  # noqa: ASYNC109 - passed to httpx, which applies it per phase
   retries: int = 0,
   retry_delay: float = 1,
   fail_after: int = 3,

@@ -34,7 +34,6 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
-import time
 import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -47,6 +46,7 @@ from core.backoff import Backoff
 from core.engine import Engine
 from core.project_store import ProjectStore
 from core.triggers import TrigEvent
+from core.utils_time import now_monotonic
 
 # =============================================================================
 # GLOBALS
@@ -189,7 +189,7 @@ class HttpListenServer:
     """Keep the listener bound, retrying failed binds with backoff."""
     backoff = Backoff(self.retry, self.retry_max, self.retry_stable)
     while True:
-      started = time.monotonic()
+      started = now_monotonic()
       try:
         await self._bind()
         await asyncio.Event().wait()
@@ -197,7 +197,9 @@ class HttpListenServer:
         raise
       except OSError as error:
         self.engine.integration_logger("http_listen").warning("HTTP listener bind failed: %s", error)
-      await backoff.wait(time.monotonic() - started)
+      except Exception:  # pylint: disable=broad-exception-caught
+        self.engine.integration_logger("http_listen").exception("HTTP listener failed; retrying")
+      await backoff.wait(now_monotonic() - started)
 
   async def _bind(self) -> None:
     """Start the aiohttp site on the configured host and port.
@@ -258,20 +260,25 @@ class HttpListenServer:
     Returns:
       tuple[int, dict[str, str]]: HTTP status code and JSON response payload.
     """
+    log = self.engine.integration_logger("http_listen")
     endpoint = next((item for item in self.endpoints.values() if item.path == path.strip("/")), None)
     if endpoint is None:
+      log.warning("Request rejected: no endpoint for %s %s", method, path)
       return 404, {"status": "error", "reason": "not found"}
     if endpoint.method != method:
+      log.warning("Request rejected: endpoint=%s expects %s, got %s", endpoint.name, endpoint.method, method)
       return 405, {"status": "error", "reason": "method not allowed"}
     if endpoint.token is not None and not hmac.compare_digest(query.get("token", "").encode(), endpoint.token.encode()):
+      log.warning("Request rejected: unauthorized; endpoint=%s", endpoint.name)
       return 401, {"status": "error", "reason": "unauthorized"}
     payload = _parse_payload(content_type, body)
     if payload is None:
+      self.engine.integration_logger("http_listen").warning("Bad payload rejected; endpoint=%s content_type=%s bytes=%d", endpoint.name, content_type, len(body))
       return 400, {"status": "error", "reason": "bad payload"}
     self.engine.link.ok(f"http_listen:{endpoint.name}")
     async with endpoint.lock:
-      if time.monotonic() >= endpoint.next_allowed:
-        endpoint.next_allowed = time.monotonic() + endpoint.min_interval
+      if now_monotonic() >= endpoint.next_allowed:
+        endpoint.next_allowed = now_monotonic() + endpoint.min_interval
         self.engine.fire_event(f"http_{endpoint.name}", payload)
     return 200, {"status": "accepted"}
 

@@ -23,7 +23,7 @@ from .config_file import load_yaml
 from .engine import Engine, EngineEvent
 from .engine_services.file_loader import load_app_files, load_configured_apps, start_configured_integrations
 from .health import AppLockTimeout, AppStats, LinkRegistry, LinkState, StopType
-from .logging import build_app_logger, close_integration_loggers, close_logger, integration_logger, setup_main_logger
+from .log_setup import build_app_logger, close_integration_loggers, close_logger, integration_logger, setup_main_logger
 from .project_store import ProjectStore, SecretError, resolve_secrets
 from .triggers import TrigAfter, TrigAt, TrigDaily, TrigEvent, TrigEvery, TrigState, TrigTask, cancellable_sleep, iscancelled
 

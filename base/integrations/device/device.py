@@ -134,6 +134,10 @@ class DeviceRF(Device):
     """
     await _maybe_await(self.send_command(self.command_on if value else self.command_off))
 
+  async def refresh(self) -> None:
+    """Send the command of the current output state again, because the RF link gives no readback."""
+    await self.send_out(self.out)
+
 
 @dataclass(kw_only=True)
 class DeviceModbus(Device):
@@ -162,6 +166,17 @@ class DeviceModbus(Device):
   read_end: int | None = None
   read_fc: int = 4
   readback: list[int] = field(default_factory=list)
+
+  def __post_init__(self) -> None:
+    """Reject a readback range that is half set or inverted.
+
+    Raises:
+      ValueError: Only one of ``read_start`` and ``read_end`` is set, or ``read_end`` is below ``read_start``.
+    """
+    if (self.read_start is None) != (self.read_end is None):
+      raise ValueError("DeviceModbus needs both read_start and read_end, or neither")
+    if self.read_start is not None and self.read_end is not None and self.read_end < self.read_start:
+      raise ValueError(f"DeviceModbus read_end {self.read_end} is below read_start {self.read_start}")
 
   async def send_out(self, value: bool) -> None:
     """Transmit the command corresponding to the requested output state.
@@ -205,20 +220,20 @@ async def _maybe_await(result: object) -> None:
 async def process_command(device: Device, command: Any, publish_state: Callable[[Device], object] | None = None) -> None:
   """Apply a numeric device command and optionally publish the resulting state.
 
-  A zero or boolean command is ignored; a command that is no number only publishes the state.
+  A zero, a boolean, or an ``unknown``/``unavailable`` value is ignored.
 
   Args:
     device: Device receiving the command.
     command: Device command value or mapping with the value in ``new``.
     publish_state: Optional state publication callback, sync or async.
+
+  Raises:
+    ValueError: The command is no number or is not a known command code.
   """
   value = command.get("new") if isinstance(command, dict) else command
-  if isinstance(value, bool):
+  if isinstance(value, bool) or value is None or str(value).lower() in ("unknown", "unavailable"):
     return
-  try:
-    code = int(str(value))
-  except ValueError:
-    code = None
+  code = int(float(str(value)))
   if code == 0:
     return
   if code == MAN_OFF:
@@ -243,6 +258,8 @@ async def process_command(device: Device, command: Any, publish_state: Callable[
       await device.switch(device.auto_request)
   elif code == REFRESH:
     await device.refresh()
+  else:
+    raise ValueError(f"unknown device command code: {code}")
   if publish_state is not None:
     await _maybe_await(publish_state(device))
 

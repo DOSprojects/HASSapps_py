@@ -29,14 +29,14 @@ Behavior:
 from __future__ import annotations
 
 import threading
-import time
 from collections.abc import Callable
 from typing import Any
 
+from core.entities import Entities
+from core.utils_time import now_monotonic
+
 # OWN MODULES
 from modules.steps.steps_base import PipelineState, PipelineStop, StopType
-
-from core.entities import Entities
 
 __all__ = ["get_state", "set_binary_sensor", "set_refresh", "set_sensor", "set_sensor_attr", "set_state", "set_timestamp"]
 
@@ -154,7 +154,7 @@ def set_refresh(state: PipelineState, *, entity_id: str) -> None:
   Raises:
     PipelineStop: Silent on the first run after a start, which only stores the time.
   """
-  now = time.monotonic()
+  now = now_monotonic()
   with _REFRESH_LOCK:
     previous = _LAST_REFRESH.get(entity_id)
     _LAST_REFRESH[entity_id] = now

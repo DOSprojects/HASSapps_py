@@ -7,6 +7,8 @@ Public API:
 
     - ``put(name, value, tick, at, ttl)``: replace the result of a rule
     - ``get(name)``: the latest result of a rule, or None when it has not produced one
+    - ``add_reporter(name, reporter)``: register the function that reports the data of a rule
+    - ``report(name, level)``: the report of a rule at ``info`` or ``debug`` level, or None when it has none
 """
 
 # =============================================================================
@@ -15,6 +17,7 @@ Public API:
 # STANDARD LIBRARY
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -51,10 +54,36 @@ class ResultStore:
   def __init__(self) -> None:
     """Create an empty store."""
     self._results: dict[str, Result] = {}
+    self._reporters: dict[str, Callable[[str], dict[str, Any] | None]] = {}
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Public methods
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  def add_reporter(self, name: str, reporter: Callable[[str], dict[str, Any] | None]) -> None:
+    """Register the function that reports the data of a rule.
+
+    Args:
+      name: Name of the rule result.
+      reporter: Function that takes the level (``info`` or ``debug``) and returns the report.
+    """
+    self._reporters[name] = reporter
+
+  def report(self, name: str, level: str) -> dict[str, Any] | None:
+    """Return the report of a rule.
+
+    Args:
+      name: Name of the rule result.
+      level: ``info`` or ``debug``.
+
+    Returns:
+      dict[str, Any] | None: The report; the plain result when the rule has no reporter; None without a result.
+    """
+    reporter = self._reporters.get(name)
+    if reporter is not None:
+      return reporter(level)
+    result = self._results.get(name)
+    return None if result is None else result.value
+
   def put(self, name: str, value: dict[str, Any], tick: int, at: float, ttl: int) -> None:
     """Replace the result of a rule.
 

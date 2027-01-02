@@ -15,7 +15,8 @@ Public API:
     - ``get_bool``: True for ``on``, ``true`` and ``1``, False for ``off``, ``false`` and ``0``
     - ``get_time``: a timezone-aware time
     - ``get_timestamp``: Unix time; a plain number is taken as seconds, otherwise an ISO text is parsed
-  - The parsers behind the readers are ``parse_float``, ``parse_int`` and ``parse_bool`` (``core.utils``), and ``parse_iso_time``, ``parse_timestamp`` and ``iso_time_age_sec`` (``core.utils_time``).
+  - The parsers behind the readers are ``parse_float``, ``parse_int`` and ``parse_bool`` (``core.utils``),
+    and ``iso_to_datetime`` and ``timestamp_age_sec`` (``core.utils_time``).
   - ``DEFAULT_DOMAINS``: the value ``"*"`` of ``entity_domains`` that marks the default backend.
   - ``NO_VALUE``: the state texts that mean there is no value.
   - The backends cache their records with ``EntityStore`` and publish ``state_changed`` with ``state_changed_data``, both in ``core.entity_store``.
@@ -45,7 +46,7 @@ from typing import Any
 
 # OWN MODULES
 from core.utils import parse_bool, parse_float, parse_int
-from core.utils_time import iso_time_age_sec, parse_iso_time, parse_timestamp
+from core.utils_time import iso_to_datetime, timestamp_age_sec
 
 # =============================================================================
 # GLOBALS
@@ -64,6 +65,9 @@ class Entities:
     backends: Mapping that holds the started integrations; those with ``entity_domains`` are the backends.
   """
 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Class initialization
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def __init__(self, backends: Mapping[str, Any]) -> None:
     """Create the router.
 
@@ -104,7 +108,7 @@ class Entities:
     if domain is not None:
       return self._backend_for(domain).get_states(domain)
     records: dict[str, dict[str, Any]] = {}
-    for backend in self._all():
+    for backend in self._entity_backends():
       records.update(backend.get_states())
     return records
 
@@ -159,7 +163,7 @@ class Entities:
     Raises:
       RuntimeError: No running backend owns the domain of the entity.
     """
-    text = self._text(entity_id, max_age, now)
+    text = self._state_text(entity_id, max_age, now)
     return text.lower() if lower and text is not None else text
 
   def get_float(self, entity_id: str, *, max_age: float | None = None, now: float | None = None) -> float | None:
@@ -176,7 +180,7 @@ class Entities:
     Raises:
       RuntimeError: No running backend owns the domain of the entity.
     """
-    text = self._text(entity_id, max_age, now)
+    text = self._state_text(entity_id, max_age, now)
     return None if text is None else parse_float(text)
 
   def get_int(self, entity_id: str, *, max_age: float | None = None, now: float | None = None) -> int | None:
@@ -193,7 +197,7 @@ class Entities:
     Raises:
       RuntimeError: No running backend owns the domain of the entity.
     """
-    text = self._text(entity_id, max_age, now)
+    text = self._state_text(entity_id, max_age, now)
     return None if text is None else parse_int(text)
 
   def get_bool(self, entity_id: str, *, max_age: float | None = None, now: float | None = None) -> bool | None:
@@ -210,7 +214,7 @@ class Entities:
     Raises:
       RuntimeError: No running backend owns the domain of the entity.
     """
-    text = self._text(entity_id, max_age, now)
+    text = self._state_text(entity_id, max_age, now)
     return None if text is None else parse_bool(text)
 
   def get_time(self, entity_id: str, *, max_age: float | None = None, now: float | None = None) -> datetime.datetime | None:
@@ -227,8 +231,8 @@ class Entities:
     Raises:
       RuntimeError: No running backend owns the domain of the entity.
     """
-    text = self._text(entity_id, max_age, now)
-    return None if text is None else parse_iso_time(text)
+    text = self._state_text(entity_id, max_age, now)
+    return None if text is None else iso_to_datetime(text)
 
   def get_timestamp(self, entity_id: str, *, max_age: float | None = None, now: float | None = None) -> float | None:
     """Return the state as Unix time: a plain number is taken as seconds, otherwise an ISO text is parsed.
@@ -244,13 +248,19 @@ class Entities:
     Raises:
       RuntimeError: No running backend owns the domain of the entity.
     """
-    text = self._text(entity_id, max_age, now)
-    return None if text is None else parse_timestamp(text)
+    text = self._state_text(entity_id, max_age, now)
+    if text is None:
+      return None
+    number = parse_float(text)
+    if number is not None:
+      return number
+    parsed = iso_to_datetime(text)
+    return None if parsed is None else parsed.timestamp()
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Local helpers
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  def _text(self, entity_id: str, max_age: float | None, now: float | None) -> str | None:
+  def _state_text(self, entity_id: str, max_age: float | None, now: float | None) -> str | None:
     """Return the stripped state text of an entity that is known, has a value and is not too old.
 
     The record is read without a copy when the backend offers ``peek_state``.
@@ -268,13 +278,13 @@ class Entities:
     if state is None:
       return None
     if max_age is not None:
-      age = iso_time_age_sec(state.get("last_updated"), now)
+      age = timestamp_age_sec(state.get("last_updated"), now)
       if age is None or age > max_age:
         return None
     text = str(state.get("state", "")).strip()
     return None if text.lower() in NO_VALUE else text
 
-  def _all(self) -> list[Any]:
+  def _entity_backends(self) -> list[Any]:
     """Return every started integration that declares entity domains."""
     return [value for value in self.backends.values() if getattr(value, "entity_domains", None) is not None]
 
@@ -306,7 +316,7 @@ class Entities:
       RuntimeError: No running backend claims the domain and none is the default.
     """
     default = None
-    for backend in self._all():
+    for backend in self._entity_backends():
       domains = backend.entity_domains
       if domains == DEFAULT_DOMAINS:
         default = backend

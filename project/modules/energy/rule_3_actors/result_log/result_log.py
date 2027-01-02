@@ -10,7 +10,8 @@ Public API:
 
       {"ts": <Unix seconds>, "tick": <tick counter>, "results": {input name: result}}
 
-    - ``results``: the current result of every input that has one; a missing or stale input is left out.
+    - ``results``: the report of every input that has a current result; a missing or stale input is left out.
+      The report is what the rule returns from ``snapshot(level)``; by default its result.
       A value that is not plain JSON is converted: a dataclass becomes a dict, a set a list, an object with ``as_dict()`` that dict, anything else its text.
   - ``append_line(path, line, max_bytes)``: append one line to a file, rotating it first when it would grow beyond ``max_bytes``.
 
@@ -18,6 +19,7 @@ Settings:
 
   - ``file``: the JSON lines file inside the project root (required).
   - ``max_mb``: size in megabytes at which the file is renamed to ``<file>.1`` and a new one starts (default 5).
+  - ``levels``: the level (``info`` or ``debug``) per input name; an input that is not listed is reported at ``info`` (default none).
 
 Behavior:
 
@@ -53,6 +55,7 @@ from ...rule import PipelineState, Rule
 # GLOBALS
 # =============================================================================
 DEFAULT_MAX_MB = 5.0
+LEVELS = ("info", "debug")
 
 
 # =============================================================================
@@ -65,12 +68,13 @@ class ResultLog(Rule):
     _SETTINGS: Setting keys the rule accepts.
     _path: Internal. The log file.
     _max_bytes: Internal. Size at which the file rotates.
+    _levels: Internal. Level per input name.
   """
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Class-level constants
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"file", "max_mb"})
+  _SETTINGS: ClassVar[frozenset[str]] = frozenset({"file", "max_mb", "levels"})
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Configuration and initialization
@@ -107,6 +111,11 @@ class ResultLog(Rule):
       problems.append(f"{where}.settings.max_mb: must be a number above 0")
       max_mb = DEFAULT_MAX_MB
     self._max_bytes = int(float(max_mb) * 1024 * 1024)
+    levels = self._settings.get("levels", {})
+    if not isinstance(levels, dict) or any(name not in self.config.input or level not in LEVELS for name, level in levels.items()):
+      problems.append(f"{where}.settings.levels: must map an input name to one of {', '.join(LEVELS)}")
+      levels = {}
+    self._levels: dict[str, str] = levels
     if problems:
       raise ValueError("; ".join(problems))
 
@@ -122,7 +131,17 @@ class ResultLog(Rule):
     Raises:
       OSError: The file cannot be written; the failure is logged and counted.
     """
-    results = {name: value for name in self.config.input if (value := self._read_input(name)) is not None}
+    results = {}
+    for name in self.config.input:
+      if self._read_input(name) is None:
+        continue
+      try:
+        report = self._store.report(name, self._levels.get(name, "info"))
+      except Exception:
+        self._logger.exception("%s: the report of %s failed", self.name, name)
+        continue
+      if report is not None:
+        results[name] = report
     line = json.dumps({"ts": int(self._at), "tick": self._tick, "results": results}, default=_plain, separators=(",", ":"))
     await asyncio.to_thread(append_line, self._path, line, self._max_bytes)
 

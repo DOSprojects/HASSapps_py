@@ -59,6 +59,7 @@ class SolarSurplus(Rule):
     _home: Internal. Device whose ``power_in`` field is household consumption.
     _grid: Internal. Device whose ``power_out`` field is the power to the grid.
     _solar: Internal. Solar device identifiers contributing non-negative ``power_out``.
+    _missing: Internal. Readings that were missing on the last tick, so the warning is logged once per change.
   """
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -95,6 +96,7 @@ class SolarSurplus(Rule):
     if problems:
       raise ValueError("; ".join(problems))
     self._solar = [device for device, info in self._model.devices.items() if info["kind"] == "solar"]
+    self._missing: list[str] = []
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Main execution
@@ -107,6 +109,15 @@ class SolarSurplus(Rule):
     """
     (measured,) = self._read_inputs_or_stop(self.config.input[0])
     values = measured["values"]
+    missing = sorted(
+      [f"{device} power_out" for device in self._solar if "power_out" not in values.get(device, {})]
+      + ([f"{self._home} power_in"] if "power_in" not in values.get(self._home, {}) else [])
+      + ([f"{self._grid} power_out"] if "power_out" not in values.get(self._grid, {}) else [])
+    )
+    if missing != self._missing:
+      if missing:
+        self._logger.warning("%s: no reading of %s; counted as 0 kW", self.name, missing)
+      self._missing = missing
     production = sum(max(0.0, values.get(device, {}).get("power_out", 0.0)) for device in self._solar)
     self._store_result({
       "surplus": max(0.0, production - values.get(self._home, {}).get("power_in", 0.0)),

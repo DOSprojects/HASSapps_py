@@ -56,7 +56,7 @@ class EnergyControllerTests(unittest.IsolatedAsyncioTestCase):
     """Verify two ticks write the run, predict and mean sensors of the grid."""
     hass = FakeHass({"sensor.dsmr_elek_cons": "1.0", "sensor.dsmr_power_cons": "2.0", "sensor.dsmr_timestamp": "900"})
     app = await self.register(hass)
-    with patch.object(LocalTime, "timestamp_int", side_effect=[900, 960]):
+    with patch.object(LocalTime, "now_timestamp_int", side_effect=[900, 960]):
       await app.on_energy_tick({})
       hass.states.update({"sensor.dsmr_elek_cons": "1.1", "sensor.dsmr_timestamp": "960"})
       await app.on_energy_tick({})
@@ -68,7 +68,7 @@ class EnergyControllerTests(unittest.IsolatedAsyncioTestCase):
     """Verify every quarter peak sensor passes through exactly the attributes the app writes."""
     hass = FakeHass({"sensor.dsmr_elek_cons": "1.0", "sensor.dsmr_power_cons": "2.0", "sensor.dsmr_timestamp": "900"})
     app = await self.register(hass)
-    with patch.object(LocalTime, "timestamp_int", side_effect=[900, 960]):
+    with patch.object(LocalTime, "now_timestamp_int", side_effect=[900, 960]):
       await app.on_energy_tick({})
       hass.states.update({"sensor.dsmr_elek_cons": "1.1", "sensor.dsmr_timestamp": "960"})
       await app.on_energy_tick({})
@@ -91,7 +91,7 @@ class EnergyControllerTests(unittest.IsolatedAsyncioTestCase):
   async def test_the_tick_counter_advances(self) -> None:
     """Verify every call is the next tick."""
     app = await self.register(FakeHass({}))
-    with patch.object(LocalTime, "timestamp_int", return_value=900):
+    with patch.object(LocalTime, "now_timestamp_int", return_value=900):
       await app.on_energy_tick({})
       await app.on_energy_tick({})
     self.assertEqual(app.ctx.state["tick"], 2)

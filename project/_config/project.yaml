@@ -70,6 +70,7 @@ engine:
       httpcore: {integration: http_call}
       pymodbus: {integration: modbus}
       hassapps.modbus: {integration: modbus}
+      mqtt: {integration: mqtt}
 
 # -----------------------------------------------------------------------------
 # integrations

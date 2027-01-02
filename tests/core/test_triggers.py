@@ -87,6 +87,18 @@ class TriggerTests(unittest.IsolatedAsyncioTestCase):
     self.app.delete_handle("task")
     await asyncio.wait_for(stopped.wait(), 0.2)
 
+  async def test_a_failing_task_callback_is_logged(self) -> None:
+    """Verify an exception that ends a task callback is logged and not lost."""
+
+    async def callback(_, __):
+      """Fail at once."""
+      raise RuntimeError("task boom")
+
+    with self.assertLogs(self.app.ctx.logger or self.engine.runtime.logger, level="ERROR") as logs:
+      self.app.add_handle("task", TrigTask(), callback)
+      await asyncio.sleep(0.05)
+    self.assertIn("task boom", "\n".join(logs.output))
+
   async def test_task_helpers_report_cancellation(self) -> None:
     """Verify iscancelled and cancellable_sleep observe a task cancellation event."""
     data = {"cancel": asyncio.Event()}

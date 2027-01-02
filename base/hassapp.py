@@ -157,6 +157,7 @@ async def run(root: Path, stop: asyncio.Event | None = None, exit_on_hang: bool 
     if run_task is not None:
       await run_task
     close_logger(logger)
+    close_logger(engine.runtime.run_logger)
     close_integration_loggers()
 
 

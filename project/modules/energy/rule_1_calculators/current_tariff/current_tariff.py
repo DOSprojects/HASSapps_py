@@ -131,7 +131,7 @@ class CurrentTariff(Rule):
     reading = None if measured is None else measured["values"].get(self._device, {}).get(self._field)
     prices = self._read_input(self.config.input[1]) if len(self.config.input) > 1 else None
     schedule = PriceSchedule(prices) if prices else self._schedule
-    current = schedule.at(self.ctx.store.local_time.tstamp_to_dt(self._at)) if schedule else None
+    current = schedule.at(self.ctx.store.local_time.timestamp_to_datetime(self._at)) if schedule else None
     low = reading == self._low_value if reading is not None else bool(current and current.low)
     self._store_result(
       {

@@ -99,11 +99,11 @@ Reads a buffer in sequence. `init_buffer`, `set_buffer_pos` and `move_buffer_pos
 
 ### steps_conversion
 
-Converts `data`: `to_bool`, `to_int`, `to_float`, `float_scale`, `float_o_scale` (offset, scale, offset), `timestr_to_tstamp` and `tstamp_to_timestr`. A value that cannot be converted stops the run with `stop_type`.
+Converts `data`: `to_bool`, `to_int`, `to_float`, `float_scale`, `float_o_scale` (offset, scale, offset), `timestr_to_timestamp` and `timestamp_to_timestr`. A value that cannot be converted stops the run with `stop_type`.
 
 ### steps_regex
 
-Takes numbers and timestamps out of text: `int_re`, `float_re`, `tstamp_re` and `float_and_tstamp_re`. `custom_re` takes any value: it passes the capture groups to a function you give, for example a text, a scaled number or a tuple.
+Takes numbers and timestamps out of text: `int_re`, `float_re`, `timestamp_re` and `float_and_timestamp_re`. `custom_re` takes any value: it passes the capture groups to a function you give, for example a text, a scaled number or a tuple.
 
 ### steps_tolerance
 

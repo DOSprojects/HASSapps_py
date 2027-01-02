@@ -7,6 +7,7 @@ import asyncio
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from core import Engine, ProjectStore
 from integrations.mqtt import MqttClient, write_data
@@ -75,6 +76,27 @@ class MqttTests(unittest.IsolatedAsyncioTestCase):
     with self.assertRaises(PipelineStop) as invalid:
       await write_data(client=client, topic="home/t", state=PipelineState({"a": 1}), timeout=1, stop_type=StopType.SOFT)
     self.assertEqual(invalid.exception.stop_type, StopType.SOFT)
+
+  async def test_failed_subscribe_is_logged(self) -> None:
+    """Verify a subscribe that fails in the background is logged and not lost."""
+
+    class BrokenBroker:
+      """Fail every subscribe."""
+
+      async def subscribe(self, topic: str) -> None:
+        """Raise like a dropped connection."""
+        raise ConnectionError("gone")
+
+    engine = Engine(ProjectStore.default(Path(tempfile.mkdtemp())))
+    logged: list[str] = []
+    engine.integration_logger = lambda name: SimpleNamespace(error=lambda message, *args: logged.append(message % args))  # type: ignore[method-assign,assignment,return-value]
+    client = MqttClient(engine, "localhost")
+    client.connected = True
+    client._client = BrokenBroker()
+    client.add_topic("meter", topic="home/x")
+    await asyncio.gather(*client._calls, return_exceptions=True)
+    await asyncio.sleep(0)
+    self.assertEqual(logged, ["MQTT subscribe home/x for meter failed: gone"])
 
   def test_invalid_configuration(self) -> None:
     """Verify an MQTT client rejects an empty broker host."""

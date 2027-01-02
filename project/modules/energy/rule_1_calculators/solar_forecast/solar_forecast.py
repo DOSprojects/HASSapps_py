@@ -145,8 +145,8 @@ class SolarForecastRule(Rule):
     result: dict[str, Any] = {"expected": self.forecast.power_at(now) if current else None, "current": current, "today": None, "tomorrow": None, "source": self.forecast}
     if current:
       local_time = self.ctx.store.local_time
-      midnight = local_time.tstamp_midnight(now)
-      next_midnight, last_midnight = local_time.tstamp_add_days(midnight, 1), local_time.tstamp_add_days(midnight, 2)
+      midnight = local_time.timestamp_midnight(now)
+      next_midnight, last_midnight = local_time.timestamp_add_days(midnight, 1), local_time.timestamp_add_days(midnight, 2)
       result["today"], result["tomorrow"] = self.forecast.slots(midnight, next_midnight), self.forecast.slots(next_midnight, last_midnight)
     self._store_result(result)
 
@@ -160,7 +160,7 @@ class SolarForecastRule(Rule):
       data: Event payload containing the forecast start, slot size, and cloud percentages.
     """
     try:
-      self.forecast.update(data, self.ctx.store.local_time.timestamp_int())
+      self.forecast.update(data, self.ctx.store.local_time.now_timestamp_int())
     except ValueError as error:
       self._logger.warning("%s ignores the cloud forecast: %s", self.name, error)
 

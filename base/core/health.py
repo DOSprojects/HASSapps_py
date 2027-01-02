@@ -43,13 +43,19 @@ Behavior:
 from __future__ import annotations
 
 # STANDARD LIBRARY
+import logging
 import threading
 from dataclasses import dataclass, field
 from enum import StrEnum
-from time import monotonic
 from typing import Any
 
 # OWN MODULES
+from .utils_time import monotonic_age_sec, now_monotonic
+
+# =============================================================================
+# GLOBALS
+# =============================================================================
+_LOGGER = logging.getLogger("hassapps.engine")
 
 
 # =============================================================================
@@ -119,7 +125,7 @@ class AppStats:
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   def mark_started(self) -> None:
     """Mark the application as running and initialize its heartbeat and run timestamps."""
-    now = monotonic()
+    now = now_monotonic()
     self.status = "running"
     self.ts_heartbeat = now
     self.ts_run = now
@@ -134,7 +140,7 @@ class AppStats:
     self.counters[stop_type] = self.counters.get(stop_type, 0) + 1
     per_callback = self.callbacks.setdefault(callback, {})
     per_callback[stop_type] = per_callback.get(stop_type, 0) + 1
-    self.ts_run = monotonic()
+    self.ts_run = now_monotonic()
 
   def get_callback_counts(self, counters: dict[StopType, int]) -> dict[str, int]:
     """Convert typed callback counters to the named fields used in health reports.
@@ -164,18 +170,7 @@ class AppStats:
       dict[str, Any]: Serializable health data for this application.
     """
 
-    def age(timestamp: float) -> int:
-      """Return the seconds since a monotonic timestamp, or -1 when it was never set.
-
-      Args:
-        timestamp: Monotonic timestamp; 0 means never set.
-
-      Returns:
-        int: Whole seconds since the timestamp, or -1.
-      """
-      return -1 if timestamp == 0 else round(now - timestamp)
-
-    now = monotonic()
+    now = now_monotonic()
     row: dict[str, Any] = dict(self.get_callback_counts(self.counters))
     row.update(
       {
@@ -184,8 +179,8 @@ class AppStats:
         "stopinfo": self.stopinfo,
         "today": sum(self.counters.values()) - sum(self.daily_base.values()),
         "restarts": self.restarts,
-        "last_run": age(self.ts_run),
-        "heartbeat": age(self.ts_heartbeat),
+        "last_run": monotonic_age_sec(self.ts_run, now),
+        "heartbeat": monotonic_age_sec(self.ts_heartbeat, now),
       }
     )
     return row
@@ -210,6 +205,7 @@ class LinkState:
     n_fail (int): Number of failures recorded for the link.
     last_ok (float): Monotonic timestamp of the last success; 0 means never.
     expect_every (float): Largest seconds without a success before an ``ok`` link reports ``stale``; 0 disables the check.
+    group (str): Report group; the monitor sensor lists the links of one group together. Default ``links``.
   """
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -226,6 +222,7 @@ class LinkState:
   n_fail: int = 0
   last_ok: float = 0.0
   expect_every: float = 0.0
+  group: str = "links"
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Public methods
@@ -236,19 +233,20 @@ class LinkState:
     An ``ok`` link without a success for longer than ``expect_every`` seconds reports ``stale``; the time since ``since`` counts when it never succeeded.
 
     Returns:
-      dict[str, Any]: Link name, expected state, status, message, age, last success age, and counters.
+      dict[str, Any]: Link name, group, expected state, status, message, age, last success age, and counters.
     """
-    now = monotonic()
+    now = now_monotonic()
     status = self.status
     if status == "ok" and self.expect_every > 0 and now - (self.last_ok or self.since) > self.expect_every:
       status = "stale"
     return {
       "name": self.name,
+      "group": self.group,
       "expected": self.expected,
       "status": status,
       "message": self.message,
-      "age": -1 if self.since == 0 else round(now - self.since),
-      "last_ok": -1 if self.last_ok == 0 else round(now - self.last_ok),
+      "age": monotonic_age_sec(self.since, now),
+      "last_ok": monotonic_age_sec(self.last_ok, now),
       "reconnect": self.reconnects,
       "retry": self.retries,
       "n_ok": self.n_ok,
@@ -256,6 +254,9 @@ class LinkState:
     }
 
 
+# =============================================================================
+# LINK REGISTRY CLASS
+# =============================================================================
 class LinkRegistry:
   """Health state for external links used by apps and integrations.
 
@@ -274,12 +275,13 @@ class LinkRegistry:
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Public methods
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  def expect_link(self, name: str, expect_every: float | None = None) -> LinkState:
+  def expect_link(self, name: str, expect_every: float | None = None, group: str | None = None) -> LinkState:
     """Get or create a link and mark it as expected to be available.
 
     Args:
       name: Stable name of the external link.
       expect_every: Seconds without a success before an ``ok`` link reports ``stale``; ``None`` keeps the current value.
+      group: Report group of the link; ``None`` keeps the current group (``links`` for a new link).
 
     Returns:
       LinkState: Mutable state record for the named link.
@@ -289,6 +291,8 @@ class LinkRegistry:
       link.expected = True
       if expect_every is not None:
         link.expect_every = expect_every
+      if group is not None:
+        link.group = group
       return link
 
   def remove_link(self, name: str) -> None:
@@ -309,7 +313,7 @@ class LinkRegistry:
     """
     with self._lock:
       link = self.expect_link(name)
-      link.status, link.message, link.since = "ok", message, monotonic()
+      link.status, link.message, link.since = "ok", message, now_monotonic()
       link.last_ok = link.since
       link.n_ok += 1
 
@@ -322,8 +326,11 @@ class LinkRegistry:
     """
     with self._lock:
       link = self.expect_link(name)
-      link.status, link.message, link.since = "fail", message, monotonic()
+      changed = link.status != "fail"
+      link.status, link.message, link.since = "fail", message, now_monotonic()
       link.n_fail += 1
+    if changed:
+      _LOGGER.warning("Link %s failed: %s", name, message or "no detail")
 
   def mark_unavailable(self, name: str, message: str = "") -> None:
     """Mark an external link as unavailable and update its status message and timestamp.
@@ -334,7 +341,10 @@ class LinkRegistry:
     """
     with self._lock:
       link = self.expect_link(name)
-      link.status, link.message, link.since = "unavailable", message, monotonic()
+      changed = link.status != "unavailable"
+      link.status, link.message, link.since = "unavailable", message, now_monotonic()
+    if changed:
+      _LOGGER.warning("Link %s unavailable: %s", name, message or "no detail")
 
   def increment_reconnects(self, name: str) -> None:
     """Increment the reconnect counter for an external link.
@@ -355,17 +365,17 @@ class LinkRegistry:
       self.expect_link(name).retries += 1
 
   def get_all_link_health_snapshots(self) -> list[dict[str, Any]]:
-    """Return all registered link states sorted by link name.
+    """Return all registered link states in registration order.
 
     Returns:
       list[dict[str, Any]]: Serializable health rows for the registered links.
     """
     with self._lock:
-      return [link.get_link_health_snapshot() for _, link in sorted(self.links.items())]
+      return [link.get_link_health_snapshot() for link in self.links.values()]
 
 
 # =============================================================================
-# LINK REPORTER
+# LINK REPORTER CLASS
 # =============================================================================
 class LinkReporter:
   """Report the health of external links through short method names.
@@ -388,14 +398,15 @@ class LinkReporter:
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Public methods
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  def expect(self, name: str, expect_every: float | None = None) -> None:
+  def expect(self, name: str, expect_every: float | None = None, group: str | None = None) -> None:
     """Mark a link as expected to be available.
 
     Args:
       name: Link identifier tracked by the registry.
       expect_every: Seconds without a success before an ``ok`` link reports ``stale``; ``0`` disables the check, ``None`` keeps it.
+      group: Report group of the link; ``None`` keeps the current group (``links`` for a new link).
     """
-    self.registry.expect_link(name, expect_every)
+    self.registry.expect_link(name, expect_every, group)
 
   def ok(self, name: str, message: str = "") -> None:
     """Record a successful link check.

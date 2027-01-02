@@ -16,17 +16,26 @@ Public API:
 # STANDARD LIBRARY
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Mapping, Sequence
 
 # OWN MODULES
 from core import AppContext
+from core.health import LinkReporter
 from modules.steps.steps_base import PipelineState, PipelineStop, StopType
 
 from .model.config import Config
 from .model.model import EnergyModel
 from .result_store import ResultStore
 from .rule import Rule
+
+# =============================================================================
+# GLOBALS
+# =============================================================================
+RULE_TIMEOUT_SECONDS = 30.0
+LINK_PREFIX = "energy:"
+LINK_STALE_PERIODS = 5
 
 
 # =============================================================================
@@ -38,22 +47,35 @@ class Sequencer:
   Attributes:
     rules: The enabled rules in running order.
     logger: Logger of the controller app.
+    timeout: Seconds a rule may run in one tick before it is cancelled.
+    link: Health reporter, or None.
     failures: Number of failed runs per rule name.
   """
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Configuration and initialization
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  def __init__(self, rules: Sequence[Rule], logger: logging.Logger) -> None:
+  def __init__(
+    self, rules: Sequence[Rule], logger: logging.Logger, timeout: float = RULE_TIMEOUT_SECONDS, link: LinkReporter | None = None, tick_seconds: float = 1.0
+  ) -> None:
     """Create the sequencer.
 
     Args:
       rules: The rules in running order.
       logger: Logger of the controller app.
+      timeout: Seconds after which a running rule is cancelled, so one hung rule cannot stall the tick.
+      link: Health reporter; every tick-driven rule gets the link ``energy:<rule>``. None switches the reporting off.
+      tick_seconds: Period of the base tick, to derive how long a rule may stay without a successful run.
     """
     self.rules = tuple(rules)
     self.logger = logger
+    self.timeout = timeout
+    self.link = link
     self.failures: dict[str, int] = {}
+    if link is not None:
+      for rule in self.rules:
+        if rule.config.n_ticks is not None:
+          link.expect(f"{LINK_PREFIX}{rule.name}", LINK_STALE_PERIODS * rule.config.n_ticks * tick_seconds, group="energy")
 
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   # Public methods
@@ -86,7 +108,7 @@ class Sequencer:
         problems.append(str(error))
     if problems:
       raise ValueError("Invalid energy rules: " + "; ".join(problems))
-    return cls(rules, logger)
+    return cls(rules, logger, link=None if ctx.engine is None else ctx.link, tick_seconds=config.tick_seconds)
 
   def event_rules(self) -> dict[str, list[Rule]]:
     """Return the rules that listen to each named event. This is used to register event callbacks in the controller app during initialization.
@@ -128,15 +150,30 @@ class Sequencer:
       if every is None or tick % every:
         continue
       try:
-        await rule.execute(tick, at, state)
+        await asyncio.wait_for(rule.execute(tick, at, state), self.timeout)
+      except TimeoutError:
+        self.logger.error("%s timed out after %.0f s in tick %d", rule.name, self.timeout, tick)
+        self._failed(rule, f"timed out after {self.timeout:.0f} s")
       except PipelineStop as stop:
         if stop.stop_type == StopType.ERROR:
-          self.failures[rule.name] = self.failures.get(rule.name, 0) + 1
           self.logger.error("%s stopped in tick %d: %s", rule.name, tick, stop.message)
+          self._failed(rule, stop.message)
         elif stop.stop_type == StopType.SOFT:
           self.logger.info("%s stopped in tick %d: %s", rule.name, tick, stop.message)
         elif stop.stop_type == StopType.SILENT:
           self.logger.debug("%s stopped in tick %d: %s", rule.name, tick, stop.message)
-      except Exception:
-        self.failures[rule.name] = self.failures.get(rule.name, 0) + 1
+      except Exception as error:
         self.logger.exception("%s failed in tick %d", rule.name, tick)
+        self._failed(rule, f"{type(error).__name__}: {error}" if str(error) else type(error).__name__)
+      else:
+        if self.link is not None:
+          self.link.ok(f"{LINK_PREFIX}{rule.name}")
+
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # Local helper methods
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  def _failed(self, rule: Rule, message: str) -> None:
+    """Count a failed run of a rule and report it to the health link."""
+    self.failures[rule.name] = self.failures.get(rule.name, 0) + 1
+    if self.link is not None:
+      self.link.fail(f"{LINK_PREFIX}{rule.name}", message)

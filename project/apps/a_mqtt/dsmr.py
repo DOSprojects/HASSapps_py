@@ -87,7 +87,7 @@ from modules.steps.steps_base import PipelineState, PipelineStop, StopType
 # =============================================================================
 # GLOBALS
 # =============================================================================
-TSTAMP_FORMAT = "%y%m%d%H%M%S"
+TIMESTAMP_FORMAT = "%y%m%d%H%M%S"
 MONTH_PEAKS_PATTERN = re.compile(r"0-0:98\.1\.0\(13\)\(1-0:1\.6\.0\)\(1-0:1\.6\.0\)((?:\(\d{12}[SW]\)\(\d{12}[SW]\)\(\d{2}\.\d{3}\*kW\))*)")
 MONTH_PEAK_ITEM = re.compile(r"\((\d{12}[SW])\)\((\d{12}[SW])\)\((\d{2}\.\d{3})\*kW\)")
 
@@ -175,7 +175,9 @@ class AppDsmr(App):
   def on_p1(self, data: dict[str, Any]) -> None:
     """Parse one P1 telegram and publish its readings.
 
-    Rejects a message that is not a complete telegram without logging. Then handles the timestamp, consumption and production per tariff
+    Rejects a message that is not a complete telegram. The rejection is a warning when ``check_crc`` is set and a debug line otherwise, because
+    the meter line is noisy and the readings are then checked against the previous ones. A message shorter than ``min_telegram_length`` is
+    dropped earlier by the MQTT trigger, without a log. Then handles the timestamp, consumption and production per tariff
     with their totals, power, current, voltage, tariff and switch position, the quarter-hour run, the month peaks with their means, and the
     gas meter. Missing readings and spikes are skipped.
 
@@ -184,17 +186,19 @@ class AppDsmr(App):
     """
     settings = self.ctx.config.settings
     if not self._accept_p1(data["topic"], data["payload"], check_crc=bool(settings["check_crc"]), calc_crc=bool(settings["calc_crc"])):
-      self.logger.debug("dsmr_p1 telegram rejected: length=%d parts=%d", len(data["payload"]), data["payload"].count("!") + 1)
+      # With ``check_crc`` a drop is a real loss and a warning; without it only a malformed telegram is dropped, which the noisy line makes common.
+      log = self.logger.warning if settings["check_crc"] else self.logger.debug
+      log("dsmr_p1 telegram rejected (structure or CRC): length=%d parts=%d", len(data["payload"]), data["payload"].count("!") + 1)
       return
     gates = self.ctx.state["gates"]
     local_time = self.ctx.store.local_time
-    to_tstamp = partial(local_time.timestr_marked_to_tstamp, pattern=TSTAMP_FORMAT, marks=("S", "W"))
+    to_timestamp = partial(local_time.timestr_marked_to_timestamp, pattern=TIMESTAMP_FORMAT, marks=("S", "W"))
     # Initialize the pipeline state for the P1 telegram processing.
     state = PipelineState.init_pipeline(self, data["payload"], trigger="dsmr_p1", has_buffer=True)
     state.logger.debug("dsmr_p1 telegram: %s", data["payload"])
     with steps_base.section(state, log=True):
-      steps_regex.tstamp_re(state, pattern=r"0-0:1\.0\.0\((\d{12}[SW])\)", parse=to_tstamp)
-      state.data = local_time.tstamp_to_timestr(state.data)
+      steps_regex.timestamp_re(state, pattern=r"0-0:1\.0\.0\((\d{12}[SW])\)", parse=to_timestamp)
+      state.data = local_time.timestamp_to_timestr(state.data)
       steps_entities.set_timestamp(state, prefix="sensor.dsmr")
     # consumption T1, T2, total
     with steps_base.section(state, log=True, stop=StopType.SILENT):
@@ -255,10 +259,10 @@ class AppDsmr(App):
       gates["quart_run"](state)
       steps_entities.set_sensor(state, entity_id="sensor.dsmr_elek_quart_run")
     with steps_base.section(state, log=True, stop=StopType.SILENT):
-      self._step_month_peaks(state, to_tstamp, local_time)
+      self._step_month_peaks(state, to_timestamp, local_time)
       state.state["qpeak"] = state.data
     with steps_base.section(state, log=True):
-      steps_regex.float_and_tstamp_re(state, pattern=r"1-0:1\.6\.0\((\d{12}[SW])\)\((\d{2}\.\d{3})\*kW\)", digits=3, parse=to_tstamp)
+      steps_regex.float_and_timestamp_re(state, pattern=r"1-0:1\.6\.0\((\d{12}[SW])\)\((\d{2}\.\d{3})\*kW\)", digits=3, parse=to_timestamp)
       self._step_sensor_peak(state, "sensor.dsmr_elek_quart_month", local_time)
     with steps_base.section(state, log=True):
       state.data = state.state.get("meanpeak")
@@ -268,7 +272,7 @@ class AppDsmr(App):
       steps_entities.set_sensor(state, entity_id="sensor.dsmr_elek_quart_rmean")
     # gas meter reading
     with steps_base.section(state, log=True):
-      steps_regex.float_and_tstamp_re(state, pattern=r"0-1:24\.2\.3\((\d{12}[SW])\)\(([\d.]+)\*m3\)", digits=3, parse=to_tstamp)
+      steps_regex.float_and_timestamp_re(state, pattern=r"0-1:24\.2\.3\((\d{12}[SW])\)\(([\d.]+)\*m3\)", digits=3, parse=to_timestamp)
       steps_base.apply_function(state, lambda reading: {"state": reading["v"], "attr": {"time": reading["t"]}}, state.data)
       steps_entities.set_sensor_attr(state, entity_id="sensor.dsmr_gas_cons")
 
@@ -300,12 +304,12 @@ class AppDsmr(App):
   # Local steps
   # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   @staticmethod
-  def _step_month_peaks(state: PipelineState, to_tstamp: Callable[[str], float], local_time: LocalTime) -> None:
+  def _step_month_peaks(state: PipelineState, to_timestamp: Callable[[str], float], local_time: LocalTime) -> None:
     """Parse the 13 month peaks from the telegram buffer into ``state.data``.
 
     Args:
       state: State whose buffer holds the telegram; data becomes ``[{"m": month, "t": time, "v": peak}, ...]``.
-      to_tstamp: Timestamp parser.
+      to_timestamp: Timestamp parser.
       local_time: Time context of the meter.
 
     Raises:
@@ -330,7 +334,7 @@ class AppDsmr(App):
     for month_text, time_text, value_text in items:
       month = int(month_text[:4])
       month -= 89 if month % 100 == 1 else 1
-      timestamp = int(to_tstamp(time_text))
+      timestamp = int(to_timestamp(time_text))
       if not start <= timestamp < end:
         raise PipelineStop(f"monthpeak {month} timestamp {timestamp} out of range", StopType.ERROR)
       peaks.append({"m": month, "t": timestamp, "v": round(float(value_text), 3)})
@@ -351,7 +355,7 @@ class AppDsmr(App):
     value = state.data
     if not isinstance(value, dict) or "t" not in value or "v" not in value:
       raise PipelineStop("Missing timestamp/value payload for peak sensor update", StopType.ERROR)
-    month = int(local_time.tstamp_to_dt(value["t"]).strftime("%y%m"))
+    month = int(local_time.timestamp_to_datetime(value["t"]).strftime("%y%m"))
     peaks: list[dict[str, Any]] = state.state.setdefault("qpeak", [])
     mean_peak = sum(peak["v"] for peak in peaks) / 13 if len(peaks) == 13 else None
     if mean_peak is not None:

@@ -37,24 +37,18 @@ engine:
     log_main: main.log
     # Health log file.
     log_health: health.log
-    # Default level of the app loggers.
-    log_level: INFO
-    # Default level of the integration loggers.
-    log_integration_level: INFO
-    # Level of the runtime log: INFO writes the callback problems, DEBUG every callback.
-    log_runtime_level: INFO
-    # Runtime log file: callback problems (failed, slow, dropped); every callback at log_runtime_level DEBUG.
+    # Runtime log file: callback problems (failed, slow, dropped); every callback at log_levels.runtime DEBUG in runtime.yaml.
     log_runtime: runtime.log
     # Maximum size of a log file in bytes before rotation.
     log_size: 1048576
     # Number of rotated log files to keep.
     log_generations: 2
-    # Destination integration log for each third-party logger, with an optional level (default WARNING).
+    # Destination integration log for each third-party logger. Its level is set in runtime.yaml (log_levels.libraries, default WARNING).
     external_libraries:
-      httpx: {integration: http_call, level: WARNING}
-      httpcore: {integration: http_call, level: WARNING}
-      pymodbus: {integration: modbus, level: WARNING}
-      hassapps.modbus: {integration: modbus, level: WARNING}
+      httpx: {integration: http_call}
+      httpcore: {integration: http_call}
+      pymodbus: {integration: modbus}
+      hassapps.modbus: {integration: modbus}
 
 # Location; values come from secrets.yaml. elevation is not read by the code yet.
 location:

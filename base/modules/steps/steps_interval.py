@@ -4,8 +4,8 @@ The processor passes the first value, then stops values that arrive before the i
 
 Public API:
 
-  - ``ProcInterval(interval, stop_type=StopType.SILENT, clock=time.monotonic)``: the gate; call it with the pipeline state
-  - ``min_interval(interval, *, stop_type=StopType.SILENT, clock=time.monotonic)``: create a gate that passes at most one value per ``interval`` seconds
+  - ``ProcInterval(interval, stop_type=StopType.SILENT, clock=now_monotonic)``: the gate; call it with the pipeline state
+  - ``min_interval(interval, *, stop_type=StopType.SILENT, clock=now_monotonic)``: create a gate that passes at most one value per ``interval`` seconds
 
 Behavior:
 
@@ -19,11 +19,12 @@ Behavior:
 # STANDARD LIBRARY
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
 # OWN MODULES
+from core.utils_time import now_monotonic
+
 from .steps_base import PipelineState, PipelineStop, StopType
 
 
@@ -43,7 +44,7 @@ class ProcInterval:
 
   interval: float
   stop_type: StopType = StopType.SILENT
-  clock: Callable[[], float] = time.monotonic
+  clock: Callable[[], float] = now_monotonic
   next_allowed: float = 0.0
 
   def __call__(self, state: PipelineState, *, stop_type: StopType | None = None) -> None:
@@ -62,7 +63,7 @@ class ProcInterval:
     self.next_allowed = now + self.interval
 
 
-def min_interval(interval: float, *, stop_type: StopType = StopType.SILENT, clock: Callable[[], float] = time.monotonic) -> ProcInterval:
+def min_interval(interval: float, *, stop_type: StopType = StopType.SILENT, clock: Callable[[], float] = now_monotonic) -> ProcInterval:
   """Create a gate that passes at most one value per interval.
 
   Args:

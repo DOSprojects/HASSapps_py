@@ -19,6 +19,7 @@ Settings:
 Behavior:
 
   - The values are read from the store on each call, so a change of the configuration applies to the next read.
+  - A ``supervisor`` number that is negative, NaN or infinite raises ``ValueError``.
 """
 
 # =============================================================================
@@ -26,6 +27,8 @@ Behavior:
 # =============================================================================
 # STANDARD LIBRARY
 from __future__ import annotations
+
+import math
 
 # OWN MODULES
 from ..project_store import ProjectStore
@@ -58,9 +61,15 @@ class EngineSettings:
 
     Returns:
       float: The configured value.
+
+    Raises:
+      ValueError: The value is not a finite number of at least 0.
     """
     supervisor = self.store.config.get("engine", {}).get("supervisor", {})
-    return float(supervisor.get(key, default))
+    value = float(supervisor.get(key, default))
+    if not math.isfinite(value) or value < 0:
+      raise ValueError(f"engine.supervisor.{key}: must be a finite number of at least 0, got {value}")
+    return value
 
   def file_watch_interval(self, default: float) -> float:
     """Return the interval in seconds between checks of the source files.

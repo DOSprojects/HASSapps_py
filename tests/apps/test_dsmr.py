@@ -142,9 +142,21 @@ class DsmrTests(unittest.TestCase):
     self.assertFalse(dsmr.AppDsmr._accept_p1("t", TELEGRAM + "!extra"))
     self.assertFalse(dsmr.AppDsmr._accept_p1("t", TELEGRAM.replace("!C2E7\n!C2E7\n!2", "C2E7")))
 
+  def test_rejected_telegram_logs_by_crc_option(self) -> None:
+    """Verify a rejected telegram is a warning with ``check_crc`` and a debug line without it, and publishes nothing."""
+    app, hass = _app()
+    lines: list[tuple[str, str]] = []
+    log = {name: (lambda self, message, *args, name=name: lines.append((name, message % args))) for name in ("warning", "debug")}
+    app.ctx.logger = type("Log", (), log)()
+    dsmr.AppDsmr.on_p1(app, {"topic": "t", "payload": TELEGRAM + "!extra"})
+    app.ctx.config = type("Config", (), {"settings": {"check_crc": True, "calc_crc": True}})()
+    dsmr.AppDsmr.on_p1(app, {"topic": "t", "payload": TELEGRAM + "!extra"})
+    self.assertEqual([level for level, _ in lines], ["debug", "warning"])
+    self.assertEqual(hass.states, {})
+
   def test_timestamps(self) -> None:
     """Verify summer, winter and the repeated hour of the clock change."""
-    parse = partial(LocalTime(ZONE).timestr_marked_to_tstamp, pattern="%y%m%d%H%M%S", marks=("S", "W"))
+    parse = partial(LocalTime(ZONE).timestr_marked_to_timestamp, pattern="%y%m%d%H%M%S", marks=("S", "W"))
     self.assertEqual(parse("251002214330S"), 1759434210.0)
     self.assertEqual(parse("251231120000W"), 1767178800.0)
     self.assertEqual(parse("251026023000S"), parse("251026023000W") - 3600)

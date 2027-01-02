@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import time
 import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -34,6 +33,9 @@ from typing import TYPE_CHECKING, Any
 
 # THIRD PARTY
 import httpx
+
+# OWN MODULES
+from core.utils_time import now_monotonic
 
 if TYPE_CHECKING:
   from core import Engine, ProjectStore
@@ -96,7 +98,7 @@ async def request(
   query: Mapping[str, Any] | None = None,
   headers: Mapping[str, str] | None = None,
   json_body: Any = None,
-  timeout: float = 10,
+  timeout: float = 10,  # noqa: ASYNC109 - httpx applies it per phase (connect, read, write, pool)
   retries: int = 0,
   retry_delay: float = 1,
   fail_after: int = 3,
@@ -166,7 +168,7 @@ async def request(
   raise RuntimeError("HTTP request retry loop ended unexpectedly")
 
 
-async def _send(verb: str, url: str, query: Mapping[str, Any] | None, headers: Mapping[str, str] | None, json_body: Any, timeout: float, max_bytes: int) -> HttpResponse:
+async def _send(verb: str, url: str, query: Mapping[str, Any] | None, headers: Mapping[str, str] | None, json_body: Any, timeout: float, max_bytes: int) -> HttpResponse:  # noqa: ASYNC109 - httpx applies it per phase
   """Send one request and read its body up to the size limit.
 
   Args:
@@ -226,7 +228,7 @@ def _check_host(host: str) -> None:
     OSError: When the host is temporarily marked unreachable.
   """
   state = _host_failures.get(host)
-  if state is not None and state[1] > time.monotonic():
+  if state is not None and state[1] > now_monotonic():
     raise OSError(f"HTTP host {host} is unreachable")
 
 
@@ -244,7 +246,7 @@ def _host_failed(host: str, fail_after: int, retry: float, retry_max: float) -> 
   failures = _host_failures.get(host, (0, 0.0))[0] + 1
   if failures >= fail_after:
     wait = min(retry * 2 ** (failures - fail_after), retry_max)
-    _host_failures[host] = (failures, time.monotonic() + wait)
+    _host_failures[host] = (failures, now_monotonic() + wait)
   else:
     _host_failures[host] = (failures, 0.0)
 
